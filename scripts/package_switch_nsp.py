@@ -69,13 +69,9 @@ def verify_stage(stage: pathlib.Path) -> str:
         if path.is_file() and path != manifest_path
     }
     kind = manifest.get("kind", "game")
-    if kind not in {"game", "database-probe"}:
+    if kind != "game":
         raise SystemExit("unsupported package kind")
     expected = STAGE_FILES
-    if kind == "database-probe":
-        if title_id != 0x0100F59153492000:
-            raise SystemExit("database probe must use its isolated title ID")
-        expected = STAGE_FILES - {"romfs/AppAssets.zip", "romfs/AppAssets.metadata"}
     if actual != expected:
         raise SystemExit(
             f"package stage has an invalid production file set: "

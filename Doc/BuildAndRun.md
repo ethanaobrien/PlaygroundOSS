@@ -10,6 +10,7 @@ repository root unless noted otherwise.
 | Linux x86-64 | Complete reconstructed engine and SDL3/GLES2 host | Full game, host diagnostic, and engine probes |
 | Windows x86-64 | Complete reconstructed engine and SDL3/ANGLE host | Full game, host diagnostic, and engine probes |
 | WebAssembly (Emscripten wasm32) | Complete threaded engine and SDL3/WebGL host | Full game in a cross-origin-isolated browser |
+| Nintendo Switch (libnx) | Complete engine, installed-title NSP and development NRO | Installed title on hardware; see [`SwitchPort.md`](SwitchPort.md) |
 | Nintendo Wii U (PowerPC) | Complete engine, GX2 host, and WUHB package | Full game in Cemu or on Aroma hardware |
 | macOS | Portable contract and SDL3 host | Host and platform diagnostics; the full engine adapter is not connected yet |
 | Android ARM64, ARMv7, x86, x86-64 | Portable contract static library | Cross-build validation only; these presets do not create or install an APK |
@@ -18,7 +19,8 @@ CMake 3.24 or newer and Git are required everywhere. The first desktop
 configuration may download the SDL 3.4.12 source archive pinned in
 `cmake/PlaygroundSDL.cmake`.
 
-Wii U uses the devkitPro PowerPC/WUT toolchain and has its own complete build,
+Switch uses the devkitPro libnx toolchain and is documented in
+[`SwitchPort.md`](SwitchPort.md). Wii U uses the devkitPro PowerPC/WUT toolchain and has its own complete build,
 run, storage, and packaging guide in [`WiiUPort.md`](WiiUPort.md).
 
 ## Application assets
@@ -185,6 +187,11 @@ out\build\windows-msvc\Engine\modern\runtime\Release\playground-*-probe.exe
 The build copies SDL3, ANGLE EGL/GLES, FFmpeg, curl, OpenSSL, FreeType, PNG,
 zlib, and their required DLLs beside the executables. No vcpkg `bin` directory
 should be added to `PATH` to run the result.
+
+The Windows host renders through ANGLE's EGL/OpenGL ES 2, never desktop WGL:
+the SDL host sets `SDL_HINT_VIDEO_FORCE_EGL` whenever the engine requests a
+GLES profile, and `libEGL.dll`/`libGLESv2.dll` must both be deployed.
+`scripts/test_windows_runtime.ps1` checks that closure before running probes.
 
 ### Run
 

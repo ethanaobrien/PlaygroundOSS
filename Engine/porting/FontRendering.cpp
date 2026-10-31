@@ -742,7 +742,7 @@ bool IPlatformRequest::registerFont(const char* logicalName, const char* physica
 // Labels release their FontObject after rendering, so a text update creates
 // a new face each time. A file-backed face re-opens the font and streams it
 // with many small seek/read calls, which costs tens of milliseconds per
-// update where file IO is an IPC (Horizon CacheStorage). Keep each font
+// update where file IO is an IPC (console storage). Keep each font
 // file's bytes resident for the process lifetime and open memory faces.
 static FT_Error newCachedFace(FT_Library library, const char* path, FT_Face* face) {
 	static std::map<std::string, std::vector<FT_Byte> > s_fontFiles;

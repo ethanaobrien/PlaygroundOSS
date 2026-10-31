@@ -1,5 +1,4 @@
 #include "Playground/Bootstrap/AssetBootstrap.h"
-#include "Playground/Switch/SwitchPath.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -28,7 +27,6 @@ int main(int argc, char **argv) {
   const bool copyPublish = fault == "copy-publish";
   const bool compactNames = fault == "compact-names";
   const bool compactRecover = fault == "compact-recover";
-  const bool switchCodec = fault == "switch-codec";
   const std::string crashAt = crashCheckpoint ? fault.substr(6) : "";
   const std::uint64_t cancelAfter = !fault.empty() && !crashCheckpoint
                                         ? std::strtoull(argv[5], nullptr, 10)
@@ -45,11 +43,6 @@ int main(int argc, char **argv) {
   options.commitStorage = [](std::string &) { return true; };
   if (compactNames || compactRecover)
     options.maximumInternalNameLength = 64;
-  if (switchCodec) {
-    options.maximumInternalNameLength = 64;
-    options.mapStoragePath =
-        playground::switch_runtime::encodeStoragePath;
-  }
   if (compactRecover) {
     const std::filesystem::path cacheRoot = options.cacheRoot;
     options.removeTree = [](const std::filesystem::path &path,

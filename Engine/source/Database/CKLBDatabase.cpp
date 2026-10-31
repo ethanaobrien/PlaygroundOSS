@@ -26,11 +26,6 @@
 namespace {
 DatabasePlatform* gDatabasePlatform = NULL;
 unsigned gOpenEncryptedFiles = 0;
-struct DatabaseIOLock {
-	DatabasePlatform* platform;
-	DatabaseIOLock() : platform(gDatabasePlatform) { if (platform) platform->lockIO(); }
-	~DatabaseIOLock() { if (platform) platform->unlockIO(); }
-};
 }
 extern bool gEncryptedVfsReady;
 bool registerDatabasePlatform(DatabasePlatform* platform) {
@@ -41,7 +36,6 @@ bool registerDatabasePlatform(DatabasePlatform* platform) {
 DatabasePlatform* databasePlatform() { return gDatabasePlatform; }
 const char* resolveDatabaseOpenPath(const char* uri, int flags,
 	bool promoteWritable, bool* readOnly) {
-	DatabaseIOLock lock;
 	bool ignored = false;
 	if (gDatabasePlatform) {
 		const char* result = gDatabasePlatform->resolve(uri, flags,
@@ -139,11 +133,9 @@ int fEncryptShmUnmap				(sqlite3_file*, int deleteFlag);
 
 int fEncryptClose					(sqlite3_file* file)
 {
-	DatabaseIOLock lock;
 	WrapperFileDecrypt* fileDecrypt = getFileDecrypt(file);
 	if (!fileDecrypt->m_no_op) {
 		if (file->pMethods) --gOpenEncryptedFiles;
-		if (gDatabasePlatform) gDatabasePlatform->closing(&fileDecrypt->m_file);
 		if (fileDecrypt->m_file)
 			CPFInterface::getInstance().platform().ifclose(fileDecrypt->m_file);
 		fileDecrypt->m_decrypt.~CDecryptBaseClass();
@@ -155,7 +147,6 @@ int fEncryptClose					(sqlite3_file* file)
 
 int fEncryptRead					(sqlite3_file* file, void* buff, int iAmt, sqlite3_int64 iOfst)
 {
-	DatabaseIOLock lock;
 	WrapperFileDecrypt* fileDecrypt = getFileDecrypt(file);
 	if (!fileDecrypt->m_file) return SQLITE_IOERR_READ;
 	if (iAmt < 0 || iOfst < 0 || iOfst > 0xffffffffLL ||
@@ -190,7 +181,6 @@ int fEncryptRead					(sqlite3_file* file, void* buff, int iAmt, sqlite3_int64 iO
 
 int fEncryptWrite					(sqlite3_file* file, const void* data, int iAmt, sqlite3_int64 iOfst)
 {
-	DatabaseIOLock lock;
 	WrapperFileDecrypt* fileDecrypt = getFileDecrypt(file);
 	if (!fileDecrypt->m_file) return SQLITE_IOERR_WRITE;
 	if (iAmt < 0 || iOfst < 0 || iOfst > 0xffffffffLL ||
@@ -219,7 +209,6 @@ int fEncryptWrite					(sqlite3_file* file, const void* data, int iAmt, sqlite3_i
 					free(buff);
 					if (written != (u32)iAmt) return SQLITE_IOERR_WRITE;
 					if (flushed != 0) return SQLITE_IOERR_FSYNC;
-					if (gDatabasePlatform) gDatabasePlatform->written(fileDecrypt->m_file);
 				} else {
 					return SQLITE_NOMEM;
 				}
@@ -239,7 +228,6 @@ int fEncryptTruncate				(sqlite3_file* /*file*/, sqlite3_int64 /*size*/)
 
 int fEncryptSync					(sqlite3_file* file, int /*flags*/)
 {
-	DatabaseIOLock lock;
 	WrapperFileDecrypt* state = getFileDecrypt(file);
 	if (state->m_no_op || !state->m_file) return SQLITE_IOERR_FSYNC;
 	if (CPFInterface::getInstance().platform().ifflush(state->m_file) != 0)
@@ -255,7 +243,6 @@ int fEncryptSync					(sqlite3_file* file, int /*flags*/)
 
 int fEncryptFileSize				(sqlite3_file* file, sqlite3_int64 *pSize)
 {
-	DatabaseIOLock lock;
 	if (pSize) {
 		WrapperFileDecrypt* fileDecrypt = getFileDecrypt(file);
 		if (!fileDecrypt->m_file) return SQLITE_IOERR_FSTAT;
@@ -337,8 +324,6 @@ int fEncryptShmUnmap				(sqlite3_file*, int /*deleteFlag*/)
 }
 
 int fEncryptOpen					(sqlite3_vfs* vfs, const char *zName, sqlite3_file* file, int flags, int *pOutFlags) {
-	DatabaseIOLock lock;
-	if (gDatabasePlatform) gDatabasePlatform->recordFileError(NULL, 0);
 	WrapperFileDecrypt* fileDecrypt = getFileDecrypt(file);
 
 	u32			dwFlagsAndAttributes = 0;
@@ -491,11 +476,8 @@ int fEncryptOpen					(sqlite3_vfs* vfs, const char *zName, sqlite3_file* file, i
 	IPlatformRequest& pltf = CPFInterface::getInstance().platform();
 	errno = 0;
 	fileDecrypt->m_file = NULL;
-	if (!gDatabasePlatform || !gDatabasePlatform->openNative(zName, isReadonly != 0, &fileDecrypt->m_file))
-		fileDecrypt->m_file = pltf.ifopen(zName, openMode);
+	fileDecrypt->m_file = pltf.ifopen(zName, openMode);
 	void* f = fileDecrypt->m_file;
-	const int openError = errno;
-	if (!f && gDatabasePlatform) gDatabasePlatform->recordFileError("open", openError);
 	
 		if (f) {
 			if (pOutFlags)
@@ -504,7 +486,6 @@ int fEncryptOpen					(sqlite3_vfs* vfs, const char *zName, sqlite3_file* file, i
 		fileDecrypt->m_file	= f;
 		fileDecrypt->m_path = (char*)malloc(strlen(zName) + 1);
 		if (!fileDecrypt->m_path) {
-			if (gDatabasePlatform) gDatabasePlatform->closing(&fileDecrypt->m_file);
 			if (fileDecrypt->m_file) pltf.ifclose(fileDecrypt->m_file);
 			fileDecrypt->m_decrypt.~CDecryptBaseClass();
 			return SQLITE_NOMEM;
@@ -528,7 +509,6 @@ int fEncryptOpen					(sqlite3_vfs* vfs, const char *zName, sqlite3_file* file, i
 				pltf.ifread(extendedHeader,
 				1, fileDecrypt->m_headerSize - sizeof(header),
 				f) != fileDecrypt->m_headerSize - sizeof(header)) {
-				if (gDatabasePlatform) gDatabasePlatform->recordFileError("encrypted header read/validation", errno);
 				fEncryptClose(file);
 				return SQLITE_IOERR_SHORT_READ;
 			}
@@ -539,26 +519,20 @@ int fEncryptOpen					(sqlite3_vfs* vfs, const char *zName, sqlite3_file* file, i
 		if (pltf.ifseek(f, 0, SEEK_END) != 0 ||
 			pltf.iftell(f) < (long)fileDecrypt->m_headerSize ||
 			pltf.ifseek(f, fileDecrypt->m_headerSize, SEEK_SET) != 0) {
-			if (gDatabasePlatform) gDatabasePlatform->recordFileError("seek/size/header validation", errno);
 			fEncryptClose(file);
 			return SQLITE_IOERR_SEEK;
 		}
 
-		if (gDatabasePlatform) {
-			const int result = gDatabasePlatform->opened(zName, &fileDecrypt->m_file, isReadonly != 0);
-			if (result != SQLITE_OK) { fEncryptClose(file); return result; }
-		}
 		file->pMethods = &gSQLiteEncryptIO;
 		++gOpenEncryptedFiles;
 		return SQLITE_OK;
 	} else {
-		if (isCreate && (!isReadonly) && openError == ENOENT) {
+		if (isCreate && (!isReadonly) && errno == ENOENT) {
 			// Force empty file creation
 			if (pltf.icreateEmptyFile(zName)) {
 				// Call back itself with a working empty file.
 				return fEncryptOpen(vfs, zName, file, flags & ~SQLITE_OPEN_CREATE, pOutFlags);
 			}
-			if (gDatabasePlatform) gDatabasePlatform->recordFileError("create", errno);
 		}
 	}
 	return SQLITE_CANTOPEN;

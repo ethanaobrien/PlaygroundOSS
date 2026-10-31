@@ -422,11 +422,6 @@ public:
 
 	virtual ITmpFile *	openTmpFile				(const char * filePath) = 0;
 	virtual int			removeTmpFile			(const char * filePath) = 0;
-	// Optional durability boundary for a related sequence of file writes.
-	// Calls must be paired on the same thread. This is not an atomic rollback
-	// transaction; finish failure must prevent reporting the operation complete.
-	virtual bool beginFileWriteBatch(const char*) { return true; }
-	virtual bool endFileWriteBatch(const char*, bool) { return true; }
 	virtual bool		removeFileOrFolder		(const char * filePath) = 0;
 	// Enumerate one logical directory. The default returns false so legacy
 	// platform implementations retain the historical direct-directory path;

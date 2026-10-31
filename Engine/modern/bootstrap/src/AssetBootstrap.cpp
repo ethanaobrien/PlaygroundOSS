@@ -475,7 +475,7 @@ bool completedGenerationExists(const AssetBootstrapOptions &options,
     // Be conservative at the destructive recovery boundary. Generation
     // names are published only after their marker is written, but a legacy
     // over-limit basename may itself make the marker impossible to query.
-    // Any generation-shaped entry therefore blocks whole-CacheStorage reset;
+    // Any generation-shaped entry therefore blocks whole-cache reset;
     // ordinary validation still checks its marker before using it.
     return true;
   }
@@ -611,7 +611,7 @@ bool prepareAssetBundle(const AssetBootstrapOptions &options,
   std::error_code fsError;
   std::filesystem::create_directories(physicalCacheRoot, fsError);
   if (fsError) {
-    error = "Could not create CacheStorage asset root: " + fsError.message();
+    error = "Could not create cache asset root: " + fsError.message();
     return false;
   }
   const bool generationValid =

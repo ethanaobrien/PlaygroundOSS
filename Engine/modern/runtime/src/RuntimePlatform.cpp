@@ -106,6 +106,16 @@ private:
 
 namespace {
 
+// Lookups must not throw: a filesystem_error here terminates the process.
+bool pathExists(const std::string &path) {
+#if defined(__SWITCH__)
+  return switch_runtime::pathExists(path);
+#else
+  std::error_code error;
+  return std::filesystem::exists(path, error);
+#endif
+}
+
 bool uriUsesExplicitStateRoot(const char *uri) {
   if (!uri)
     return false;
@@ -335,19 +345,18 @@ private:
 class DesktopWriteStream final : public IWriteStream {
 public:
   DesktopWriteStream(const std::string &path, const char *key, bool encrypt,
-                     RuntimePlatform::StorageCommit commit,
-                     const RuntimePlatform::WriterFactory& factory)
+                     RuntimePlatform::StorageCommit commit)
       : m_decrypter(0), m_encrypt(encrypt), m_commit(std::move(commit)) {
     std::error_code error;
     std::filesystem::create_directories(
         std::filesystem::path(path).parent_path(), error);
-    if (!error) m_file = factory ? factory(path) : openStorageWriter(path);
+    m_file = std::fopen(path.c_str(), "wb");
     if (m_file && m_encrypt) {
       u8 header[16]{};
       u32 headerSize = 0;
       m_decrypter.encryptSetup(reinterpret_cast<const u8 *>(key), header,
                                &headerSize);
-      if (m_file->write(header, headerSize) != headerSize) {
+      if (std::fwrite(header, 1, headerSize, m_file) != headerSize) {
         m_failed = true;
         return;
       }
@@ -358,7 +367,7 @@ public:
   }
   ~DesktopWriteStream() override {
     if (m_file) {
-      const bool closed = m_file->close() == 0;
+      const bool closed = std::fclose(m_file) == 0;
       m_file = nullptr;
       if (!closed)
         m_failed = true;
@@ -372,7 +381,7 @@ public:
     return m_file && !m_failed ? NORMAL : CAN_NOT_WRITE;
   }
   s32 getPosition() override {
-    return m_file ? static_cast<s32>(m_file->position() -
+    return m_file ? static_cast<s32>(std::ftell(m_file) -
                                      m_decrypter.getHeaderSize())
                   : -1;
   }
@@ -389,12 +398,12 @@ public:
   void writeBlock(void *p, u32 n) override {
     if (m_encrypt)
       m_decrypter.decryptBlck(p, n);
-    if (m_file && m_file->write(p, n) != n)
+    if (m_file && std::fwrite(p, 1, n, m_file) != n)
       m_failed = true;
   }
 
 private:
-  std::unique_ptr<StorageWriter> m_file;
+  FILE *m_file{};
   CDecryptBaseClass m_decrypter;
   bool m_encrypt{};
   bool m_failed{};
@@ -430,14 +439,13 @@ public:
 
 class DesktopTmpFile final : public ITmpFile {
 public:
-  DesktopTmpFile(const std::string &path, RuntimePlatform::StorageCommit commit,
-                 const RuntimePlatform::WriterFactory& factory)
+  DesktopTmpFile(const std::string &path, RuntimePlatform::StorageCommit commit)
       : m_path(path), m_commit(std::move(commit)),
         m_started(std::chrono::steady_clock::now()) {
     std::error_code error;
     std::filesystem::create_directories(
         std::filesystem::path(path).parent_path(), error);
-    if (!error) m_file = factory ? factory(path) : openStorageWriter(path);
+    m_file = error ? nullptr : std::fopen(path.c_str(), "wb");
     if (!m_file) {
 #if !defined(__WIIU__)
       std::fprintf(stderr,
@@ -451,7 +459,7 @@ public:
   size_t writeTmp(void *p, size_t n) override {
     if (!m_file)
       return 0;
-    const size_t written = m_file->write(p, n);
+    const size_t written = std::fwrite(p, 1, n, m_file);
     m_bytesWritten += written;
     if (written != n) {
 #if !defined(__WIIU__)
@@ -466,7 +474,7 @@ public:
   int closeTmp() override {
     if (!m_file)
       return 0;
-    int r = m_file->close();
+    int r = std::fclose(m_file);
     m_file = nullptr;
     if (!r && m_commit && !m_commit())
       r = -1;
@@ -488,7 +496,7 @@ public:
 
 private:
   std::string m_path;
-  std::unique_ptr<StorageWriter> m_file;
+  FILE *m_file;
   RuntimePlatform::StorageCommit m_commit;
   std::chrono::steady_clock::time_point m_started;
   std::size_t m_bytesWritten{};
@@ -938,7 +946,7 @@ int RuntimePlatform::irename(const char *a, const char *b) {
     // Renaming within the legacy unified namespace preserves the source
     // layer, including when a lower-layer destination already exists. This
     // makes account-state files behave like ordinary files even though
-    // SaveData and CacheStorage are separate Horizon filesystems.
+    // the state and content roots may be separate filesystems.
     const std::string stateUri =
         std::string("file://state/") + (b + externalPrefixLength);
     destination = resolvePath(stateUri.c_str(), nullptr);
@@ -963,8 +971,8 @@ int RuntimePlatform::irename(const char *a, const char *b) {
       m_contentRoot != m_stateRoot) {
     // A copy-up leaves the replaceable source underneath the account copy.
     // Remove and commit both lower names before publishing the upper rename.
-    // If CacheStorage cleanup fails, the caller receives failure while the
-    // authoritative SaveData source is still present at its original name.
+    // If content cleanup fails, the caller receives failure while the
+    // authoritative state source is still present at its original name.
     // The inverse order reported failure after the logical rename was already
     // durable and could expose the stale lower source on the next lookup.
     const auto physical = [this](const std::string &value) {
@@ -979,7 +987,7 @@ int RuntimePlatform::irename(const char *a, const char *b) {
     std::string removalError;
     bool removedLower = false;
     const auto removeLower = [&](const std::filesystem::path &path) {
-      if (!std::filesystem::exists(path))
+      if (!pathExists(path))
         return true;
       removedLower = true;
       if (m_storageRemove)
@@ -1081,7 +1089,7 @@ std::string RuntimePlatform::resolvePath(const char *input,
   if (path.compare(0, externalPrefixLength, externalPrefix) == 0) {
     const std::string relative = path.substr(externalPrefixLength);
     const std::string state = physical(joinUriPath(m_stateRoot, relative));
-    if (!relative.empty() && !state.empty() && std::filesystem::exists(state))
+    if (!relative.empty() && !state.empty() && pathExists(state))
       return state;
     return physical(joinUriPath(m_contentRoot, relative));
   }
@@ -1099,10 +1107,10 @@ std::string RuntimePlatform::resolvePath(const char *input,
       std::string external = physical(joinUriPath(m_contentRoot, relative));
       if (external.empty())
         return {};
-      if (std::filesystem::exists(external))
+      if (pathExists(external))
         return external;
       std::string install = physical(joinUriPath(m_installRoot, relative));
-      if (install.empty() || !std::filesystem::exists(install))
+      if (install.empty() || !pathExists(install))
         return {};
       if (readOnly)
         *readOnly = true;
@@ -1130,8 +1138,7 @@ IReadStream *RuntimePlatform::openWriteStream(const char *n, bool encrypt,
   const char *key = !std::strncmp(n, "file://", 7) ? n + 7 : n;
   return reinterpret_cast<IReadStream *>(new DesktopWriteStream(
       resolvePath(n, nullptr), key, encrypt,
-      usesStateStorage(n) ? m_commitState : m_commitContent,
-      usesStateStorage(n) ? WriterFactory{} : m_contentWriterFactory));
+      usesStateStorage(n) ? m_commitState : m_commitContent));
 }
 void RuntimePlatform::beforeAssertFunction(const char *function, bool) {
   logging("assert callback: %s", function ? function : "");
@@ -1287,19 +1294,12 @@ void RuntimePlatform::setIdleTimerActivity(bool active) {
 ITmpFile *RuntimePlatform::openTmpFile(const char *p) {
   auto *f = new DesktopTmpFile(resolvePath(p, nullptr),
                                usesStateStorage(p) ? m_commitState
-                                                   : m_commitContent,
-                               usesStateStorage(p) ? WriterFactory{} : m_contentWriterFactory);
+                                                   : m_commitContent);
   if (!f->ready()) {
     delete f;
     return nullptr;
   }
   return f;
-}
-bool RuntimePlatform::beginFileWriteBatch(const char* root) {
-  return !m_contentWriteBatch || usesStateStorage(root) || m_contentWriteBatch(true, false);
-}
-bool RuntimePlatform::endFileWriteBatch(const char* root, bool success) {
-  return !m_contentWriteBatch || usesStateStorage(root) || m_contentWriteBatch(false, success);
 }
 int RuntimePlatform::removeTmpFile(const char *p) {
   int result = std::remove(resolvePath(p, nullptr).c_str());
@@ -1345,8 +1345,8 @@ bool RuntimePlatform::removeFileOrFolder(const char *p) {
     if (state.empty() || content.empty())
       return false;
 
-    const bool stateExists = std::filesystem::exists(state);
-    const bool contentExists = content != state && std::filesystem::exists(content);
+    const bool stateExists = pathExists(state);
+    const bool contentExists = content != state && pathExists(content);
     if ((stateExists && !removePhysical(state)) ||
         (contentExists && !removePhysical(content)))
       return false;
@@ -1423,24 +1423,7 @@ void RuntimePlatform::excludePathFromBackup(const char *) {
   // Desktop save data is not managed by a mobile cloud-backup service.
 }
 u32 RuntimePlatform::getFreeSpaceExternalKB() {
-#if defined(__SWITCH__)
-  if (switch_runtime::isInstalledApplication()) {
-    std::uint64_t bytes = 0;
-    std::string error;
-    if (!switch_runtime::freeCacheStorageBytes(bytes, error)) {
-      logging("Switch free-space query failed: %s", error.c_str());
-      return 0;
-    }
-    return static_cast<u32>(
-        std::min<std::uint64_t>(bytes / 1024, UINT32_MAX));
-  }
-  // An NRO explicitly uses an SD development root, not title CacheStorage.
-  std::error_code e;
-  const auto s = std::filesystem::space(m_contentRoot, e);
-  return e ? 0
-           : static_cast<u32>(
-                 std::min<uintmax_t>(s.available / 1024, UINT32_MAX));
-#elif defined(__WIIU__)
+#if defined(__WIIU__)
   std::uint64_t bytes = 0;
   return playground::wiiu_runtime::freeStorageBytes(m_contentRoot, bytes)
              ? static_cast<u32>(
@@ -1986,7 +1969,7 @@ bool RuntimePlatform::initNetwork() {
 void RuntimePlatform::shutdownNetwork() {
 #if defined(__SWITCH__)
   // A transfer owns both libcurl state and, for downloads, an open
-  // CacheStorage writer. Request cancellation and wait for every transfer
+  // content writer. Request cancellation and wait for every transfer
   // lease before touching the process-wide cookie engine or curl globals.
   // Reversing this order can run curl_global_cleanup beneath a worker and
   // later unmount storage while its write callback is still active.

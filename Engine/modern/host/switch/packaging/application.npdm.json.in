@@ -12,7 +12,7 @@
   "address_space_type": 1,
   "is_retail": true,
   "filesystem_access": {
-    "permissions": "0x21",
+    "permissions": "0x200001",
     "save_data_owner_ids": [
       { "accessibility": 3, "id": "@PLAYGROUND_SWITCH_TITLE_ID@" }
     ]

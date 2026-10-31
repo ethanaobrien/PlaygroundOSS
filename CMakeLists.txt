@@ -16,16 +16,6 @@ set(PLAYGROUND_SWITCH_ICON_JPEG "" CACHE FILEPATH
     "Path to a 256x256 JPEG used by installed Switch package staging")
 set(PLAYGROUND_SWITCH_TITLE_ID "0x0100F59153491000" CACHE STRING
     "Nintendo Switch application title ID")
-set(PLAYGROUND_SWITCH_SAVE_SIZE "0x10000000" CACHE STRING
-    "Initial and maximum per-user SaveData size")
-set(PLAYGROUND_SWITCH_SAVE_JOURNAL_SIZE "0x04000000" CACHE STRING
-    "Per-user SaveData journal size")
-set(PLAYGROUND_SWITCH_CACHE_SIZE "0x200000000" CACHE STRING
-    "Initial CacheStorage data size")
-set(PLAYGROUND_SWITCH_CACHE_JOURNAL_SIZE "0x04000000" CACHE STRING
-    "CacheStorage journal size")
-set(PLAYGROUND_SWITCH_CACHE_MAX_SIZE "0x400000000" CACHE STRING
-    "Maximum combined CacheStorage data and journal size")
 include(GNUInstallDirs)
 include(CTest)
 include(cmake/PlaygroundPlatform.cmake)

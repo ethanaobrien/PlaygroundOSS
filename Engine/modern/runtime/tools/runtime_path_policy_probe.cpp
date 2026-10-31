@@ -1,5 +1,4 @@
 #include "Playground/Runtime/RuntimePlatform.h"
-#include "Playground/Switch/SwitchPath.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -219,78 +218,6 @@ int main(int argc, char **argv) {
                  !std::filesystem::exists(content / "assets/removable"),
              "external removal did not clear and commit its single owner"))
     return 1;
-
-  // Exercise the same logical/physical boundary used by installed Switch
-  // builds. The engine sees and enumerates the original 70-byte name while
-  // every native operation uses <=64-byte physical components. Rename and
-  // removal must not leak the codec's continuation directories.
-  {
-    const std::filesystem::path encodedInstall = scratch / "encoded-install";
-    const std::filesystem::path encodedContent = scratch / "encoded-content";
-    const std::filesystem::path encodedState = scratch / "encoded-state";
-    std::filesystem::create_directories(encodedInstall, error);
-    std::filesystem::create_directories(encodedContent, error);
-    std::filesystem::create_directories(encodedState, error);
-    const auto mapper = playground::switch_runtime::encodeStoragePath;
-    playground::runtime::RuntimePlatform encodedPlatform(
-        encodedInstall.string(), encodedContent.string(),
-        encodedState.string(), nullptr, [] { return true; },
-        [] { return true; }, mapper,
-        [](const std::filesystem::path &path, std::string &removeError) {
-          std::error_code fsError;
-          std::filesystem::remove_all(path, fsError);
-          if (fsError)
-            removeError = fsError.message();
-          return !fsError;
-        }, {}, playground::switch_runtime::listStorageDirectory);
-    const std::string longName =
-        "generic-" + std::string(57, 'x') + ".imag";
-    if (!check(longName.size() == 70,
-               "encoded-path fixture is not 70 bytes"))
-      return 1;
-    const std::filesystem::path logicalInstallAsset =
-        encodedInstall / "asset" / longName;
-    const std::filesystem::path physicalInstallAsset =
-        mapper(logicalInstallAsset);
-    std::filesystem::create_directories(physicalInstallAsset.parent_path(),
-                                        error);
-    std::ofstream(physicalInstallAsset) << "encoded-install";
-    const std::string installUri = "asset://asset/" + longName;
-    if (!check(fullPath(encodedPlatform, installUri.c_str(), readOnly) ==
-                   physicalInstallAsset.string() && readOnly,
-               "encoded install asset did not resolve from its logical URI"))
-      return 1;
-    const std::string sourceUri = "file://external/" + longName;
-    const std::string source = fullPath(
-        encodedPlatform, sourceUri.c_str(), readOnly);
-    const std::filesystem::path sourcePath(source);
-    std::filesystem::create_directories(sourcePath.parent_path(), error);
-    std::ofstream(sourcePath) << "encoded-content";
-    std::vector<std::string> encodedNames;
-    if (!check(!error && encodedPlatform.listFiles("file://external/",
-                                                   encodedNames) &&
-                   std::find(encodedNames.begin(), encodedNames.end(),
-                             longName) != encodedNames.end(),
-               "encoded storage did not return its logical directory name"))
-      return 1;
-    const std::string renamedName =
-        "renamed-" + std::string(57, 'y') + ".imag";
-    const std::string renamedUri = "file://external/" + renamedName;
-    if (!check(encodedPlatform.irename(sourceUri.c_str(),
-                                       renamedUri.c_str()) == 0,
-               "encoded storage rename failed") ||
-        !check(encodedPlatform.removeFileOrFolder(renamedUri.c_str()),
-               "encoded storage removal failed"))
-      return 1;
-    encodedNames.clear();
-    if (!check(encodedPlatform.listFiles("file://external/", encodedNames) &&
-                   std::find(encodedNames.begin(), encodedNames.end(),
-                             longName) == encodedNames.end() &&
-                   std::find(encodedNames.begin(), encodedNames.end(),
-                             renamedName) == encodedNames.end(),
-               "encoded storage leaked a removed logical name"))
-      return 1;
-  }
 
   std::filesystem::remove_all(scratch, error);
   std::puts("runtime-path-policy-probe passed");

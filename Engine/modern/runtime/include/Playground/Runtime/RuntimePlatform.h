@@ -2,7 +2,6 @@
 #define PLAYGROUND_RUNTIME_RUNTIME_PLATFORM_H
 
 #include "CPFInterface.h"
-#include "Playground/Runtime/StorageWriter.h"
 
 #include <atomic>
 #include <filesystem>
@@ -22,13 +21,6 @@ class RuntimePlatform final : public IPlatformRequest {
 public:
   using GLProcResolver = void *(*)(const char *name);
   using StorageCommit = std::function<bool()>;
-  using WriterFactory = std::function<std::unique_ptr<StorageWriter>(const std::string&)>;
-  using WriteBatch = std::function<bool(bool begin, bool success)>;
-  void setContentWriteBatch(WriteBatch batch) { m_contentWriteBatch = std::move(batch); }
-  bool beginFileWriteBatch(const char* root) override;
-  bool endFileWriteBatch(const char* root, bool success) override;
-  // Configure before starting workers; an empty factory uses ordinary stdio.
-  void setContentWriterFactory(WriterFactory factory) { m_contentWriterFactory = std::move(factory); }
   using PathMapper =
       std::function<std::filesystem::path(const std::filesystem::path &)>;
   using StorageRemove = std::function<bool(const std::filesystem::path &,
@@ -191,8 +183,6 @@ public:
   bool openExternalUrl(const char *url);
 
 private:
-  WriterFactory m_contentWriterFactory;
-  WriteBatch m_contentWriteBatch;
   bool usesStateStorage(const char *) const;
   std::string resolvePath(const char *, bool *) const;
   std::string m_installRoot;
@@ -205,7 +195,7 @@ private:
   StorageRemove m_storageRemove;
   StorageList m_storageList;
   // Makes copy-up and namespace mutations atomic with respect to one another.
-  // The backing SaveData and CacheStorage archives are separate filesystems,
+  // The state and content roots may be separate filesystems,
   // but file://external must present one coherent application namespace.
   mutable std::mutex m_storageMutationMutex;
   GLProcResolver m_glResolver;

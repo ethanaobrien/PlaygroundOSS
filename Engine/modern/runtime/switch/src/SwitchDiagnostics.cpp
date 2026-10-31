@@ -1,7 +1,11 @@
 #include "Playground/Switch/SwitchDiagnostics.h"
 #include "Playground/Switch/BoundedDiagnosticLog.h"
 #include <chrono>
+#include <csignal>
 #include <cstdio>
+#include <exception>
+#include <typeinfo>
+#include <cxxabi.h>
 #include <filesystem>
 #if defined(PLAYGROUND_SWITCH_FILE_DIAGNOSTICS)
 #include <switch.h>
@@ -10,6 +14,25 @@
 
 namespace playground::switch_runtime {
 namespace {
+// newlib's abort() raises SIGABRT and then _exit()s without a crash report
+// or stdio flush, so assert/terminate messages would otherwise be lost.
+void flushOnAbort(int) {
+  std::fputs("FATAL: SIGABRT (abort/assert); process exiting\n", stderr);
+  std::fflush(stderr);
+}
+void logTerminate() {
+  const std::type_info *type = abi::__cxa_current_exception_type();
+  const char *what = "";
+  if (auto current = std::current_exception()) {
+    try { std::rethrow_exception(current); }
+    catch (const std::exception &error) { what = error.what(); }
+    catch (...) {}
+  }
+  std::fprintf(stderr, "FATAL: std::terminate, exception %s: %s\n",
+               type ? type->name() : "(none)", what);
+  std::fflush(stderr);
+  std::abort();
+}
 std::uint64_t nowNs() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
       std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -53,6 +76,8 @@ void SwitchDiagnostics::start(std::function<std::string()> snapshot) {
     }
     const bool captured = std::freopen(enginePath, "w", stderr) != nullptr;
     if (captured) std::setvbuf(stderr, engineBuffer, _IOFBF, sizeof(engineBuffer));
+    std::signal(SIGABRT, flushOnAbort);
+    std::set_terminate(logTerminate);
     bool ok = log.begin() && log.append(
         "PlaygroundOSS diagnostic: serialized IO, package commits, default audio priorities\n"
         "Samples every 5s; counters overlap, not wire speed. Threads/sessions belong to the process resource limit (not total handles).\n"

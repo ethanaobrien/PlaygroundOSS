@@ -12,7 +12,6 @@ import sys
 import tempfile
 import zipfile
 
-from audit_switch_asset_paths import encode_path as encode_switch_path
 
 
 def metadata_for(archive: pathlib.Path, entries: dict[str, bytes]) -> str:
@@ -53,7 +52,6 @@ def run(probe: str, archive: pathlib.Path, manifest: pathlib.Path,
         copy_publish: bool = False,
         compact_names: bool = False,
         compact_recover: bool = False,
-        switch_codec: bool = False,
         succeeds: bool = True) -> subprocess.CompletedProcess[str]:
     command = [probe, str(archive), str(manifest), str(cache), digest]
     if cancel_after is not None:
@@ -66,8 +64,6 @@ def run(probe: str, archive: pathlib.Path, manifest: pathlib.Path,
         command.append("compact-names")
     elif compact_recover:
         command.append("compact-recover")
-    elif switch_codec:
-        command.append("switch-codec")
     result = subprocess.run(command, text=True, capture_output=True)
     if crash_at is not None:
         if result.returncode != 70:
@@ -146,26 +142,6 @@ def main() -> int:
         assert (compact_install / "unicode/\u30c6\u30b9\u30c8.txt").read_bytes() == \
             entries["unicode/\u30c6\u30b9\u30c8.txt"]
         assert not (compact_cache / ".staging").exists()
-
-        # Horizon's physical namespace limits one component to 64 bytes.
-        # The bootstrap result must remain logical while every physical I/O
-        # crosses the lossless Switch codec exactly once. A second launch
-        # verifies that validation does not accidentally encode that physical
-        # representation again.
-        codec_cache = root / "switch-codec-cache"
-        codec_first = run(probe, archive, manifest, codec_cache, digest,
-                          switch_codec=True)
-        codec_install = pathlib.Path(codec_first.stdout.splitlines()[0])
-        assert codec_install == codec_cache / digest
-        long_entry = next(name for name in entries
-                          if len(pathlib.PurePosixPath(name).name.encode()) > 64)
-        physical_long = pathlib.Path(
-            encode_switch_path(str(codec_install / long_entry)))
-        assert physical_long.read_bytes() == entries[long_entry]
-        codec_second = run(probe, archive, manifest, codec_cache, digest,
-                           switch_codec=True)
-        assert "installed=0" in codec_second.stdout
-        assert pathlib.Path(codec_second.stdout.splitlines()[0]) == codec_install
 
         legacy_cache = root / "legacy-staging-cache"
         legacy_staging = legacy_cache / f".staging-{digest}"

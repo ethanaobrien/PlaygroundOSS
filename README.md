@@ -17,9 +17,9 @@ for every supported target are in
 [`Doc/BuildAndRun.md`](Doc/BuildAndRun.md). The historical platform
 projects remain available as compatibility references while the modern CMake
 and SDL3-based host layers are introduced incrementally.
-Nintendo Switch/libnx development, installed-title packaging, storage policy,
-and hardware acceptance are documented in
-[`Doc/SwitchPort.md`](Doc/SwitchPort.md).
+Nintendo Switch/libnx development, installed-title packaging, and storage
+policy are documented in [`Doc/SwitchPort.md`](Doc/SwitchPort.md); the Wii U
+port is in [`Doc/WiiUPort.md`](Doc/WiiUPort.md).
 
 The dev team.
 

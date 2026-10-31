@@ -281,15 +281,6 @@ add_library(playground_engine_runtime STATIC
 add_library(Playground::EngineRuntime ALIAS playground_engine_runtime)
 
 if(BUILD_TESTING AND PLAYGROUND_PLATFORM_CAN_RUN_HOST_TOOLS)
-    add_executable(playground-switch-storage-provision-probe
-        tools/switch_storage_provision_probe.cpp)
-    target_compile_features(playground-switch-storage-provision-probe
-        PRIVATE cxx_std_17)
-    target_include_directories(playground-switch-storage-provision-probe PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/switch/include")
-    add_test(NAME playground-switch-storage-provision
-        COMMAND playground-switch-storage-provision-probe)
-
     add_executable(playground-runtime-state-store-probe
         tools/runtime_state_store_probe.cpp
         src/RuntimeStateStore.cpp)
@@ -485,17 +476,6 @@ if(PLAYGROUND_TARGET_PLATFORM STREQUAL linux
     add_executable(playground-database-native-probe tools/database_native_probe.cpp)
     target_link_libraries(playground-database-native-probe PRIVATE playground_engine_runtime)
     playground_copy_sdl_runtime(playground-database-native-probe)
-    if(PLAYGROUND_TARGET_PLATFORM STREQUAL linux)
-    add_executable(playground-archive-writer-probe tools/archive_writer_probe.cpp)
-    target_include_directories(playground-archive-writer-probe PRIVATE switch/include)
-    target_link_libraries(playground-archive-writer-probe PRIVATE playground_engine_runtime)
-    add_executable(playground-database-contract-probe tools/database_contract_probe.cpp
-        tools/database_contract_probe_main.cpp)
-    target_sources(playground-database-contract-probe PRIVATE
-        switch/src/SwitchDatabase.cpp switch/src/SwitchPath.cpp)
-    target_include_directories(playground-database-contract-probe PRIVATE switch/include)
-    target_link_libraries(playground-database-contract-probe PRIVATE playground_engine_runtime)
-    endif()
     target_link_libraries(playground-stream-probe PRIVATE playground_engine_runtime)
     playground_copy_sdl_runtime(playground-stream-probe)
     add_executable(playground-platform-services-probe
@@ -504,10 +484,7 @@ if(PLAYGROUND_TARGET_PLATFORM STREQUAL linux
         PRIVATE playground_engine_runtime)
     playground_copy_sdl_runtime(playground-platform-services-probe)
     add_executable(playground-runtime-path-policy-probe
-        tools/runtime_path_policy_probe.cpp
-        switch/src/SwitchPath.cpp)
-    target_include_directories(playground-runtime-path-policy-probe PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/switch/include")
+        tools/runtime_path_policy_probe.cpp)
     target_link_libraries(playground-runtime-path-policy-probe
         PRIVATE playground_engine_runtime)
     playground_copy_sdl_runtime(playground-runtime-path-policy-probe)

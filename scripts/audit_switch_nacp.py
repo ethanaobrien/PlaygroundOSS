@@ -18,11 +18,6 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--nacp", required=True, type=pathlib.Path)
     parser.add_argument("--title-id", required=True, type=integer)
-    parser.add_argument("--save-size", required=True, type=integer)
-    parser.add_argument("--save-journal", required=True, type=integer)
-    parser.add_argument("--cache-size", required=True, type=integer)
-    parser.add_argument("--cache-journal", required=True, type=integer)
-    parser.add_argument("--cache-max", required=True, type=integer)
     args = parser.parse_args()
 
     if args.title_id >> 48 != 0x0100 or args.title_id & 0xFFF:
@@ -40,16 +35,16 @@ def main() -> int:
         "presence_group_id": args.title_id,
         "add_on_content_base_id": args.title_id + 0x1000,
         "save_data_owner_id": args.title_id,
-        "user_account_save_data_size": args.save_size,
-        "user_account_save_data_journal_size": args.save_journal,
-        "user_account_save_data_size_max": args.save_size,
-        "user_account_save_data_journal_size_max": args.save_journal,
+        "user_account_save_data_size": 0,
+        "user_account_save_data_journal_size": 0,
+        "user_account_save_data_size_max": 0,
+        "user_account_save_data_journal_size_max": 0,
         "device_save_data_size": 0,
         "device_save_data_journal_size": 0,
-        "cache_storage_size": args.cache_size,
-        "cache_storage_journal_size": args.cache_journal,
-        "cache_storage_data_and_journal_size_max": args.cache_max,
-        "cache_storage_index_max": 1,
+        "cache_storage_size": 0,
+        "cache_storage_journal_size": 0,
+        "cache_storage_data_and_journal_size_max": 0,
+        "cache_storage_index_max": 0,
     }
     wrong = {
         name: (getattr(nacp, name), value)
@@ -62,7 +57,7 @@ def main() -> int:
         raise ValueError("NACP disables application screenshots")
     print(
         "Switch NACP audit passed: required account, locked user, "
-        f"SaveData={args.save_size:#x}, CacheStorage={args.cache_size:#x}"
+        "no SaveData or CacheStorage"
     )
     return 0
 

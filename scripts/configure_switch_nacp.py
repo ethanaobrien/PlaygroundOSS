@@ -92,11 +92,6 @@ def main() -> int:
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--title-id", required=True, type=integer)
-    parser.add_argument("--save-size", required=True, type=integer)
-    parser.add_argument("--save-journal", required=True, type=integer)
-    parser.add_argument("--cache-size", required=True, type=integer)
-    parser.add_argument("--cache-journal", required=True, type=integer)
-    parser.add_argument("--cache-max", required=True, type=integer)
     args = parser.parse_args()
 
     if args.title_id >> 48 != 0x0100 or args.title_id & 0xFFF:
@@ -115,14 +110,16 @@ def main() -> int:
     nacp.startup_user_account = 1  # Required: qlaunch selects a user at launch.
     nacp.user_account_switch_lock = 1
     nacp.save_data_owner_id = args.title_id
-    nacp.user_account_save_data_size = args.save_size
-    nacp.user_account_save_data_journal_size = args.save_journal
-    nacp.user_account_save_data_size_max = args.save_size
-    nacp.user_account_save_data_journal_size_max = args.save_journal
-    nacp.cache_storage_size = args.cache_size
-    nacp.cache_storage_journal_size = args.cache_journal
-    nacp.cache_storage_data_and_journal_size_max = args.cache_max
-    nacp.cache_storage_index_max = 1
+    # All state and content live on the SD card; the title owns no SaveData
+    # or CacheStorage (nacptool supplies a default account save size).
+    nacp.user_account_save_data_size = 0
+    nacp.user_account_save_data_journal_size = 0
+    nacp.user_account_save_data_size_max = 0
+    nacp.user_account_save_data_journal_size_max = 0
+    nacp.cache_storage_size = 0
+    nacp.cache_storage_journal_size = 0
+    nacp.cache_storage_data_and_journal_size_max = 0
+    nacp.cache_storage_index_max = 0
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(bytes(nacp))
     return 0
