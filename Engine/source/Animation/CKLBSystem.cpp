@@ -88,7 +88,7 @@ static const u8 ANIMATION_LIST_LINKED = 0xff;
 //	int countSWF = 0;
 //	s64 start = CPFInterface::getInstance().platform().nanotime();
 
-	bool animated;
+	u8 animated;
 	do {
 		animated = false;
 		CKLBNode* pNode = gm_animatedList;

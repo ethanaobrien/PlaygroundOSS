@@ -143,7 +143,9 @@ CKLBCollisionManager::initScript(CLuaState& lua)
 	klb_assertNull(argc >= 1, "Invalid Arguments");
 
 	m_callback = NULL;
-	m_callback = CKLBUtility::copyString(lua.getString(1));
+	if(argc >= 1) {
+		m_callback = CKLBUtility::copyString(lua.getString(1));
+	}
 
 	cpFloat gravity = -9.8;
 	if(argc > 1 && !lua.isNil(2)) {
@@ -181,12 +183,6 @@ CKLBCollisionManager::initScript(CLuaState& lua)
 			(size_t)m_objectCapacities[set] * sizeof(CollisionObject*));
 	}
 
-
-
-
-
-
-
 	m_commands[CM_SET_ACTIVE] = &CKLBCollisionManager::cmdSetActive;
 	m_commands[CM_ADD_OBJ] = &CKLBCollisionManager::cmdAddObject;
 	m_commands[CM_ERASE_OBJ] = &CKLBCollisionManager::cmdEraseObject;
@@ -220,9 +216,13 @@ CKLBCollisionManager::cmdAddObject(CLuaState& lua)
 	cpFloat angle = (cpFloat)lua.getFloat(9);
 	cpFloat mass = lua.getDouble(10);
 	cpFloat friction = lua.getDouble(11);
+#if defined(__i386__) || defined(__x86_64__)
 	cpFloat rotation = -angle;
 	y = (cpFloat)screenHeight - y;
-
+#else
+	y = (cpFloat)screenHeight - y;
+	cpFloat rotation = -angle;
+#endif
 	s32 attempts = 0;
 	s32* capacity;
 	CollisionObject** objects = m_objects[DYNAMIC_OBJECTS];

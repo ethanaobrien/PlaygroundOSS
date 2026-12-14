@@ -180,8 +180,9 @@ CKLBGameApplication::getPhysicalScreenHeight()
 bool
 CKLBGameApplication::setFilePath(const char * strPath)
 {
-	const char * ptr = (!strPath || !strPath[0]) ? "start.lua" : strPath;
-	size_t len = strlen(ptr) + sizeof("file://install/");
+	size_t len = (!strPath) ? 0 : strlen(strPath);
+	const char * ptr = (!len) ? "start.lua" : strPath;
+	len = strlen(ptr) + sizeof("file://install/");
 	char * buf = KLBNEWA(char, len + 1);
 	sprintf(buf, "file://install/%s", ptr);
 	m_bootFile = (const char *)buf;

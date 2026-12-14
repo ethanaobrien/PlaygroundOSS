@@ -106,8 +106,8 @@ CKLBDrawResource::setLogicalResolution(int width, int height)
 	// 画面内の原点位置 m_ox, m_oy を計算
 	m_ox = (int)((safeWidth  - m_vp_width ) * 0.5f);
 	m_oy = (int)((safeHeight - m_vp_height) * 0.5f);
-	m_screenBorderX = (int)(inset[0] + (float)m_ox);
-	m_screenBorderY = (int)(inset[2] + (float)m_oy);
+	m_screenBorderX = (int)((float)m_ox + inset[0]);
+	m_screenBorderY = (int)((float)m_oy + inset[2]);
 	m_borderX = m_ox * m_invPhisicalScale;
 	m_borderY = m_oy * m_invPhisicalScale;
 

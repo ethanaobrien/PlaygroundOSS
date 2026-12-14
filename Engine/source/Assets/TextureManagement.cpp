@@ -475,10 +475,10 @@ CKLBImageAsset* CKLBImageAsset::clone()
 		asset->m_iCenterY                 = 0;
 		asset->m_bAllocatedOutsideTexture = false;
 		asset->m_pXYCoord       = m_pXYCoord;
-		asset->m_pIndex         = m_pIndex;
 		asset->m_pUVCoord       = m_pUVCoord;
-		asset->m_subIndex       = m_subIndex;
+		asset->m_pIndex         = m_pIndex;
 		asset->m_pTextureAsset  = m_pTextureAsset;
+		asset->m_subIndex       = m_subIndex;
 		asset->m_subTiles       = m_subTiles;
 		asset->m_nextSubTile    = m_nextSubTile;
 		asset->m_uiVertexCount  = m_uiVertexCount;
@@ -1359,7 +1359,7 @@ u8* TexturePayloadReader::readHeader(
 	m_rowAdvance = (textureWidth - m_imageWidth) * 4;
 	m_pixelColumn = 0;
 
-	u8* pixel = bitmap + ((startY * textureWidth + startX) * 4);
+	u8* pixel = bitmap + ((startY * texture->m_width + startX) * 4);
 	do {
 		consumeBit(pixel);
 		if (m_bitPosition >= 80) {
@@ -1852,28 +1852,34 @@ namespace TextureBackgroundFilter {
 				source += rowStride;
 			}
 
-			for (u32 channel = 0; channel < FILTER_CHANNEL_COUNT; channel++) {
-				line->samples[0][0].channel[channel] = line->samples[0][1].channel[channel];
-			}
-			for (u32 channel = 0; channel < FILTER_CHANNEL_COUNT; channel++) {
-				line->samples[0][BACKGROUND_FILTER_WIDTH + 1].channel[channel] = line->samples[0][BACKGROUND_FILTER_WIDTH].channel[channel];
-			}
+			line->samples[0][0].channel[FILTER_RED] = line->samples[0][1].channel[FILTER_RED];
+			line->samples[0][0].channel[FILTER_GREEN] = line->samples[0][1].channel[FILTER_GREEN];
+			line->samples[0][0].channel[FILTER_BLUE] = line->samples[0][1].channel[FILTER_BLUE];
+			line->samples[0][BACKGROUND_FILTER_WIDTH + 1].channel[FILTER_RED] = line->samples[0][BACKGROUND_FILTER_WIDTH].channel[FILTER_RED];
+			line->samples[0][BACKGROUND_FILTER_WIDTH + 1].channel[FILTER_GREEN] = line->samples[0][BACKGROUND_FILTER_WIDTH].channel[FILTER_GREEN];
+			line->samples[0][BACKGROUND_FILTER_WIDTH + 1].channel[FILTER_BLUE] = line->samples[0][BACKGROUND_FILTER_WIDTH].channel[FILTER_BLUE];
 
 			const s32 destinationY = side ? 810 : 920;
 			for (s32 row = 0; row < 100; row++) {
 				u8* destination = (u8*)texture->m_bitmap
-					+ (2 * texture->m_bytePerPix + (destinationY + row) * rowStride);
+					+ (2 * texture->m_bytePerPix + (row + destinationY) * rowStride);
 				filterLine(line);
 				BackgroundFilterPixel* filtered = (line->pass & 1) ? line->samples[1] : line->samples[0];
-				const s32 blend = (row << 8) / 100;
+				const s32 blend = (row * 256) / 100;
 				const s32 retained = 0x100 - blend;
-				const s32 blendRed = g_backgroundFilterRed * blend;
-				const s32 blendGreen = g_backgroundFilterGreen * blend;
-				const s32 blendBlue = g_backgroundFilterBlue * blend;
+				const s32 filterRed = g_backgroundFilterRed;
+				const s32 filterGreen = g_backgroundFilterGreen;
+				const s32 filterBlue = g_backgroundFilterBlue;
+				const s32 blendRed = filterRed * blend;
+				const s32 blendGreen = filterGreen * blend;
+				const s32 blendBlue = filterBlue * blend;
 				for (s32 x = 0; x < (s32)BACKGROUND_FILTER_SAMPLES; x++, filtered++) {
-					s32 red = ((s32)filtered->channel[FILTER_RED] * retained + blendRed) >> 8;
-					s32 green = ((s32)filtered->channel[FILTER_GREEN] * retained + blendGreen) >> 8;
-					s32 blue = ((s32)filtered->channel[FILTER_BLUE] * retained + blendBlue) >> 8;
+					const s32 sourceRed = filtered->channel[FILTER_RED];
+					const s32 sourceGreen = filtered->channel[FILTER_GREEN];
+					const s32 sourceBlue = filtered->channel[FILTER_BLUE];
+					s32 red = (sourceRed * retained + blendRed) >> 8;
+					s32 green = (sourceGreen * retained + blendGreen) >> 8;
+					s32 blue = (sourceBlue * retained + blendBlue) >> 8;
 					if (red > 255) red = 255;
 					if (green > 255) green = 255;
 					if (blue > 255) blue = 255;
@@ -1900,16 +1906,13 @@ namespace TextureBackgroundFilter {
 						destination[0] = (u8)red;
 						destination[1] = (u8)green;
 						destination[2] = (u8)blue;
-						if (texture->m_bytePerPix == 4) {
-							destination[3] = 0xff;
-						}
+						if (texture->m_bytePerPix == 4) destination[3] = 0xff;
 						destination += texture->m_bytePerPix;
 						break;
 					}
 				}
 			}
 		}
-
 		KLBDELETE(line);
 	}
 
@@ -1921,7 +1924,6 @@ namespace TextureBackgroundFilter {
 		BackgroundFilterPixel* destination = (line->pass & 1) ? first : second;
 		const u32 centerDivisor = line->opacity * 2 + 0x100;
 		const u32 edgeDivisor = line->opacity + 0x100;
-
 		destination[0].channel[FILTER_RED] =
 			(source[0].channel[FILTER_RED] * 0x100 +
 			 source[1].channel[FILTER_RED] * line->opacity) / edgeDivisor;
@@ -1941,14 +1943,12 @@ namespace TextureBackgroundFilter {
 			filtered *= line->opacity;
 			filtered += weightedRed;
 			output[1].channel[FILTER_RED] = filtered / centerDivisor;
-
 			filtered = current[2].channel[FILTER_GREEN];
 			const u32 weightedGreen = current[1].channel[FILTER_GREEN] * 0x100;
 			filtered += current[0].channel[FILTER_GREEN];
 			filtered *= line->opacity;
 			filtered += weightedGreen;
 			output[1].channel[FILTER_GREEN] = filtered / centerDivisor;
-
 			filtered = current[2].channel[FILTER_BLUE];
 			const u32 weightedBlue = current[1].channel[FILTER_BLUE] * 0x100;
 			filtered += current[0].channel[FILTER_BLUE];
@@ -3380,10 +3380,6 @@ s32 gGridPermanentError = 0;
 
 
 
-
-
-
-
 u16 CKLBGridTextureObject::registerTexture(CKLBGridTextureObject* texture)
 {
 	CKLBGridTextureObject** slots = gGridsList;
@@ -3396,11 +3392,19 @@ u16 CKLBGridTextureObject::registerTexture(CKLBGridTextureObject* texture)
 	}
 	if (index <= 15) {
 		slots[index] = texture;
+#if !defined(__APPLE__)
 		s_gridTextureCount = count + 1;
+#else
+		s_gridTextureCount = index + 1;
+#endif
 	} else {
 		klb_assertAlways("Reached maximum of 16 grid at the same time");
 	}
+#if !defined(__APPLE__)
 	return (u16)count;
+#else
+	return (u16)index;
+#endif
 }
 
 void CKLBGridTextureObject::releaseTextures()
@@ -3414,10 +3418,6 @@ void CKLBGridTextureObject::releaseTextures()
 
 	s_gridTextureCount = 0;
 }
-
-
-
-
 
 
 
@@ -4057,7 +4057,7 @@ u16 CKLBGridTextureObject::asyncLoadRAW(ASSET_StreamDesc* source, const char* na
 	}
 	const u16 columnCount = m_columnCount;
 	const u16 row = cellIndex / columnCount;
-	const u32 column = (u32)cellIndex - (u32)columnCount * row;
+	const u32 column = (u32)cellIndex - row * (u32)columnCount;
 	updateTexture(column, row, source);
 	return assetID;
 }

@@ -97,7 +97,7 @@ references are not checked.
 | ABI | flags | status |
 |---|---|---|
 | x86 | NDK defaults: `-O2 -fstack-protector-strong`, android-9 headers | proven (8525 of 8850 functions identical at replay-pass111) |
-| arm64-v8a | `-O3 -fstack-protector`, android-21 | proven (8618 of 8744 identical) |
+| arm64-v8a | `-O3 -fstack-protector`, android-21, `-DPNG_ARM_NEON_OPT=0` (shipped png_read_filter_row installs only the C filters) | proven (8618 of 8744 identical) |
 | armeabi-v7a | NDK armeabi-v7a arm-mode defaults, the 2013 Android.mk arm branch (`-O3 -mcpu=cortex-a8 -mfloat-abi=softfp -fPIC -march=armv7-a -ffunction-sections -funwind-tables -fstack-protector -fno-short-enums`, `-mfpu=neon`, `-D_ARM_ASSEM_`, Tremolo `.s` files), android-9, then **fit flags `-mcpu=arm1136jf-s -mfpu=vfp`** | NOT pinned, see below |
 
 armeabi-v7a: the shipped code is ARMv6 code: the ARMv6 CP15 barrier

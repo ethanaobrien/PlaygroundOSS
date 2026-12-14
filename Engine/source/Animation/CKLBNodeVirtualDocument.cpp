@@ -522,13 +522,13 @@ void VDocIntersectClip(RectSurface* base,
 	const int baseLeft = base->left;
 	const int baseTop = base->top;
 
-	int left = (clipLeft < baseLeft) ? baseLeft : clipLeft;
-	int top = (clipTop < baseTop) ? baseTop : clipTop;
+	int left = (clipLeft > baseLeft) ? clipLeft : baseLeft;
+	int top = (clipTop > baseTop) ? clipTop : baseTop;
 
 	const int baseRight = base->right;
-	int right = (clipRight <= baseRight) ? clipRight : baseRight;
+	int right = (clipRight < baseRight) ? clipRight : baseRight;
 	const int baseBottom = base->bottom;
-	int bottom = (clipBottom <= baseBottom) ? clipBottom : baseBottom;
+	int bottom = (clipBottom < baseBottom) ? clipBottom : baseBottom;
 
 	const bool empty = (right < left) || (bottom < top);
 	top = empty ? baseTop : top;

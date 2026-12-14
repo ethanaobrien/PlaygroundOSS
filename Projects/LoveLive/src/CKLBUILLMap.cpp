@@ -322,7 +322,11 @@ CKLBUIClippedMap::updateFocus()
 		limitMask |= 2;
 	}
 
+#if defined(__i386__) || defined(__x86_64__) || defined(__APPLE__)
 	bool limitChanged = limitMask != oldLimitMask;
+#else
+	bool limitChanged = oldLimitMask != limitMask;
+#endif
 	m_limitMask = limitMask;
 	if(limitChanged && m_callbacks[CALLBACK_LIMIT]) {
 		CKLBScriptEnv::getInstance().call_eventClippedMap(
@@ -382,21 +386,21 @@ CKLBUIClippedMap::executeFocusAnimation()
 }
 
 CKLBUIClippedMap::TouchPoint*
-CKLBUIClippedMap::getTouch(s32 fingerID, u8 create)
+CKLBUIClippedMap::getTouch(s32 fingerID, bool create)
 {
-	create ^= true;
 	for(u32 i = 0; i < 2; ++i) {
 		TouchPoint* touch = &m_touches[i];
-		if(touch->fingerID == fingerID) {
+		s32 id = touch->fingerID;
+
+		if(id == fingerID) {
+			// already tracking this finger
 			return touch;
 		}
-		u8 unavailable = create;
-		unavailable |= touch->fingerID != -1;
-		if(unavailable) {
-			continue;
+		if(id == -1 && create) {
+			// free slot
+			touch->fingerID = fingerID;
+			return touch;
 		}
-		touch->fingerID = fingerID;
-		return touch;
 	}
 	return NULL;
 }
@@ -419,6 +423,7 @@ CKLBUIClippedMap::updateGesture()
 	s32 secondFingerID = m_touches[1].fingerID;
 	bool hasSecondTouch = secondFingerID != -1;
 	if(firstFingerID == -1) {
+#if !defined(__APPLE__)
 		if(hasSecondTouch) {
 			m_pinchActive = false;
 		} else {
@@ -427,6 +432,15 @@ CKLBUIClippedMap::updateGesture()
 			m_touchMoved = false;
 			return 0;
 		}
+#else
+		if(!hasSecondTouch) {
+			m_dragActive = false;
+			m_pinchActive = false;
+			m_touchMoved = false;
+			return 0;
+		}
+		m_pinchActive = false;
+#endif
 	} else if(!hasSecondTouch) {
 		m_pinchActive = false;
 	} else {

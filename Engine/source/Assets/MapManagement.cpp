@@ -337,11 +337,11 @@ u32 CKLBMapAsset::parseColor(const char* value, s32 length) const {
 	s32 remaining = length + ((value[0] == '#') ? -1 : 0);
 	while (remaining) {
 		char digit = *digitString;
-		if ((u8)(digit - '0') <= 9) {
+		if (digit >= '0' && digit <= '9') {
 			color = (color << 4) + digit - '0';
-		} else if ((u8)(digit - 'A') <= 5) {
+		} else if (digit >= 'A' && digit <= 'F') {
 			color = (color << 4) + digit - 'A' + 10;
-		} else if ((u8)(digit - 'a') <= 5) {
+		} else if (digit >= 'a' && digit <= 'f') {
 			color = (color << 4) + digit - 'a' + 10;
 		} else {
 			return 0;
@@ -588,6 +588,7 @@ int CKLBMapAsset::readStartMap() {
 	s16 state = static_cast<s16>(m_state);
 
 	if (state <= 3) {
+#if !defined(__aarch64__)
 		if (state == S_LAYER) {
 			if (depth == 2) {
 				MapLayer* layer = new MapLayer();
@@ -598,6 +599,21 @@ int CKLBMapAsset::readStartMap() {
 		} else if (state == S_NONE) {
 			m_state = S_TOP;
 		}
+#else
+		switch (m_state) {
+		case S_LAYER:
+			if (depth == 2) {
+				MapLayer* layer = new MapLayer();
+				m_currentLayer = layer;
+				layer->next = m_mapData.layers;
+				m_mapData.layers = layer;
+			}
+			break;
+		case S_NONE:
+			m_state = S_TOP;
+			break;
+		}
+#endif
 	} else if (state == S_OBJECT) {
 		if (depth == 3) {
 			MapObject* object = new MapObject();
@@ -904,22 +920,6 @@ int CKLBMapAsset::readStartArray() {
 	m_dataCount = 0;
 	return 1;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 

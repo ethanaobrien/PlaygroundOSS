@@ -10,12 +10,19 @@ CKLBMapNode::CKLBMapNode()
 	m_spritePool = NULL;
 	m_spritePoolCount = 0;
 
-	m_centerX = m_centerY = 0;
-	m_visibleColumns = m_visibleRows = 0;
-	m_layerStrideX = m_layerStrideY = 0;
-	m_marginX = m_marginY = 0;
-	m_scrollX = m_scrollY = 0;
-	m_previousColumn = m_previousRow = 0;
+	m_centerX = 0;
+	m_centerY = 0;
+	m_visibleColumns = 0;
+	m_visibleRows = 0;
+	m_layerStrideX = 0;
+	m_layerStrideY = 0;
+	m_marginX = 0;
+	m_marginY = 0;
+
+	m_scrollX = 0;
+	m_scrollY = 0;
+	m_previousColumn = 0;
+	m_previousRow = 0;
 
 	m_usedSpriteTail = INVALID_SPRITE_INDEX;
 	m_mapAsset = NULL;
@@ -23,20 +30,13 @@ CKLBMapNode::CKLBMapNode()
 	m_scrollDirty = true;
 	m_geometryDirty = true;
 
-	m_layerRenderIndex[0] = (u32)-1;
-	m_layerSprites[0] = NULL;
-	m_layerRenderIndex[1] = (u32)-1;
-	m_layerRenderCells[0] = m_layerRenderCells[1] = NULL;
-	m_layerWindows[0] = m_layerWindows[1] = NULL;
-	m_layerRenderIndex[2] = (u32)-1;
-	m_layerSprites[1] = m_layerSprites[2] = NULL;
-	m_layerRenderIndex[3] = (u32)-1;
-	m_layerRenderCells[2] = m_layerRenderCells[3] = NULL;
-	m_layerWindows[2] = m_layerWindows[3] = NULL;
-	m_layerRenderIndex[4] = (u32)-1;
-	m_layerRenderCells[4] = NULL;
-	m_layerWindows[4] = NULL;
-	m_layerSprites[3] = m_layerSprites[4] = NULL;
+	// No layer has render data until setupTiles.
+	for(u32 layer = 0; layer < MAX_MAP_LAYERS; ++layer) {
+		m_layerRenderIndex[layer] = (u32)-1;
+		m_layerRenderCells[layer] = NULL;
+		m_layerWindows[layer] = NULL;
+		m_layerSprites[layer] = NULL;
+	}
 }
 
 CKLBMapNode::~CKLBMapNode()
@@ -186,7 +186,7 @@ CKLBSprite* CKLBMapNode::popSprite(u16* spriteIndex) {
 	return NULL;
 }
 
-void CKLBMapNode::unlinkSprite(size_t entryIndex) {
+void CKLBMapNode::unlinkSprite(u16 entryIndex) {
 	SpritePoolEntry& entry = m_spritePool[entryIndex];
 	u16 previous = entry.previous;
 	u16 next = entry.next;
@@ -547,8 +547,8 @@ void CKLBMapNode::getScreenCoordinate(s32 x, s32 y, s32 isometric,
 
 bool CKLBMapNode::getLogicalCoordinate(s32 x, s32 y,
 									  s32* column, s32* row) const {
-	x += m_scrollX - m_centerX;
-	y += m_scrollY - m_centerY;
+	x = x + m_scrollX - m_centerX;
+	y = y + m_scrollY - m_centerY;
 	float logicalX = (float)x;
 	float logicalY = (float)y;
 	float tileHeight = (float)m_tileHeight;

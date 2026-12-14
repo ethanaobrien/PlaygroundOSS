@@ -695,10 +695,21 @@ KLBOpenSLNewSoundAsset::KLBOpenSLNewSoundAsset()
 , m_loaderTask(NULL)
 , m_loaderFinished(true)
 , m_next(NULL)
-, m_source() {
+, m_source()
+, m_sampleRate(0)
+, m_sampleCount(0)
+, m_pcmReadCursor(NULL)
+, m_pcmBufferBegin(NULL)
+, m_pcmBufferHalf(NULL)
+, m_decoder(NULL)
+, m_mutex(NULL)
+, m_sourcePath(NULL)
+, m_resolvedPath(NULL)
+, m_archivePath(NULL)
+, m_decodeComplete(false) {
+	m_source.playbackSampleRate = 0;
 	m_loadingFailed = false;
 	m_source.pcmSamples = NULL;
-	clearDecodeState();
 }
 
 KLBOpenSLNewSoundAsset::~KLBOpenSLNewSoundAsset() {
@@ -824,8 +835,32 @@ bool KLBOpenSLNewSoundAsset::initialize(const char* path, bool isSE, s32 bufferS
 				}
 
 				IAudioCodecInstance* decoder = codec->getInstance();
+#if defined(__i386__) || defined(__x86_64__)
 				ready = decoder && decoder->initInstance(&m_source, bufferingMode)
 					&& setupPlayback(decoder, bufferSamples);
+#else
+				if (decoder && decoder->initInstance(&m_source, bufferingMode)) {
+					m_decoder = decoder;
+					bool allocated;
+					if (!m_fullyBuffered) {
+						u32 sampleCount = m_source.pcmSampleCount
+							+ m_source.channelCount * bufferSamples;
+						m_source.pcmSamples =
+							(s16*)malloc(sampleCount * sizeof(s16));
+						allocated = m_source.pcmSamples != NULL;
+					} else {
+						u32 halfSamples = m_source.sampleRate * m_source.channelCount;
+						m_pcmBufferBegin = new s16[halfSamples * 2];
+						m_pcmBufferHalf =
+							m_pcmBufferBegin + halfSamples;
+						m_source.pcmSamples = NULL;
+						allocated = true;
+					}
+					m_mutex =
+						CPFInterface::getInstance().platform().allocMutex();
+					ready = allocated & (m_mutex != NULL);
+				}
+#endif
 				break;
 			}
 			delete [] m_archivePath;
@@ -837,41 +872,6 @@ bool KLBOpenSLNewSoundAsset::initialize(const char* path, bool isSE, s32 bufferS
 	}
 	return true;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -1015,7 +1015,7 @@ KLBAudioCommand* KLBOpenSLNewEngine::popAudioCommand() {
 	KLBAudioCommand* command = NULL;
 	if (readIndex != m_commandWriteIndex) {
 		command = &m_commands[readIndex];
-		readIndex = static_cast<u16>(readIndex + 1);
+		++readIndex;
 		if (readIndex > 127) {
 			readIndex = 0;
 		}
@@ -1414,7 +1414,11 @@ bool KLBOpenSLNewEngine::acquireVoice(
 	}
 
 	IPlatformRequest* platform = &CPFInterface::getInstance().platform();
+#if defined(__i386__) || defined(__x86_64__)
 	bool needsNewVoice = true;
+#else
+	bool found = false;
+#endif
 	KLBOpenSLVoice* voice = NULL;
 	s32 voiceIndex = 0;
 	if (asset->m_codecType == 1) {
@@ -1424,12 +1428,20 @@ bool KLBOpenSLNewEngine::acquireVoice(
 			if (candidate.m_lifecycleState == 1
 			 && candidate.m_asset == asset) {
 				voice = &candidate;
+#if defined(__i386__) || defined(__x86_64__)
 				needsNewVoice = false;
+#else
+				found = true;
+#endif
 				break;
 			}
 		}
 		platform->mutexUnlock(m_voiceMutex);
+#if defined(__i386__) || defined(__x86_64__)
 		if (!needsNewVoice) {
+#else
+		if (found) {
+#endif
 			*result = voice;
 			return true;
 		}

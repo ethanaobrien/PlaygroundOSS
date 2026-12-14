@@ -192,14 +192,14 @@ void
 CKLBDebugMenu::menu_switch(bool bSwitch)
 {
 	CKLBTaskMgr::getInstance().setPause(bSwitch);
-	STATE state = E_WAIT;
 	if(bSwitch) {
 		int screenHeight = CKLBDrawResource::getInstance().height();
 		CKLBDebugResource& debug = CKLBDebugResource::getInstance();
 		debug.setScreenHeight(screenHeight);
-		state = E_ACTIVE;
+		m_state = E_ACTIVE;
+	} else {
+		m_state = E_WAIT;
 	}
-	m_state = state;
 	m_step = 0;
 }
 

@@ -85,7 +85,11 @@ ABIS = {
     "arm64-v8a": dict(
         triple="aarch64-none-linux-android", toolchain="aarch64-linux-android-4.9",
         arch="arch-arm64", platform="android-21", opt="-O3", ssp="-fstack-protector",
-        arch_flags=[], local_flags=[], defines=[], asm=[]),
+        # libpng's NEON filters off: AArch64 clang defines __ARM_NEON, which
+        # makes pngpriv.h call png_init_filter_functions_neon, but the shipped
+        # png_read_filter_row installs only the C filters (and the build has
+        # no arm/*.c libpng sources to provide the NEON ones).
+        arch_flags=[], local_flags=["-DPNG_ARM_NEON_OPT=0"], defines=[], asm=[]),
     "armeabi-v7a": dict(
         triple="armv7-none-linux-androideabi", toolchain="arm-linux-androideabi-4.9",
         arch="arch-arm", platform="android-9", opt="-O3", ssp="-fstack-protector",

@@ -1786,7 +1786,7 @@ JNIEXPORT void JNICALL APP_FUNC(WebViewControlEvent)
 			return; // 値が想定外なのでリターン
 	}
 	CPFInterface::getInstance().client().controlEvent((IClientRequest::EVENT_TYPE)status, pWidget,
-		dataLength, dataLength ? const_cast<char*>(data) : NULL, 0, NULL);
+		dataLength, dataLength == 0 ? NULL : const_cast<char*>(data), 0, NULL);
 }
 
 JNIEXPORT void	JNICALL APP_FUNC(clientControlEvent)

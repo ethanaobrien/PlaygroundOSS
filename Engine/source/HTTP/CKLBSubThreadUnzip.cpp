@@ -79,7 +79,12 @@ CKLBSubThreadUnzip::ThreadExtractEntry(void * hThread, void * data)
 s32
 CKLBSubThreadUnzip::ThreadExtract(const char * extractRoot)
 {
-	while(readCurrentFileInfo()) {
+	for(;;) {
+		if(!readCurrentFileInfo()) {
+			m_error = true;
+			m_status = -2;
+			return 0;
+		}
 		s32 status = extractCurrentFile(extractRoot);
 		if(status != 0) {
 			m_error = true;
@@ -88,10 +93,6 @@ CKLBSubThreadUnzip::ThreadExtract(const char * extractRoot)
 		}
 		if(!gotoNextFile()) { return 0; }
 	}
-
-	m_error = true;
-	m_status = -2;
-	return 0;
 }
 
 s32

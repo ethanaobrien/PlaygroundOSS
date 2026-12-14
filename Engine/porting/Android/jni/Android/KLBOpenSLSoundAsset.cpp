@@ -258,7 +258,7 @@ void KLBOpenSLOldSoundAsset::readVorbisSamplesImpl(int samplesToRead, ogg_int64_
 	pcm_buffer_read_pos += samplesToRead;
 	u32 continuedReadPos = pcm_total_read_pos + samplesToRead;
 	s32 seekedReadPos = (s32)(sampleOffset + samplesToRead);
-	pcm_total_read_pos = (sampleOffset < 0) ? continuedReadPos : seekedReadPos;
+	pcm_total_read_pos = (sampleOffset >= 0) ? seekedReadPos : continuedReadPos;
 	if (close_vorbis_after_reading)
 	{
 		closeVorbisFile();

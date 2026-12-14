@@ -47,7 +47,7 @@ private:
 	void resetTouches();
 	void setLocked(bool locked);
 	void releaseTouch(s32 fingerID);
-	TouchPoint* getTouch(s32 fingerID, u8 create);
+	TouchPoint* getTouch(s32 fingerID, bool create);
 	void screenToMap(float x, float y, float* mapX, float* mapY);
 	void mapToScreen(float x, float y, float* screenX, float* screenY);
 	void updateZoomBounds();

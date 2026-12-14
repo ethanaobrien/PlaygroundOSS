@@ -349,7 +349,9 @@ CKLBShaderTask::setShaderAnimation(const char* parameterName, u32 loop,
 		animation->pixelShader = pixelShader;
 		animation->next = NULL;
 		const char* copiedName = CKLBUtility::copyString(parameterName);
+#if !defined(__APPLE__)
 		ShaderAnimation* next = m_animations;
+#endif
 		animation->parameterName = copiedName;
 		animation->loop = loop;
 		animation->curve = curve;
@@ -360,7 +362,11 @@ CKLBShaderTask::setShaderAnimation(const char* parameterName, u32 loop,
 		animation->duration =
 			static_cast<float>(duration < 0 ? 1 : duration);
 		animation->elapsed = 0.0f;
+#if !defined(__APPLE__)
 		animation->next = next;
+#else
+		animation->next = m_animations;
+#endif
 		m_animations = animation;
 		return;
 	}

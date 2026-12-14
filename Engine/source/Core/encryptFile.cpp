@@ -238,6 +238,16 @@ namespace NMAsset {
 	{
 		memset(destination, 0, elementCount * elementSize);
 		switch (elementSize) {
+		case 1:
+			{
+				u8* bytes = static_cast<u8*>(destination);
+				for (s32 index = 0; index < codeCount; ++index) {
+					const u32 code = codes[index];
+					const u32 word = code / 32;
+					bytes[word] |= static_cast<u8>(1u << (code % 32));
+				}
+			}
+			break;
 		case 2:
 			{
 				u16* words = static_cast<u16*>(destination);
@@ -255,16 +265,6 @@ namespace NMAsset {
 					const u32 code = codes[index];
 					const u32 word = code / 32;
 					words[word] |= 1u << (code % 32);
-				}
-			}
-			break;
-		case 1:
-			{
-				u8* bytes = static_cast<u8*>(destination);
-				for (s32 index = 0; index < codeCount; ++index) {
-					const u32 code = codes[index];
-					const u32 word = code / 32;
-					bytes[word] |= static_cast<u8>(1u << (code % 32));
 				}
 			}
 			break;
@@ -1336,15 +1336,13 @@ void CDecryptBaseClass::decryptDualLCGStride2(void* buffer, u32 length) {
 static u32 advanceLCG(u32 initial, u32 multiplier, u32 increment, u32 count) {
 	u32 accumulatedMultiplier = 1;
 	u32 accumulatedIncrement = 0;
-	while (static_cast<s32>(count) > 0) {
-		if (count & 1) {
+	for (s32 n = static_cast<s32>(count); n > 0; n >>= 1) {
+		if (n & 1) {
 			accumulatedIncrement += increment * accumulatedMultiplier;
 			accumulatedMultiplier *= multiplier;
 		}
-		u32 incrementProduct = increment * multiplier;
-		increment += incrementProduct;
+		increment += increment * multiplier;
 		multiplier *= multiplier;
-		count = static_cast<u32>(static_cast<s32>(count) >> 1);
 	}
 	return accumulatedMultiplier * initial + accumulatedIncrement;
 }
@@ -1366,69 +1364,57 @@ void CDecryptBaseClass::gotoOffsetLCGVariant(u32 offset) {
 }
 
 void CDecryptBaseClass::gotoOffsetDualLCG(u32 offset) {
-	u32 currentSecondaryIncrement;
 	u32 primaryInitial = m_userCtx.m_primaryInitialState;
 	u32 secondaryInitial = m_userCtx.m_secondaryInitialState;
-	u32 primaryIncrement = 0;
-	u32 primaryMultiplier = 1;
-	u32 secondaryIncrement = 0;
-	u32 secondaryMultiplier = 1;
-	if (static_cast<s32>(offset) > 0) {
-		currentSecondaryIncrement = m_secondaryIncrement;
-		u32 currentPrimaryMultiplier = m_primaryMultiplier;
-		u32 currentPrimaryIncrement = m_primaryIncrement;
-		u32 currentSecondaryMultiplier = m_secondaryMultiplier;
-		do {
-			if (offset & 1) {
-				primaryIncrement += currentPrimaryIncrement * primaryMultiplier;
-				primaryMultiplier *= currentPrimaryMultiplier;
-				secondaryIncrement += currentSecondaryIncrement * secondaryMultiplier;
-				secondaryMultiplier *= currentSecondaryMultiplier;
-			}
-			u32 primaryProduct = currentPrimaryIncrement * currentPrimaryMultiplier;
-			currentPrimaryIncrement += primaryProduct;
-			currentPrimaryMultiplier *= currentPrimaryMultiplier;
-			u32 secondaryProduct = currentSecondaryIncrement * currentSecondaryMultiplier;
-			currentSecondaryIncrement += secondaryProduct;
-			currentSecondaryMultiplier *= currentSecondaryMultiplier;
-			offset = static_cast<u32>(static_cast<s32>(offset) >> 1);
-		} while (static_cast<s32>(offset) > 0);
+	u32 secondaryAccumulatedMultiplier = 1;
+	u32 primaryAccumulatedMultiplier = 1;
+	u32 secondaryAccumulatedIncrement = 0;
+	u32 primaryAccumulatedIncrement = 0;
+	u32 primaryMultiplier = m_primaryMultiplier;
+	u32 secondaryMultiplier = m_secondaryMultiplier;
+	u32 primaryIncrement = m_primaryIncrement;
+	u32 secondaryIncrement = m_secondaryIncrement;
+	for (s32 n = static_cast<s32>(offset); n > 0; n >>= 1) {
+		if (n & 1) {
+			primaryAccumulatedIncrement += primaryIncrement * primaryAccumulatedMultiplier;
+			primaryAccumulatedMultiplier *= primaryMultiplier;
+			secondaryAccumulatedIncrement += secondaryIncrement * secondaryAccumulatedMultiplier;
+			secondaryAccumulatedMultiplier *= secondaryMultiplier;
+		}
+		primaryIncrement += primaryIncrement * primaryMultiplier;
+		primaryMultiplier *= primaryMultiplier;
+		secondaryIncrement += secondaryIncrement * secondaryMultiplier;
+		secondaryMultiplier *= secondaryMultiplier;
 	}
-	m_userCtx.m_primaryState = primaryMultiplier * primaryInitial + primaryIncrement;
-	m_userCtx.m_secondaryState = secondaryMultiplier * secondaryInitial + secondaryIncrement;
+	m_userCtx.m_primaryState = primaryAccumulatedMultiplier * primaryInitial + primaryAccumulatedIncrement;
+	m_userCtx.m_secondaryState = secondaryAccumulatedMultiplier * secondaryInitial + secondaryAccumulatedIncrement;
 }
 
 void CDecryptBaseClass::gotoOffsetDualLCGVariant(u32 offset) {
-	u32 currentSecondaryIncrement;
 	u32 primaryInitial = m_userCtx.m_primaryInitialState;
 	u32 secondaryInitial = m_userCtx.m_secondaryInitialState;
-	u32 primaryIncrement = 0;
-	u32 primaryMultiplier = 1;
-	u32 secondaryIncrement = 0;
-	u32 secondaryMultiplier = 1;
-	if (static_cast<s32>(offset) > 0) {
-		currentSecondaryIncrement = m_secondaryIncrement;
-		u32 currentPrimaryMultiplier = m_primaryMultiplier;
-		u32 currentPrimaryIncrement = m_primaryIncrement;
-		u32 currentSecondaryMultiplier = m_secondaryMultiplier;
-		do {
-			if (offset & 1) {
-				primaryIncrement += currentPrimaryIncrement * primaryMultiplier;
-				primaryMultiplier *= currentPrimaryMultiplier;
-				secondaryIncrement += currentSecondaryIncrement * secondaryMultiplier;
-				secondaryMultiplier *= currentSecondaryMultiplier;
-			}
-			u32 primaryProduct = currentPrimaryIncrement * currentPrimaryMultiplier;
-			currentPrimaryIncrement += primaryProduct;
-			currentPrimaryMultiplier *= currentPrimaryMultiplier;
-			u32 secondaryProduct = currentSecondaryIncrement * currentSecondaryMultiplier;
-			currentSecondaryIncrement += secondaryProduct;
-			currentSecondaryMultiplier *= currentSecondaryMultiplier;
-			offset = static_cast<u32>(static_cast<s32>(offset) >> 1);
-		} while (static_cast<s32>(offset) > 0);
+	u32 secondaryAccumulatedMultiplier = 1;
+	u32 primaryAccumulatedMultiplier = 1;
+	u32 secondaryAccumulatedIncrement = 0;
+	u32 primaryAccumulatedIncrement = 0;
+	u32 primaryMultiplier = m_primaryMultiplier;
+	u32 secondaryMultiplier = m_secondaryMultiplier;
+	u32 primaryIncrement = m_primaryIncrement;
+	u32 secondaryIncrement = m_secondaryIncrement;
+	for (s32 n = static_cast<s32>(offset); n > 0; n >>= 1) {
+		if (n & 1) {
+			primaryAccumulatedIncrement += primaryIncrement * primaryAccumulatedMultiplier;
+			primaryAccumulatedMultiplier *= primaryMultiplier;
+			secondaryAccumulatedIncrement += secondaryIncrement * secondaryAccumulatedMultiplier;
+			secondaryAccumulatedMultiplier *= secondaryMultiplier;
+		}
+		primaryIncrement += primaryIncrement * primaryMultiplier;
+		primaryMultiplier *= primaryMultiplier;
+		secondaryIncrement += secondaryIncrement * secondaryMultiplier;
+		secondaryMultiplier *= secondaryMultiplier;
 	}
-	m_userCtx.m_primaryState = primaryMultiplier * primaryInitial + primaryIncrement;
-	m_userCtx.m_secondaryState = secondaryMultiplier * secondaryInitial + secondaryIncrement;
+	m_userCtx.m_primaryState = primaryAccumulatedMultiplier * primaryInitial + primaryAccumulatedIncrement;
+	m_userCtx.m_secondaryState = secondaryAccumulatedMultiplier * secondaryInitial + secondaryAccumulatedIncrement;
 }
 
 void CDecryptBaseClass::decryptLehmer(void* ptr, u32 length) {

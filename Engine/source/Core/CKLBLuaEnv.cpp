@@ -886,7 +886,7 @@ CKLBLuaEnv::loadScript(const char *scriptUrl)
     if(ret == 0) { return false; }
 
 	int cmp = strncmp(scriptUrl, "file://install/", 15);
-	int offset = (cmp == 0) ? 15 : 0;
+	int offset = (cmp != 0) ? 0 : 15;
 	CPFInterface& pfif = CPFInterface::getInstance();
 	pfif.platform().leaveBreadcrumb(scriptUrl + offset);
 	CPFInterface::getInstance().platform().registerScriptSource((const char *)buf, ssize, scriptUrl);

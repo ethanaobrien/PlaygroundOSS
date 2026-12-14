@@ -1177,7 +1177,7 @@ bool TexturePacker::init(u16 width, u16 height, u16 defaultFormat, bool allocate
 }
 
 TexturePackerOnce* TexturePacker::allocateAllocator(u16 w, u16 h) {
-	for (int n = 0; n < MAX_TEXTURES; n++) {
+	for (u32 n = 0; n < MAX_TEXTURES; n++) {
 		TexturePackerOnce* pCurr	= m_allocatedPacker[n];
 		if (!pCurr) {
 			// Create new surface.

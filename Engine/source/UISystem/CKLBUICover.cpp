@@ -313,14 +313,14 @@ CKLBUICover::removeEvents(CoverRect * removed)
 	CoverEvent * output = m_events;
 	bool found = false;
 	for(s32 i = 0; i < m_coverCount * 2; ++i) {
-		*output = *input;
+		*output = *input++;
 		if(output->rect == removed) {
 			found = true;
 		} else {
 			++output;
 		}
-		++input;
 	}
+
 	if(found) { --m_coverCount; }
 }
 

@@ -124,7 +124,7 @@ public:
 	inline u32 getColor()	{ return m_color | (m_alpha<<24);	}
 
 	CKLBNodeVirtualDocument* getVirtualDocument() const;
-	void setMarqueeActive(u32 active);
+	void setMarqueeActive(u8 active);
 
 	inline void setFont(const char* font) {
 		if (font) {

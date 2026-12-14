@@ -664,10 +664,10 @@ particleArchiveSeek(void*, KLBParticleArchiveStream* stream, s32 offset, s32 ori
 {
     if (origin == 1) {
         stream->position += offset;
-    } else if (origin == 0) {
-        stream->position = offset;
     } else if (origin == 2) {
         stream->position = stream->size - offset;
+    } else if (origin == 0) {
+        stream->position = offset;
     } else {
         klb_assertAlways("ZIP Undefined seek mode.");
     }

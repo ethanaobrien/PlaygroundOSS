@@ -899,23 +899,23 @@ CKLBUIList::cmdAddRecords(int insIdx, const char* tpform, size_t sizeTemplate, c
 		return false;
 	}
 	if(!step) { step = (m_vertical) ? pAsset->get_height() : pAsset->get_width(); }
-
 	BaseRealDataProducer * pSource = NULL; // The shipped legacy command no longer constructs a JSON producer.
 	s64 recordID = pSource->selectRecord(BaseRealDataProducer::APPEND_RECORD_ID);
-
 	int addLen = 0;
+#if defined(__i386__) || defined(__x86_64__)
 	u8 bResult = true;
+#else
+	bool bResult = true;
+#endif
 	while(recordID != BaseRealDataProducer::INVALID_RECORD_ID) {
 		addLen += step;
 		bResult = bResult && itemInsert(posItem, step, tpform, sizeTemplate, pSource->getCurrentRecord(), pAsset, pSource);
 		recordID = pSource->moveNextRecord();
 	}
-
 	BaseRealDataProducer::release(pSource);
 	if(-m_scrollPos >= itemPos) {
 		m_scrollPos -= addLen;
 	}
-
 	return bResult != false;
 }
 
@@ -2799,14 +2799,10 @@ CKLBUIList::getDragScreenRect(DRAG_AREA* area, s32& originX, s32& originY)
 
 	float scaleX = m_pUINode->getScaleX();
 	float scaleY = m_pUINode->getScaleY();
-	s32 left     = m_leftDrag;
-	s32 right    = m_rightDrag;
-	s32 top      = m_topDrag;
-	s32 bottom   = m_bottomDrag;
-	area->left   = (s32)(left   * scaleX);
-	area->right  = (s32)(right  * scaleX);
-	area->top    = (s32)(top    * scaleY);
-	area->bottom = (s32)(bottom * scaleY);
+	area->left   = (s32)(m_leftDrag   * scaleX);
+	area->right  = (s32)(m_rightDrag  * scaleX);
+	area->top    = (s32)(m_topDrag    * scaleY);
+	area->bottom = (s32)(m_bottomDrag * scaleY);
 }
 
 void

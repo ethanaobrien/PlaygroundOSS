@@ -815,10 +815,12 @@ CKLBFormIF::updateLabelNode(u32 * pClassID, CLuaState& lua, int argc, int base, 
 
 	switch(subcmd)
 	{
+#if !defined(__aarch64__)
 	default:
 		{
 			return updateUIElement(pClassID, lua, argc, base, subcmd, pNode, ret, item, index);
 		}
+#endif
 	case FORM_TEXT_SET:	// Trick : label & text command backward compatible.
 	case FORM_LBL_SET_TEXT:
 	case FORM_LBL_SET_TEXTELLIPSIS:
@@ -883,12 +885,18 @@ CKLBFormIF::updateLabelNode(u32 * pClassID, CLuaState& lua, int argc, int base, 
 			}
 			int active = lua.getInt(base + 1);
 			if (pTask) {
-				((CKLBUILabel*)pTask)->setMarqueeActive((u8)active);
+				((CKLBUILabel*)pTask)->setMarqueeActive(active);
 			} else {
 				pLabel->setMarquee(active, 0, 0, 0, 0);
 			}
 		}
 		break;
+#if defined(__aarch64__)
+	default:
+		{
+			return updateUIElement(pClassID, lua, argc, base, subcmd, pNode, ret, item, index);
+		}
+#endif
 	}
 	return true;
 }

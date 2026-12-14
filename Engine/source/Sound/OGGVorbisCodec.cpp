@@ -150,26 +150,26 @@ bool
 OGGVorbisCodecInstance::readSamples(s32 sampleCount, s64 sampleOffset, s16* output) {
 	int bitstream = 0;
 	u32 remainingBytes = sampleCount * static_cast<s32>(sizeof(s16));
-	if (ov_pcm_seek(m_file, sampleOffset) != 0) {
-		memset(output, 0, remainingBytes);
-		return false;
-	}
+	if (ov_pcm_seek(m_file, sampleOffset) == 0) {
+		char* cursor = reinterpret_cast<char*>(output);
+		long bytesRead;
+		do {
+			bytesRead = ov_read(m_file, cursor,
+							remainingBytes > 4096 ? 4096 : remainingBytes,
+							&bitstream);
+			cursor += bytesRead & ~1L;
+			remainingBytes -= bytesRead;
+		} while (bytesRead > 0 && remainingBytes != 0);
 
-	char* cursor = reinterpret_cast<char*>(output);
-	long bytesRead;
-	do {
-		bytesRead = ov_read(m_file, cursor,
-						remainingBytes > 4096 ? 4096 : remainingBytes,
-						&bitstream);
-		cursor += bytesRead & ~1L;
-		remainingBytes -= bytesRead;
-	} while (bytesRead > 0 && remainingBytes != 0);
-
-	if (remainingBytes != 0) {
-		memset(cursor, 0, remainingBytes);
+		if (remainingBytes != 0) {
+			memset(cursor, 0, remainingBytes);
+		}
+		return true;
 	}
-	return true;
+	memset(output, 0, remainingBytes);
+	return false;
 }
+
 
 #if defined(__APPLE__)
 bool

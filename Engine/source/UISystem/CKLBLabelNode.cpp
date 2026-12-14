@@ -741,24 +741,30 @@ void CKLBLabelNode::setTextColor(u32 color) {
 
 void CKLBLabelNode::setTextEllipsis(const char* ellipsis) {
 	if (ellipsis) {
+#if !defined(__APPLE__)
 		char* previous = m_textEllipsis;
 		int len = strlen(ellipsis);
 		KLBDELETEA(previous);
+#else
+		int len = strlen(ellipsis);
+		KLBDELETEA(m_textEllipsis);
+#endif
 		m_textEllipsis = KLBNEWA(char, len + 1);
 		m_textEllipsisLen = len;
 		strcpy(m_textEllipsis, ellipsis);
+		if (!m_lock) { updateLabel(); } else { m_changed = true; }
 	} else {
+#if !defined(__APPLE__)
 		char* previous = m_textEllipsis;
 		if (!previous) return;
 		KLBDELETEA(previous);
+#else
+		if (!m_textEllipsis) return;
+		KLBDELETEA(m_textEllipsis);
+#endif
 		m_textEllipsis = NULL;
 		m_textEllipsisLen = 0;
-	}
-
-	if (!m_lock) {
-		updateLabel();
-	} else {
-		m_changed = true;
+		if (!m_lock) { updateLabel(); } else { m_changed = true; }
 	}
 }
 

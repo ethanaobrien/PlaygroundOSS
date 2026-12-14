@@ -476,29 +476,31 @@ CKLBLuaLibGL::luaGLBGBorder(lua_State * L)
 		lua.retBoolean(false);
 		return 1;
 	}
-
 	CKLBUITask* parent = lua.isNil(1) ? NULL : (CKLBUITask*)lua.getScriptPtr(1);
 	if(lua.numArgs() < 10) {
 		return 1;
 	}
-
-
 	CKLBUICover* cover = CKLBUICover::create(parent, NULL, lua.getInt(2), 0xFFFFFFFF);
 	if(!cover) {
 		lua.retBoolean(false);
 		return 1;
 	}
-
 	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
 	s32 width = lua.getInt(8);
 	s32 height = lua.getInt(9);
 	s32 innerBorder = lua.getBool(10);
+#if !defined(__APPLE__)
 	s32 horizontalDifference = width - draw.width();
 	s32 verticalDifference = height - draw.height();
 	s32 x = innerBorder - horizontalDifference / 2;
 	s32 y = innerBorder - verticalDifference / 2;
+#else
+	s32 horizontalMargin = (width - draw.width()) / 2;
+	s32 verticalMargin = (height - draw.height()) / 2;
+	s32 x = innerBorder - horizontalMargin;
+	s32 y = innerBorder - verticalMargin;
+#endif
 	cover->addCover(x, y, width, height);
-
 	const char* asset = lua.getString(3);
 	bool repeatX = lua.getBool(4);
 	bool repeatY = lua.getBool(5);
@@ -532,7 +534,6 @@ CKLBLuaLibGL::luaGLSetFrameRate(lua_State * L)
 		lua.retBoolean(false);
 		return 1;
 	}
-
 	int frameRate = lua.getInt(1);
 	lua.retBoolean(CPFInterface::getInstance().platform().setFrameRate(frameRate));
 	return 1;
@@ -554,7 +555,6 @@ CKLBLuaLibGL::GLCreateScreenAsset(const char* name)
 	IClientRequest& itf	= CPFInterface::getInstance().client();
 	int width			= itf.getPhysicalScreenWidth();
 	int height			= itf.getPhysicalScreenHeight();
-
 	return createScreenAsset(name,width,height);
 }
 

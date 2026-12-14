@@ -45,7 +45,7 @@ public:
 		s32 originY, s32* screenX, s32* screenY) const;
 	bool getLogicalCoordinate(s32 x, s32 y, s32* column, s32* row) const;
 	void releaseTiles();
-	void unlinkSprite(size_t entryIndex);
+	void unlinkSprite(u16 entryIndex);
 
 protected:
 	virtual void addRender();

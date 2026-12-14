@@ -338,9 +338,15 @@ CKLBSoundPolicy::execute(u32 deltaT)
 					s16 delay = static_cast<s16>(parsePolicyField(policy, 5));
 					motion.fadeInDelay = delay;
 					s32 fadeOutDelay = parsePolicyField(policy, 6);
+#if defined(__i386__) || defined(__x86_64__)
 					bool hasFadeOut = (fadeOutDelay != -1);
 					motion.sound = command->voice;
 					motion.fadeOutDelay = hasFadeOut ? static_cast<s16>(fadeOutDelay) : delay;
+#else
+					if(fadeOutDelay == -1) { fadeOutDelay = delay; }
+					motion.sound = command->voice;
+					motion.fadeOutDelay = static_cast<s16>(fadeOutDelay);
+#endif
 					motion.fadeInDuration =
 						static_cast<s16>(parsePolicyField(policy, 2));
 					motion.fadeOutDuration =
@@ -422,8 +428,8 @@ CKLBSoundPolicy::execute(u32 deltaT)
 					break;
 
 				case 5:
-					memcpy(&motion, &motion + 1,
-						(m_motionCount - (u32)index) * sizeof(Motion));
+					const u32 remaining = m_motionCount - (u32)index;
+					memcpy(&motion, &motion + 1, remaining * sizeof(Motion));
 					--m_motionCount;
 					break;
 				}

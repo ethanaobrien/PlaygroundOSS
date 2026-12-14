@@ -86,8 +86,8 @@ public:
 	inline void setValue(u64 value)     {
 		if (value != m_value) {
 			m_value = value;
-			resetStatusFlag(0x1 | 0x2);
 			REFRESH_A;
+			RESET_B;
 		}
 	}
 

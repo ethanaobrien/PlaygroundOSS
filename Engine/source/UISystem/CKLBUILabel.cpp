@@ -482,7 +482,7 @@ CKLBUILabel::commandUI(CLuaState& lua, int argc, int cmd)
 }
 
 void
-CKLBUILabel::setMarqueeActive(u32 active)
+CKLBUILabel::setMarqueeActive(u8 active)
 {
 	if (active != m_marqueeActive) {
 		m_marqueeActive = active;

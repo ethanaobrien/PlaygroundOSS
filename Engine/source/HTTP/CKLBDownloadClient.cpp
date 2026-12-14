@@ -75,6 +75,7 @@ bool
 CKLBDownloadClient::initScript(CLuaState& lua)
 {
 	lua.numArgs();
+#if !defined(__aarch64__) || defined(__APPLE__)
 	for (s32 i = 0; i < 7; ++i) {
 		const char* callback = NULL;
 		if (lua.isString(i + 1)) {
@@ -85,6 +86,18 @@ CKLBDownloadClient::initScript(CLuaState& lua)
 		}
 		m_callbacks[i] = callback;
 	}
+#else
+	for (s32 i = 1; i <= 7; ++i) {
+		const char* callback = NULL;
+		if (lua.isString(i)) {
+			const char* value = lua.getString(i);
+			if (value) {
+				callback = CKLBUtility::copyString(value);
+			}
+		}
+		m_callbacks[i - 1] = callback;
+	}
+#endif
 	return regist(NULL, P_NORMAL);
 }
 

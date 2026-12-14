@@ -51,13 +51,6 @@ public:
 	void startLoader(s32 workUnit);
 	void stopLoader();
 	static s32 loaderThread(void* thread, void* data);
-	void clearDecodeState() {
-		// Loading policy follows this range and deliberately survives a
-		// decoder-state reset.
-		memset(&m_source.playbackSampleRate, 0,
-			reinterpret_cast<u8*>(&m_isSE)
-			- reinterpret_cast<u8*>(&m_source.playbackSampleRate));
-	}
 
 	u16					m_referenceCount;
 	u8					m_releaseCountdown;
