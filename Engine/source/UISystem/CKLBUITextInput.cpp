@@ -105,6 +105,15 @@ CKLBUITextInput::getClassID()
 	return CLS_KLBUITEXTINPUT;
 }
 
+void
+CKLBUITextInput::onResume() const
+{
+	const char* fontName = m_pTextBox->getFontName();
+	if (fontName) {
+		m_pTextBox->setFont(fontName, m_pTextBox->getFontSize());
+	}
+}
+
 
 CKLBUITextInput *
 CKLBUITextInput::create(CKLBUITask * pParent, CKLBNode * pNode,
@@ -155,25 +164,6 @@ CKLBUITextInput::init(CKLBUITask * pParent, CKLBNode * pNode,
 }
 
 bool
-CKLBUITextInput::initUI(CLuaState& lua)
-{
-	int argc = lua.numArgs();
-    if(argc < ARG_REQUIRE || argc > ARG_NUMS) { return false; }
-
-	float x         = lua.getFloat(ARG_X);
-	float y         = lua.getFloat(ARG_Y);
-	bool passwdmode = lua.getBool(ARG_MODE);
-	float width     = lua.getFloat(ARG_WIDTH);
-	float height    = lua.getFloat(ARG_HEIGHT);
-	const char * default_text       = (argc >= ARG_VALUE) ? lua.getString(ARG_VALUE) : "";
-	const char * on_change_callback = (argc >= ARG_CALLBACK && !lua.isNil(ARG_CALLBACK)) ? lua.getString(ARG_CALLBACK) : NULL;
-	int widget_id   = (argc >= ARG_ID)       ? lua.getInt(ARG_ID)       : 0;
-	int maxlen      = (argc >= ARG_MAXLEN)   ? lua.getInt(ARG_MAXLEN)   : 0;
-    int chartype    = (argc >= ARG_CHARTYPE) ? lua.getInt(ARG_CHARTYPE) : (IWidget::TXCH_7BIT_ASCII|IWidget::TXCH_UTF8);
-	return initCore(passwdmode, x, y, width, height, default_text, on_change_callback, widget_id, maxlen, chartype);
-}
-
-bool
 CKLBUITextInput::initCore(bool passwdmode,
                           float x, float y, float width, float height,
                           const char * default_text,
@@ -196,6 +186,25 @@ CKLBUITextInput::initCore(bool passwdmode,
 	setText(default_text);
     setCharType(chartype);
 	return true;
+}
+
+bool
+CKLBUITextInput::initUI(CLuaState& lua)
+{
+	int argc = lua.numArgs();
+    if(argc < ARG_REQUIRE || argc > ARG_NUMS) { return false; }
+
+	float x         = lua.getFloat(ARG_X);
+	float y         = lua.getFloat(ARG_Y);
+	bool passwdmode = lua.getBool(ARG_MODE);
+	float width     = lua.getFloat(ARG_WIDTH);
+	float height    = lua.getFloat(ARG_HEIGHT);
+	const char * default_text       = (argc >= ARG_VALUE) ? lua.getString(ARG_VALUE) : "";
+	const char * on_change_callback = (argc >= ARG_CALLBACK && !lua.isNil(ARG_CALLBACK)) ? lua.getString(ARG_CALLBACK) : NULL;
+	int widget_id   = (argc >= ARG_ID)       ? lua.getInt(ARG_ID)       : 0;
+	int maxlen      = (argc >= ARG_MAXLEN)   ? lua.getInt(ARG_MAXLEN)   : 0;
+    int chartype    = (argc >= ARG_CHARTYPE) ? lua.getInt(ARG_CHARTYPE) : (IWidget::TXCH_7BIT_ASCII|IWidget::TXCH_UTF8);
+	return initCore(passwdmode, x, y, width, height, default_text, on_change_callback, widget_id, maxlen, chartype);
 }
 
 void
@@ -224,15 +233,6 @@ CKLBUITextInput::dieUI()
 {
 	KLBDELETEA(m_callback);
 	KLBDELETE(m_pTextBox);
-}
-
-void
-CKLBUITextInput::onResume() const
-{
-	const char* fontName = m_pTextBox->getFontName();
-	if (fontName) {
-		m_pTextBox->setFont(fontName, m_pTextBox->getFontSize());
-	}
 }
 
 int

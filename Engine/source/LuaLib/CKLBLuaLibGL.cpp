@@ -25,6 +25,75 @@
 CKLBLuaLibGL::CKLBLuaLibGL(DEFCONST * arrConstDef) : ILuaFuncLib(arrConstDef) {}
 CKLBLuaLibGL::~CKLBLuaLibGL() {}
 
+// Lua関数の追加
+void
+CKLBLuaLibGL::addLibrary()
+{
+	addFunction("GL_SetResolution",			CKLBLuaLibGL::luaGLSetResolution		);
+	addFunction("GL_IsSafeAreaScreen",		CKLBLuaLibGL::luaGLIsSafeAreaScreen		);
+	addFunction("GL_GetResolution",			CKLBLuaLibGL::luaGLGetResolution		);
+	addFunction("GL_GetPhysicalSize",		CKLBLuaLibGL::luaGLGetPhysicalSize		);
+	addFunction("GL_GetCoordinate",			CKLBLuaLibGL::luaGLGetCoordinate		);
+	addFunction("GL_GetScreenScale",			CKLBLuaLibGL::luaGLGetScreenScale		);
+	addFunction("GL_GetUniformScaleFromSafeToUnsafe", CKLBLuaLibGL::luaGLGetUniformScaleFromSafeToUnsafe);
+	addFunction("GL_GetHorizontalBorder",	CKLBLuaLibGL::luaGLGetHorizontalBorder	);
+	addFunction("GL_GetVerticalBorder",		CKLBLuaLibGL::luaGLGetVerticalBorder	);
+	addFunction("GL_ComputeMatrixFromToRect", CKLBLuaLibGL::luaGLComputeMatrixFromToRect);
+	addFunction("GL_ClearColor",			CKLBLuaLibGL::luaGLClearColor			);
+	addFunction("GL_UseImageOffset",		CKLBLuaLibGL::luaGLUseImageOffset		);
+	addFunction("GL_LoadAsQuarterTexture",	CKLBLuaLibGL::luaGLSetQuarter			);
+	addFunction("GL_CreateScreenAsset",		CKLBLuaLibGL::luaGLCreateScreenAsset	);
+	addFunction("GL_FreeScreenAsset",		CKLBLuaLibGL::luaGLFreeScreenShot		);
+	addFunction("SG_GetGuardBand",			CKLBLuaLibGL::luaGetGuardBand			);
+	addFunction("SG_SetGuardBand",			CKLBLuaLibGL::luaSetGuardBand			);
+	addFunction("GL_Unloadtexture",			CKLBLuaLibGL::luaGLUnloadTexture		);
+	addFunction("GL_Reloadtexture",			CKLBLuaLibGL::luaGLReloadTexture		);
+	addFunction("GL_DoScreenShot",			CKLBLuaLibGL::luaGLDoScreenShot			);
+	addFunction("GL_StackShaderParam",		CKLBLuaLibGL::luaGLStackShaderParam		);
+	addFunction("GL_CreateShader",			CKLBLuaLibGL::luaGLCreateShader			);
+	addFunction("GL_DestroyShader",			CKLBLuaLibGL::luaGLDestroyShader		);
+	addFunction("GL_GetRenderingAPI",		CKLBLuaLibGL::luaGLGetRenderingAPI		);
+	addFunction("GL_RegisterSafeAreaChangeCallback", CKLBLuaLibGL::luaGLRegisterSafeAreaChangeCallback);
+	addFunction("GL_GetUnsafeAreaSize",		CKLBLuaLibGL::luaGLGetUnsafeAreaSize		);
+	addFunction("GL_BGBorder",				CKLBLuaLibGL::luaGLBGBorder				);
+	addFunction("GL_SetState",				CKLBLuaLibGL::luaGLSetState				);
+	addFunction("GL_SetFrameRate",			CKLBLuaLibGL::luaGLSetFrameRate			);
+	addFunction("GL_GetMaxFrameRate",		CKLBLuaLibGL::luaGLGetMaxFrameRate		);
+}
+
+int
+CKLBLuaLibGL::luaGLSetResolution(lua_State * L)
+{
+	CLuaState lua(L);
+
+	int argc = lua.numArgs();
+	if(argc < 2) {
+		lua.retBoolean(false);
+		return 1;
+	}
+	int width	= lua.getInt(1);
+	int height	= lua.getInt(2);
+	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
+	
+	if (argc >= 3) {
+		draw.setBorderless(lua.getBool(3));
+	}
+	
+	if (argc == 4) {
+		bool b = lua.getBool(4);
+		CKLBTouchPadQueue::getInstance().setIgnoreOutside(b);
+	} else {
+		CKLBTouchPadQueue::getInstance().setIgnoreOutside(false);
+	}
+
+
+	// 論理解像度の指定を行う
+	draw.setLogicalResolution(width, height);
+
+	lua.retBoolean(true);
+	return 1;
+}
+
 int CKLBLuaLibGL::luaGLIsSafeAreaScreen(lua_State * L)
 {
 	CLuaState lua(L);
@@ -102,40 +171,206 @@ int CKLBLuaLibGL::luaGLGetUniformScaleFromSafeToUnsafe(lua_State * L)
 	return 1;
 }
 
-// Lua関数の追加
-void
-CKLBLuaLibGL::addLibrary()
+/*static*/
+int CKLBLuaLibGL::luaGLGetHorizontalBorder	(lua_State * L) {
+	CLuaState lua(L);
+	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
+	lua.retFloat(draw.borderX());
+	return 1;
+}
+
+/*static*/
+int CKLBLuaLibGL::luaGLGetVerticalBorder	(lua_State * L) {
+	CLuaState lua(L);
+	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
+	lua.retFloat(draw.borderY());
+	return 1;
+}
+
+int
+CKLBLuaLibGL::luaGLComputeMatrixFromToRect(lua_State * L)
 {
-	addFunction("GL_SetResolution",			CKLBLuaLibGL::luaGLSetResolution		);
-	addFunction("GL_IsSafeAreaScreen",		CKLBLuaLibGL::luaGLIsSafeAreaScreen		);
-	addFunction("GL_GetResolution",			CKLBLuaLibGL::luaGLGetResolution		);
-	addFunction("GL_GetPhysicalSize",		CKLBLuaLibGL::luaGLGetPhysicalSize		);
-	addFunction("GL_GetCoordinate",			CKLBLuaLibGL::luaGLGetCoordinate		);
-	addFunction("GL_GetScreenScale",			CKLBLuaLibGL::luaGLGetScreenScale		);
-	addFunction("GL_GetUniformScaleFromSafeToUnsafe", CKLBLuaLibGL::luaGLGetUniformScaleFromSafeToUnsafe);
-	addFunction("GL_GetHorizontalBorder",	CKLBLuaLibGL::luaGLGetHorizontalBorder	);
-	addFunction("GL_GetVerticalBorder",		CKLBLuaLibGL::luaGLGetVerticalBorder	);
-	addFunction("GL_ComputeMatrixFromToRect", CKLBLuaLibGL::luaGLComputeMatrixFromToRect);
-	addFunction("GL_ClearColor",			CKLBLuaLibGL::luaGLClearColor			);
-	addFunction("GL_UseImageOffset",		CKLBLuaLibGL::luaGLUseImageOffset		);
-	addFunction("GL_LoadAsQuarterTexture",	CKLBLuaLibGL::luaGLSetQuarter			);
-	addFunction("GL_CreateScreenAsset",		CKLBLuaLibGL::luaGLCreateScreenAsset	);
-	addFunction("GL_FreeScreenAsset",		CKLBLuaLibGL::luaGLFreeScreenShot		);
-	addFunction("SG_GetGuardBand",			CKLBLuaLibGL::luaGetGuardBand			);
-	addFunction("SG_SetGuardBand",			CKLBLuaLibGL::luaSetGuardBand			);
-	addFunction("GL_Unloadtexture",			CKLBLuaLibGL::luaGLUnloadTexture		);
-	addFunction("GL_Reloadtexture",			CKLBLuaLibGL::luaGLReloadTexture		);
-	addFunction("GL_DoScreenShot",			CKLBLuaLibGL::luaGLDoScreenShot			);
-	addFunction("GL_StackShaderParam",		CKLBLuaLibGL::luaGLStackShaderParam		);
-	addFunction("GL_CreateShader",			CKLBLuaLibGL::luaGLCreateShader			);
-	addFunction("GL_DestroyShader",			CKLBLuaLibGL::luaGLDestroyShader		);
-	addFunction("GL_GetRenderingAPI",		CKLBLuaLibGL::luaGLGetRenderingAPI		);
-	addFunction("GL_RegisterSafeAreaChangeCallback", CKLBLuaLibGL::luaGLRegisterSafeAreaChangeCallback);
-	addFunction("GL_GetUnsafeAreaSize",		CKLBLuaLibGL::luaGLGetUnsafeAreaSize		);
-	addFunction("GL_BGBorder",				CKLBLuaLibGL::luaGLBGBorder				);
-	addFunction("GL_SetState",				CKLBLuaLibGL::luaGLSetState				);
-	addFunction("GL_SetFrameRate",			CKLBLuaLibGL::luaGLSetFrameRate			);
-	addFunction("GL_GetMaxFrameRate",		CKLBLuaLibGL::luaGLGetMaxFrameRate		);
+	CLuaState lua(L);
+	if(lua.numArgs() < 8) {
+		lua.retBoolean(false);
+		return 1;
+	}
+
+	float fromLeft = lua.getFloat(1);
+	float fromTop = lua.getFloat(2);
+	float fromRight = lua.getFloat(3);
+	float fromBottom = lua.getFloat(4);
+	float toLeft = lua.getFloat(5);
+	float toTop = lua.getFloat(6);
+	float toRight = lua.getFloat(7);
+	float toBottom = lua.getFloat(8);
+
+	float scaleX = fromRight - fromLeft;
+	float scaleY = fromBottom - fromTop;
+	scaleX = (toRight - toLeft) / scaleX;
+	scaleY = (toBottom - toTop) / scaleY;
+	lua.retFloat(scaleX);
+	lua.retFloat(0.0f);
+	lua.retFloat(0.0f);
+	lua.retFloat(scaleY);
+	lua.retFloat(toLeft - fromLeft);
+	lua.retFloat(toTop - fromTop);
+	return 6;
+}
+
+int
+CKLBLuaLibGL::luaGLClearColor(lua_State * L)
+{
+	CLuaState lua(L);
+
+	int argc = lua.numArgs();
+	if(argc != 4) {
+		lua.retBoolean(false);
+		return 1;
+	}
+	float r = lua.getFloat(1);
+	float g = lua.getFloat(2);
+	float b = lua.getFloat(3);
+	float a = lua.getFloat(4);
+
+	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
+	bool bResult = rendering.setClearColor(r, g, b, a);
+	lua.retBoolean(bResult);
+	return 1;
+}
+
+int
+CKLBLuaLibGL::luaGLUseImageOffset(lua_State * L)
+{
+	CLuaState lua(L);
+
+	int argc = lua.numArgs();
+	if(argc != 1) {
+		lua.retBoolean(false);
+		return 1;
+	}
+	bool b = lua.getBool(1);
+	useOffsetForImages(b);
+	lua.retBoolean(true);
+	return 1;
+}
+
+int
+CKLBLuaLibGL::luaGLSetQuarter(lua_State * L)
+{
+	CLuaState lua(L);
+
+	int argc = lua.numArgs();
+	if(argc != 1) {
+		lua.retBoolean(false);
+		return 1;
+	}
+
+	bool val = lua.getBoolean(1);
+
+	// Get 
+	KLBTextureAssetPlugin* pTexPlug = (KLBTextureAssetPlugin*)CKLBAssetManager::getInstance().getPlugin('T');
+	if (pTexPlug) {
+		pTexPlug->setQuarterTexture(val);
+	}
+
+	lua.retBoolean(pTexPlug != NULL);
+	return 1;
+}
+
+int
+CKLBLuaLibGL::luaGLCreateScreenAsset(lua_State * L)
+{
+	CLuaState lua(L);
+
+	int argc = lua.numArgs();
+	if (argc != 1) {
+		lua.retBoolean(false);
+		return 1;
+	}
+	const char* name	= lua.getString(1);
+	
+	lua.retBoolean(GLCreateScreenAsset(name));
+	return 1;
+}
+
+int
+CKLBLuaLibGL::luaGLFreeScreenShot(lua_State * L)
+{
+	CLuaState lua(L);
+
+	int argc = lua.numArgs();
+	if(argc != 1) {
+		lua.retBoolean(false);
+		return 1;
+	}
+
+	const char* name	= lua.getString(1);
+	freeScreenAsset(name);
+	lua.retBoolean(true);
+	return 1;
+}
+
+int CKLBLuaLibGL::luaGetGuardBand(lua_State * L) {
+	CLuaState lua(L);
+	
+	lua.retFloat(CKLBNode::s_fLeftBorder);
+	lua.retFloat(CKLBNode::s_fRightBorder);
+	lua.retFloat(CKLBNode::s_fTopBorder);
+	lua.retFloat(CKLBNode::s_fBottomBorder);
+
+	return 4;
+}
+
+int CKLBLuaLibGL::luaSetGuardBand(lua_State * L) {
+	CLuaState lua(L);
+
+	int argc = lua.numArgs();
+	if(argc != 4) {
+		lua.retBoolean(false);
+		return 1;
+	}
+
+	CKLBNode::s_fLeftBorder		= lua.getFloat(1);
+	CKLBNode::s_fRightBorder	= lua.getFloat(2);
+	CKLBNode::s_fTopBorder		= lua.getFloat(3);
+	CKLBNode::s_fBottomBorder	= lua.getFloat(4);
+
+	lua.retBoolean(true);
+	return 1;
+}
+
+/*static*/
+int CKLBLuaLibGL::luaGLUnloadTexture (lua_State * L) {
+	CLuaState lua(L);
+	CKLBAssetManager::getInstance().unloadAsset();
+	lua.retBoolean(true);
+	return 1;
+}
+
+/*static*/
+int CKLBLuaLibGL::luaGLReloadTexture (lua_State * L) {
+	CLuaState lua(L);
+	CKLBAssetManager::getInstance().restoreAsset();
+	lua.retBoolean(true);
+	return 1;
+}
+
+int
+CKLBLuaLibGL::luaGLDoScreenShot(lua_State * L)
+{
+	CLuaState lua(L);
+
+	int argc = lua.numArgs();
+	if(argc < 1) {
+		lua.retBoolean(false);
+		return 1;
+	}
+
+	const char* name	= lua.getString(1);
+	
+	lua.retBoolean(GLDoScreenShot(name));
+	return 1;
 }
 
 int
@@ -161,7 +396,7 @@ CKLBLuaLibGL::luaGLStackShaderParam(lua_State * L)
 int
 CKLBLuaLibGL::luaGLCreateShader(lua_State * L)
 {
-	CLuaState lua(L);
+	CLuaState lua(L); (void)&CKLBLuaLibGL::GLFreeScreenAsset; // emission hint: shipped creates GLFreeScreenAsset before createShader
 	if(lua.numArgs() != 3) {
 		lua.retBoolean(false);
 		return 1;
@@ -190,45 +425,6 @@ CKLBLuaLibGL::luaGLDestroyShader(lua_State * L)
 		rendering.destroyShaderDefinition(shader);
 	}
 	lua.retBoolean(true);
-	return 1;
-}
-
-int
-CKLBLuaLibGL::luaGLSetState(lua_State * L)
-{
-	CLuaState lua(L);
-	if(lua.numArgs() != 1) {
-		lua.retBoolean(false);
-		return 1;
-	}
-
-	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
-	rendering.selectDefaultSpriteState(lua.getInt(1));
-	lua.retBoolean(true);
-	return 1;
-}
-
-int
-CKLBLuaLibGL::luaGLSetFrameRate(lua_State * L)
-{
-	CLuaState lua(L);
-	if(lua.numArgs() != 1) {
-		lua.retBoolean(false);
-		return 1;
-	}
-
-	int frameRate = lua.getInt(1);
-	bool result = CPFInterface::getInstance().platform().setFrameRate(frameRate);
-	lua.retBoolean(result);
-	return 1;
-}
-
-int
-CKLBLuaLibGL::luaGLGetMaxFrameRate(lua_State * L)
-{
-	CLuaState lua(L);
-	int frameRate = CPFInterface::getInstance().platform().getMaxFrameRate();
-	lua.retInt(frameRate);
 	return 1;
 }
 
@@ -312,165 +508,42 @@ CKLBLuaLibGL::luaGLBGBorder(lua_State * L)
 	return 1;
 }
 
-/*static*/
-int CKLBLuaLibGL::luaGLUnloadTexture (lua_State * L) {
-	CLuaState lua(L);
-	CKLBAssetManager::getInstance().unloadAsset();
-	lua.retBoolean(true);
-	return 1;
-}
-
-/*static*/
-int CKLBLuaLibGL::luaGLReloadTexture (lua_State * L) {
-	CLuaState lua(L);
-	CKLBAssetManager::getInstance().restoreAsset();
-	lua.retBoolean(true);
-	return 1;
-}
-
-/*static*/
-int CKLBLuaLibGL::luaGLGetHorizontalBorder	(lua_State * L) {
-	CLuaState lua(L);
-	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-	lua.retFloat(draw.borderX());
-	return 1;
-}
-
-/*static*/
-int CKLBLuaLibGL::luaGLGetVerticalBorder	(lua_State * L) {
-	CLuaState lua(L);
-	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-	lua.retFloat(draw.borderY());
-	return 1;
-}
-
 int
-CKLBLuaLibGL::luaGLComputeMatrixFromToRect(lua_State * L)
+CKLBLuaLibGL::luaGLSetState(lua_State * L)
 {
 	CLuaState lua(L);
-	if(lua.numArgs() < 8) {
+	if(lua.numArgs() != 1) {
 		lua.retBoolean(false);
 		return 1;
 	}
-
-	float fromLeft = lua.getFloat(1);
-	float fromTop = lua.getFloat(2);
-	float fromRight = lua.getFloat(3);
-	float fromBottom = lua.getFloat(4);
-	float toLeft = lua.getFloat(5);
-	float toTop = lua.getFloat(6);
-	float toRight = lua.getFloat(7);
-	float toBottom = lua.getFloat(8);
-
-	float scaleX = fromRight - fromLeft;
-	float scaleY = fromBottom - fromTop;
-	scaleX = (toRight - toLeft) / scaleX;
-	scaleY = (toBottom - toTop) / scaleY;
-	lua.retFloat(scaleX);
-	lua.retFloat(0.0f);
-	lua.retFloat(0.0f);
-	lua.retFloat(scaleY);
-	lua.retFloat(toLeft - fromLeft);
-	lua.retFloat(toTop - fromTop);
-	return 6;
-}
-
-int
-CKLBLuaLibGL::luaGLUseImageOffset(lua_State * L)
-{
-	CLuaState lua(L);
-
-	int argc = lua.numArgs();
-	if(argc != 1) {
-		lua.retBoolean(false);
-		return 1;
-	}
-	bool b = lua.getBool(1);
-	useOffsetForImages(b);
-	lua.retBoolean(true);
-	return 1;
-}
-
-int
-CKLBLuaLibGL::luaGLClearColor(lua_State * L)
-{
-	CLuaState lua(L);
-
-	int argc = lua.numArgs();
-	if(argc != 4) {
-		lua.retBoolean(false);
-		return 1;
-	}
-	float r = lua.getFloat(1);
-	float g = lua.getFloat(2);
-	float b = lua.getFloat(3);
-	float a = lua.getFloat(4);
 
 	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
-	bool bResult = rendering.setClearColor(r, g, b, a);
-	lua.retBoolean(bResult);
+	rendering.selectDefaultSpriteState(lua.getInt(1));
+	lua.retBoolean(true);
 	return 1;
 }
 
 int
-CKLBLuaLibGL::luaGLSetResolution(lua_State * L)
+CKLBLuaLibGL::luaGLSetFrameRate(lua_State * L)
 {
 	CLuaState lua(L);
-
-	int argc = lua.numArgs();
-	if(argc < 2) {
+	if(lua.numArgs() != 1) {
 		lua.retBoolean(false);
 		return 1;
 	}
-	int width	= lua.getInt(1);
-	int height	= lua.getInt(2);
-	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-	
-	if (argc >= 3) {
-		draw.setBorderless(lua.getBool(3));
-	}
-	
-	if (argc == 4) {
-		bool b = lua.getBool(4);
-		CKLBTouchPadQueue::getInstance().setIgnoreOutside(b);
-	} else {
-		CKLBTouchPadQueue::getInstance().setIgnoreOutside(false);
-	}
 
-
-	// 論理解像度の指定を行う
-	draw.setLogicalResolution(width, height);
-
-	lua.retBoolean(true);
+	int frameRate = lua.getInt(1);
+	bool result = CPFInterface::getInstance().platform().setFrameRate(frameRate);
+	lua.retBoolean(result);
 	return 1;
 }
 
-int CKLBLuaLibGL::luaGetGuardBand(lua_State * L) {
+int
+CKLBLuaLibGL::luaGLGetMaxFrameRate(lua_State * L)
+{
 	CLuaState lua(L);
-	
-	lua.retFloat(CKLBNode::s_fLeftBorder);
-	lua.retFloat(CKLBNode::s_fRightBorder);
-	lua.retFloat(CKLBNode::s_fTopBorder);
-	lua.retFloat(CKLBNode::s_fBottomBorder);
-
-	return 4;
-}
-
-int CKLBLuaLibGL::luaSetGuardBand(lua_State * L) {
-	CLuaState lua(L);
-
-	int argc = lua.numArgs();
-	if(argc != 4) {
-		lua.retBoolean(false);
-		return 1;
-	}
-
-	CKLBNode::s_fLeftBorder		= lua.getFloat(1);
-	CKLBNode::s_fRightBorder	= lua.getFloat(2);
-	CKLBNode::s_fTopBorder		= lua.getFloat(3);
-	CKLBNode::s_fBottomBorder	= lua.getFloat(4);
-
-	lua.retBoolean(true);
+	int frameRate = CPFInterface::getInstance().platform().getMaxFrameRate();
+	lua.retInt(frameRate);
 	return 1;
 }
 
@@ -485,22 +558,6 @@ CKLBLuaLibGL::GLCreateScreenAsset(const char* name)
 	return createScreenAsset(name,width,height);
 }
 
-int
-CKLBLuaLibGL::luaGLCreateScreenAsset(lua_State * L)
-{
-	CLuaState lua(L);
-
-	int argc = lua.numArgs();
-	if (argc != 1) {
-		lua.retBoolean(false);
-		return 1;
-	}
-	const char* name	= lua.getString(1);
-	
-	lua.retBoolean(GLCreateScreenAsset(name));
-	return 1;
-}
-
 /*static*/
 bool
 CKLBLuaLibGL::GLDoScreenShot(const char* name)
@@ -512,70 +569,13 @@ CKLBLuaLibGL::GLDoScreenShot(const char* name)
 	return doScreenShot(name, 0, 0, width, height, 0, 0);
 }
 
-int
-CKLBLuaLibGL::luaGLDoScreenShot(lua_State * L)
-{
-	CLuaState lua(L);
-
-	int argc = lua.numArgs();
-	if(argc < 1) {
-		lua.retBoolean(false);
-		return 1;
-	}
-
-	const char* name	= lua.getString(1);
-	
-	lua.retBoolean(GLDoScreenShot(name));
-	return 1;
-}
+#include "CKLBAsset.h"
 
 /*static*/
 void
 CKLBLuaLibGL::GLFreeScreenAsset(const char* name)
 {
 	freeScreenAsset(name);
-}
-
-int
-CKLBLuaLibGL::luaGLFreeScreenShot(lua_State * L)
-{
-	CLuaState lua(L);
-
-	int argc = lua.numArgs();
-	if(argc != 1) {
-		lua.retBoolean(false);
-		return 1;
-	}
-
-	const char* name	= lua.getString(1);
-	freeScreenAsset(name);
-	lua.retBoolean(true);
-	return 1;
-}
-
-#include "CKLBAsset.h"
-
-int
-CKLBLuaLibGL::luaGLSetQuarter(lua_State * L)
-{
-	CLuaState lua(L);
-
-	int argc = lua.numArgs();
-	if(argc != 1) {
-		lua.retBoolean(false);
-		return 1;
-	}
-
-	bool val = lua.getBoolean(1);
-
-	// Get 
-	KLBTextureAssetPlugin* pTexPlug = (KLBTextureAssetPlugin*)CKLBAssetManager::getInstance().getPlugin('T');
-	if (pTexPlug) {
-		pTexPlug->setQuarterTexture(val);
-	}
-
-	lua.retBoolean(pTexPlug != NULL);
-	return 1;
 }
 
 /*
@@ -602,31 +602,8 @@ CKLBLuaLibGL::luaGLSetQuarter(lua_State * L)
  * Custom pixel code is required by the Lua wrapper. Vertex code is optional:
  * omitting it selects the engine's standard colored-texture vertex program.
  * The default is resolved here so native and Lua callers share one rule.
- *
- * The custom definition marker is distinct from every built-in shader type.
- * It tells the manager to compile the supplied sources and retain parameters
- * established through GL_StackShaderParam.
- *
- * A null name identifies neither a built-in nor custom definition and is
- * rejected before the rendering singleton is acquired. The invalid shader
- * handle is also the renderer's normal failure sentinel.
- *
- * Keep the comparisons explicit. They are the compatibility surface used by
- * shipped scripts and document each renderer-owned effect's parameter layout.
- *
- * Keep pixel and vertex source order at the rendering-manager boundary. The
- * helper accepts vertex code first to match Lua, while the renderer stores
- * pixel code before vertex code.
- *
- * The renderer's handle is returned without translating failures, allowing
- * every caller to apply the same 0xFFFF sentinel check.
- *
- * This creates only reusable definitions. Render-state users remain
- * responsible for allocating shader instances after successful registration.
- *
- * Parameter stacking is intentionally stateful and synchronous. Callers must
- * finish declaring one shader before beginning another, and this helper must
- * consume the accumulated declarations exactly once.
+ * The default source is kept as a literal here rather than shared with the
+ * renderer, so the custom path does not depend on its built-in tables.
  *
  * Built-in definitions follow the same lifetime and handle rules as custom
  * definitions even though their source programs are owned by the renderer.
@@ -640,29 +617,49 @@ CKLBLuaLibGL::createShader(const char* name, const char* vertexShaderCode, const
 
 	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
 	u16 shaderType;
-	if(!strcmp("saturate", name)) {
+	if(!strcmp("saturate", name))			{ shaderType = 0x8003; }
+	else if(!strcmp("mosaic", name))		{ shaderType = 0x8006; }
+	else if(!strcmp("colorize", name))		{ shaderType = 0x8002; }
+	else if(!strcmp("brightness", name))	{ shaderType = 0x8001; }
+	else if(!strcmp("grading", name))		{ shaderType = 0x8005; }
+	else									{ shaderType = 0; }
+
+	switch(shaderType) {
+	case 0x8003:
 		rendering.stackParameter("power", VEC1F, LOWP, true);
-		shaderType = 0x8003;
-	} else if(!strcmp("mosaic", name)) {
+		break;
+	case 0x8006:
 		rendering.stackParameter("power", VEC1F, MEDP, true);
 		rendering.stackParameter("power", VEC1F, MEDP, false);
-		shaderType = 0x8006;
-	} else if(!strcmp("colorize", name)) {
+		break;
+	case 0x8002:
 		rendering.stackParameter("power", VEC1F, LOWP, true);
 		rendering.stackParameter("colorize", VEC3, LOWP, true);
-		shaderType = 0x8002;
-	} else if(!strcmp("brightness", name)) {
+		break;
+	case 0x8001:
 		rendering.stackParameter("colorize", VEC4, LOWP, true);
-		shaderType = 0x8001;
-	} else if(!strcmp("grading", name)) {
+		break;
+	case 0x8005:
 		rendering.stackParameter("table", TEX2D, LOWP, true);
-		shaderType = 0x8005;
-	} else {
+		break;
+	default:
+		if(!vertexShaderCode) {
+			vertexShaderCode =
+				"uniform mat4 Projection;\n"
+				"attribute highp vec2 pos_attr;\n"
+				"attribute mediump vec2 uv_attr;\n"
+				"attribute lowp vec4 col_attr;\n"
+				"varying lowp vec4 col_var;\n"
+				"varying mediump vec2 uv_var;\n"
+				"void main()\n"
+				"{\n"
+				"    gl_Position = Projection * vec4(pos_attr, 0.0, 1.0);\n"
+				"    col_var = col_attr;\n"
+				"	 uv_var  = uv_attr;\n"
+				"}";
+		}
 		u16 shader = rendering.getShaderDefinition(name);
 		klb_assert(shader == 0xFFFF, "A shader definition with name %s is already defined", name);
-		if(!vertexShaderCode) {
-			vertexShaderCode = sh_vertColTexture;
-		}
 		return rendering.createShaderDefinition(name, pixelShaderCode, vertexShaderCode, 0xFFFF);
 	}
 

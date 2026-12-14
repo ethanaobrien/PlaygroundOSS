@@ -75,15 +75,6 @@ private:
 				const char* versionUpdateCallback);
 public:
 	virtual u32 getClassID();
-	static CKLBNetAPI* create(	CKLBTask* pParentTask,
-								const char* url,
-								const char* clientVersion,
-								const char* consumerKey,
-								const char* applicationID,
-								const char* callback,
-								const char* language,
-								const char* region,
-								const char* versionUpdateCallback);
 	void execute(u32 deltaT);
 	void die();
 
@@ -153,7 +144,7 @@ private:
 							  size_t comparisonLength);
 	char* copyServerVersion(const char* serverVersion);
 	bool processRequest(Session* request, u32 deltaT);
-	bool startRequest(Session* request, const char* path, int command);
+	bool startRequest(Session* request, const char* path, u8 command);	// guess: u8, narrower than prepareAuthorizationHeader's int; shipped callers still pass the dead command (DeadArgElim keeps it alive through the widening)
 	bool prepareAuthorizationHeader(int command, const char* token);
 	bool installRequestHeaders(CKLBHTTPInterface* connection);
 	s64 encodeBase64(const char* input, size_t inputLength, char** output);

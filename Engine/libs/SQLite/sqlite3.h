@@ -6990,7 +6990,6 @@ struct sqlite3_rtree_geometry {
   void (*xDelUser)(void *);       /* Called by SQLite to clean up pUser */
 };
 
-sqlite3_vfs* getVFSList();
 
 #ifdef __cplusplus
 }  /* end of the 'extern "C"' block */

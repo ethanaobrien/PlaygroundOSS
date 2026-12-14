@@ -20,7 +20,7 @@
 //
 
 CKLBNode* gm_animatedList = NULL;
-u8 gm_animationUpdateMarker = 0;
+u8 gm_animationUpdateMarker = 1;
 
 static const u8 ANIMATION_LIST_LINKED = 0xff;
 

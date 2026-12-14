@@ -36,34 +36,6 @@ IPlatformRequest::IPlatformRequest()
 {}
 IPlatformRequest::~IPlatformRequest() {}
 
-bool IPlatformRequest::init() {
-#if defined(__ANDROID__)
-	m_audio = KLBOpenSLNewEngine::getInstance();
-#else
-	m_audio = getNewAudioImplementation();
-#endif
-	m_audio->init();
-	return true;
-}
-
-void IPlatformRequest::shutdownAudioSystem() {
-	m_audio->shutdown();
-}
-
-bool IPlatformRequest::isSafeAreaScreen() {
-	return false;
-}
-
-void IPlatformRequest::getSafeAreaInset(float* insets) {
-	insets[0] = 0.0f;
-	insets[1] = 0.0f;
-	insets[2] = 0.0f;
-	insets[3] = 0.0f;
-}
-
-void IPlatformRequest::registerScriptSource(const char* /*source*/, int /*sourceSize*/, const char* /*sourceName*/) {
-}
-
 CPFInterface * CPFInterface::instance = NULL;
 
 // CPFInterface は登録された CPFStrategy の method を呼び出すだけなので、
@@ -90,7 +62,6 @@ CPFInterface::getInstance() {
     return *instance;
 }
 
-
 bool
 CPFInterface::isBigEndian()
 {
@@ -98,3 +69,44 @@ CPFInterface::isBigEndian()
     char *  ptr = (char *)&num;
     return (*ptr == 0x77);
 }
+
+bool IPlatformRequest::init() {
+#if defined(__ANDROID__)
+	m_audio = KLBOpenSLNewEngine::getInstance();
+#else
+	m_audio = getNewAudioImplementation();
+#endif
+	m_audio->init();
+	return true;
+}
+
+void IPlatformRequest::shutdownAudioSystem() {
+	m_audio->shutdown();
+}
+
+void IPlatformRequest::deleteFontSystem(void* /*pFont*/) {
+}
+
+bool IPlatformRequest::isSafeAreaScreen() {
+	return false;
+}
+
+bool IPlatformRequest::setFrameRate(int /*frameRate*/) {
+	return false;
+}
+
+int IPlatformRequest::getMaxFrameRate() {
+	return 60;
+}
+
+void IPlatformRequest::getSafeAreaInset(float* insets) {
+	insets[0] = 0.0f;
+	insets[1] = 0.0f;
+	insets[2] = 0.0f;
+	insets[3] = 0.0f;
+}
+
+void IPlatformRequest::registerScriptSource(const char* /*source*/, int /*sourceSize*/, const char* /*sourceName*/) {
+}
+
+

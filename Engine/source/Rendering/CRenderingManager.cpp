@@ -19,12 +19,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "png.h"
-// PNG declarations stay private to the screenshot implementation.
-// RenderingFramework.h therefore does not expose libpng types.
 
 static int _x_getVertexSize() {
 	return 5;
 }
+
 
 CKLBOGLWrapper::CKLBOGLWrapper():
 	frame				(0),
@@ -56,9 +55,15 @@ CKLBOGLWrapper::CKLBOGLWrapper():
 #endif
 }
 
+
+void CKLBOGLWrapper::onResume() {
+}
+
+
 CKLBOGLWrapper::~CKLBOGLWrapper() {
 	_release();
 }
+
 
 void CKLBOGLWrapper::_release() {
 	while (frameList) {
@@ -94,7 +99,9 @@ void CKLBOGLWrapper::_release() {
 	}
 }
 
-void CKLBOGLWrapper::onResume() {
+
+void CKLBOGLWrapper::resetShader() {
+	m_lastShaderInstance = NULL;
 }
 
 //
@@ -417,6 +424,7 @@ CTexture*	CKLBOGLWrapper::loadCompress(const char* filename, GLenum pixFormat, u
 	return pRes;
 }
 
+
 CTexture*	CKLBOGLWrapper::loadTGA(const char* filename, GLenum pixFormat, s32* rw, s32* rh, bool load, bool swapXY, CTexture* res, int x, int y, TEX_OPTION option) {
 	s32 w	= 0;
 	s32 h	= 0;
@@ -436,15 +444,7 @@ CTexture*	CKLBOGLWrapper::loadTGA(const char* filename, GLenum pixFormat, s32* r
 
 		if (res == null) {
 			s32 dataLength = w * h * channel;
-			TextureCreateInfo info;
-			info.width = w;
-			info.height = h;
-			info.pixelFormat = pixFormat;
-			info.channelCount = channel;
-			info.data = pBuffer;
-			info.dataLength = dataLength;
-			info.option = option;
-			res = createTexture(info);
+			res = createTexture(w, h, pixFormat, channel, pBuffer, dataLength, option);
 		} else {
 			res->updateTexture(x,y,w,h,pBuffer,w*h*channel);
 		}
@@ -649,6 +649,7 @@ CBuffer*	CKLBOGLWrapper::createVertexBuffer		(s32 vertexCount, const SVertexEntr
 	return pNewBuffer;
 }
 
+
 CIndexBuffer* CKLBOGLWrapper::createIndexBuffer(s32 indexCount, bool asVBO, void* asOutsideBuffer) {
 	CIndexBuffer* pNewBuffer = KLBNEW(CIndexBuffer);
 	if (pNewBuffer) {
@@ -692,12 +693,14 @@ CIndexBuffer* CKLBOGLWrapper::createIndexBuffer(s32 indexCount, bool asVBO, void
 	return pNewBuffer;
 }
 
+
 void CKLBOGLWrapper::_glBindBuffer(GLuint id) {
 	if (id != arrayBufferID) {
 		arrayBufferID = id;
 		dglBindBuffer(GL_ARRAY_BUFFER, id);
 	}
 }
+
 
 void CKLBOGLWrapper::releaseIndexBuffer(CIndexBuffer* pBuffer) {
 	CIndexBuffer* p = this->indexBufferList;
@@ -720,6 +723,7 @@ void CKLBOGLWrapper::releaseIndexBuffer(CIndexBuffer* pBuffer) {
 	}
 	KLBDELETE(pBuffer);
 }
+
 
 void CKLBOGLWrapper::releaseVertexBuffer(CBuffer* pBuffer) {
 	CBuffer* p = this->bufferList;
@@ -750,12 +754,83 @@ void CKLBOGLWrapper::releaseVertexBuffer(CBuffer* pBuffer) {
 	KLBDELETE(pBuffer);
 }
 
+
+void CKLBOGLWrapper::releaseFrame(CFrame* pFrame) {
+	if (pFrame->isDefaultFrame) {
+		return;
+	}
+
+	CFrame* p = this->frameList;
+	CFrame* prev = null;
+	while (p != pFrame) {
+		prev = p;
+		p = p->next;
+	}
+
+	if (prev == null) {
+		this->frameList = p->next;
+	} else {
+		prev->next = p->next;
+	}
+
+#ifndef OPENGL2
+	klb_assertAlways("TODO");
+#else
+	// Done
+	dglDeleteFramebuffers(1, &pFrame->frameBuffID);
+#endif
+
+	if (pFrame) {
+		KLBDELETE(pFrame);
+	}
+}
+
 void CKLBOGLWrapper::endFrame() {
 	frame++;
 }
 
 bool CKLBOGLWrapper::support3DTexture() {
 	return (_glTexImage3DOES != NULL);
+}
+
+
+
+//! テクスチャターゲットを必要なものだけ有効にする。
+void
+CKLBOGLWrapper::enableTextureTarget(CTexture* pTexture)
+{
+	bool known = false;
+	for (int slot = 0; slot < textureTargetCount; slot++) {
+		bool enabled = textureTargetEnabled[slot];
+		GLenum wanted = pTexture->textureTarget;
+		GLenum target = textureTargets[slot];
+		if (wanted == target) {
+			known = true;
+			if (!enabled) {
+				dglEnable(wanted);
+				textureTargetEnabled[slot] = true;
+			}
+		} else if (enabled) {
+			dglDisable(target);
+			textureTargetEnabled[slot] = false;
+		}
+	}
+	if (!known) {
+		textureTargets[textureTargetCount] = pTexture->textureTarget;
+		textureTargetEnabled[textureTargetCount++] = true;
+		dglEnable(pTexture->textureTarget);
+	}
+}
+
+void
+CKLBOGLWrapper::disableTextureTargets()
+{
+	for (int slot = 0; slot < textureTargetCount; slot++) {
+		if (textureTargetEnabled[slot]) {
+			dglDisable(textureTargets[slot]);
+			textureTargetEnabled[slot] = false;
+		}
+	}
 }
 
 CTexture* CKLBOGLWrapper::createTexture(s32 width, s32 height, GLenum pixelFormat,
@@ -774,15 +849,6 @@ CTexture* CKLBOGLWrapper::createTexture(s32 width, s32 height, GLenum pixelForma
 }
 
 CTexture* CKLBOGLWrapper::createTexture(const TextureCreateInfo& info, CTexture* reload) {
-	/*
-	 * Texture creation has two ownership modes.
-	 * A null reload pointer allocates and registers a new texture.
-	 * A non-null reload pointer keeps the existing engine object.
-	 * In either case, GL storage is rebuilt from TextureCreateInfo.
-	 *
-	 * Keep descriptor decoding at the front of the routine.  The values below
-	 * are used by both the engine bookkeeping and the eventual GL upload.
-	 */
 	s32 width = info.width;
 	s32 height = info.height;
 	GLenum pixelFormat = info.pixelFormat;
@@ -804,12 +870,6 @@ CTexture* CKLBOGLWrapper::createTexture(const TextureCreateInfo& info, CTexture*
 		pTexture->isNoFilter		= ((option & TEX_OPT_NOFILTER_BIT		) != 0);
 		pTexture->isShell			= ((option & TEX_OPT_SHELL_BIT			) != 0);
 
-		/*
-		 * Shell textures participate in the engine's texture and usage lists
-		 * without allocating a GL name.  They therefore need the same ownership
-		 * links as uploaded textures, but retain neutral dimensions and UV
-		 * conversion factors until a backing texture is attached.
-		 */
 		if (pTexture->isShell) {
 			pTexture->x = 0;
 			pTexture->y = 0;
@@ -832,29 +892,15 @@ CTexture* CKLBOGLWrapper::createTexture(const TextureCreateInfo& info, CTexture*
 			return pTexture;
 		}
 
-		/*
-		 * Real textures own one GL name and may own a second name for the
-		 * engine's explicit double-buffering mode.  Generate the primary name
-		 * first so all subsequent error paths can use the common cleanup tail.
-		 */
 		dglGenTextures(1, &pTexture->texture);
 
 		klb_assertNull((!(((option & TEX_OPT_3D) != 0) && (_glTexImage3DOES==NULL))), "3D Texture not supported");
 
-		/*
-		 * Double buffering duplicates storage, not the CTexture bookkeeping.
-		 * Both names are initialized by the same upload loop below.
-		 */
 		if (pTexture->isDoubleBuffered) {
 			dglGenTextures(1, &pTexture->textureDoubleBuff);
 		}
 		GLenum err = dglGetError();
 		if (err == GL_NO_ERROR) {
-			/*
-			 * These fields describe the master texture in engine coordinates.
-			 * Subtextures keep their own rectangles while sharing this object
-			 * as pMaster, so the reciprocal dimensions belong here.
-			 */
 			pTexture->x = 0;
 			pTexture->y = 0;
 
@@ -889,11 +935,6 @@ CTexture* CKLBOGLWrapper::createTexture(const TextureCreateInfo& info, CTexture*
 #endif
 				;
 
-			/*
-			 * Run the same allocation path for the primary and optional
-			 * secondary name.  The first iteration is unconditional; the
-			 * second exits immediately unless double buffering was requested.
-			 */
 			for (s32 n=0; n<2; n++) {
 				if ( n == 0) {
 					dglBindTexture(GL_TEXTURE_2D, pTexture->texture);
@@ -905,12 +946,6 @@ CTexture* CKLBOGLWrapper::createTexture(const TextureCreateInfo& info, CTexture*
 				}
 
 				if (pTexture->isCompressed) {
-					/*
-					 * Compressed payloads already carry their GPU format.
-					 * The extension path only supports two-dimensional data,
-					 * and dataLength is the encoded byte count rather than a
-					 * pixel-derived size.
-					 */
 					klb_assertNull((!pTexture->is3D), "Do not support compressed 3D textures");
 					dglCompressedTexImage2D(GL_TEXTURE_2D,
 							0,	// TODO MIPMAP Level
@@ -922,11 +957,6 @@ CTexture* CKLBOGLWrapper::createTexture(const TextureCreateInfo& info, CTexture*
 							data
 					);
 				} else {
-					/*
-					 * Uncompressed uploads translate the engine channel model
-					 * into the corresponding GL internal format.  Depth data
-					 * additionally selects the unsigned-short element type.
-					 */
 					GLint internalFormat;
 					switch (channelCount) {
 						case ALPHA		:	internalFormat = GL_ALPHA;			break;
@@ -944,42 +974,12 @@ CTexture* CKLBOGLWrapper::createTexture(const TextureCreateInfo& info, CTexture*
 					pTexture->channels			= internalFormat;
 
 					if (pTexture->is3D) {
-						/*
-						 * Three-dimensional texture support is split into two layers.
-						 *
-						 * The platform resolves the OES entry points during startup,
-						 * and support3DTexture() reports whether that resolution worked.
-						 * That capability check only proves that an entry point exists.
-						 *
-						 * This upload branch would still need to select and retain
-						 * a three-dimensional storage target, pass the descriptor depth,
-						 * upload every requested mip level, configure all three axes,
-						 * and apply the same rules when reloading an existing texture.
-						 *
-						 * None of those storage rules are implemented by this backend.
-						 * Falling through to the ordinary two-dimensional upload would
-						 * create a nominally valid object with the wrong GL storage.
-						 *
-						 * Keep the branch separate so diagnostics distinguish the
-						 * requested option, an unavailable extension, and this known
-						 * backend limitation.
-						 *
-						 * A future implementation must update CTexture::textureTarget,
-						 * route both upload and binding through the corresponding target,
-						 * and preserve the ownership and error behavior used above for
-						 * both double-buffer names and the common cleanup path.
-						 * The texture list must not observe a partially initialized name,
-						 * and reload must continue to retain the caller-owned CTexture
-						 * when allocation or upload reports an error.
-						 */
-						/*
-						 * The extension hooks are discovered at runtime, but
-						 * this GLES2 backend never implemented the 3D upload
-						 * itself.  Keep that limitation explicit and fatal.
-						 */
 						// ### TODO TEXTURE UPDATE FUNCTION ###
 						//PFNGLTEXSUBIMAGE3DOESPROC	_glTexSubImage3DOES;
 #ifdef OPENGL2
+                        /*
+						((PFNGLTEXIMAGE3DOESPROC)_glTexImage3DOES)(GL_TEXTURE_3D_OES, 0, internalFormat, width, height, depth, 0, pixelFormat, internalFormat, data);
+                        */
 						klb_assertAlways("OpenGL 2.x support for 3D Textures not done.");
 #else
 						klb_assertAlways("OpenGL 1.1 does not use 3D Textures.");
@@ -1108,6 +1108,10 @@ void CKLBOGLWrapper::releaseImageBuffer(CImageBuffer* imageBuffer) {
 #endif
 }
 
+CFrame* CKLBOGLWrapper::getDefaultFrame() {
+	return &defaultFrame;
+}
+
 CFrame* CKLBOGLWrapper::createFrame() {
 	CFrame* pFrame;
 #ifndef OPENGL2
@@ -1132,46 +1136,23 @@ CFrame* CKLBOGLWrapper::createFrame() {
 	return pFrame;
 }
 
-CFrame* CKLBOGLWrapper::getDefaultFrame() {
-	return &defaultFrame;
-}
-
-void CKLBOGLWrapper::releaseFrame(CFrame* pFrame) {
-	if (pFrame->isDefaultFrame) {
-		return;
-	}
-
-	CFrame* p = this->frameList;
-	CFrame* prev = null;
-	while (p != pFrame) {
-		prev = p;
-		p = p->next;
-	}
-
-	if (prev == null) {
-		this->frameList = p->next;
-	} else {
-		prev->next = p->next;
-	}
-
-#ifndef OPENGL2
-	klb_assertAlways("TODO");
-#else
-	// Done
-	dglDeleteFramebuffers(1, &pFrame->frameBuffID);
-#endif
-
-	if (pFrame) {
-		KLBDELETE(pFrame);
-	}
-}
-
 bool CKLBOGLWrapper::copyScreenRGB888(u32 srcx, u32 srcy, u32 width,u32 height,u8* buffer) {
 	dglReadPixels(srcx,srcy,width,height, GL_RGBA, GL_UNSIGNED_BYTE, buffer);
 	if (dglGetError()) {
 		return false;
 	}
 	return true;
+}
+
+void
+CKLBOGLWrapper::readScreenPixels(u8** pixels, u32* width, u32* height)
+{
+	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
+	*width  = draw.phisicalWidth();
+	*height = draw.phisicalHeight();
+	*pixels = KLBNEWA(u8, (*width) * (*height) * 4);
+	dglReadPixels(0, 0, *width, *height, GL_RGBA, GL_UNSIGNED_BYTE, *pixels);
+	dglGetError();
 }
 
 void CKLBOGLWrapper::screenshot(const char* path) {
@@ -1672,54 +1653,4 @@ void CKLBOGLWrapper::assignSampler(CTextureUsage* pTextureInstance, s32 sampler)
 			dglTexParameteri (textureTarget, GL_TEXTURE_WRAP_T, pTextureInstance->vMode);
 		}
 	}
-}
-
-
-//! テクスチャターゲットを必要なものだけ有効にする。
-void
-CKLBOGLWrapper::enableTextureTarget(CTexture* pTexture)
-{
-	bool known = false;
-	for (int slot = 0; slot < textureTargetCount; slot++) {
-		bool enabled = textureTargetEnabled[slot];
-		GLenum wanted = pTexture->textureTarget;
-		GLenum target = textureTargets[slot];
-		if (wanted == target) {
-			known = true;
-			if (!enabled) {
-				dglEnable(wanted);
-				textureTargetEnabled[slot] = true;
-			}
-		} else if (enabled) {
-			dglDisable(target);
-			textureTargetEnabled[slot] = false;
-		}
-	}
-	if (!known) {
-		textureTargets[textureTargetCount] = pTexture->textureTarget;
-		textureTargetEnabled[textureTargetCount++] = true;
-		dglEnable(pTexture->textureTarget);
-	}
-}
-
-void
-CKLBOGLWrapper::disableTextureTargets()
-{
-	for (int slot = 0; slot < textureTargetCount; slot++) {
-		if (textureTargetEnabled[slot]) {
-			dglDisable(textureTargets[slot]);
-			textureTargetEnabled[slot] = false;
-		}
-	}
-}
-
-void
-CKLBOGLWrapper::readScreenPixels(u8** pixels, u32* width, u32* height)
-{
-	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-	*width  = draw.phisicalWidth();
-	*height = draw.phisicalHeight();
-	*pixels = KLBNEWA(u8, (*width) * (*height) * 4);
-	dglReadPixels(0, 0, *width, *height, GL_RGBA, GL_UNSIGNED_BYTE, *pixels);
-	dglGetError();
 }

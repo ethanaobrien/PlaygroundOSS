@@ -190,7 +190,6 @@ namespace TLFX
          * Sort all attribute lists
          * Sorts all the graph nodes into the proper order for every effect attribute
          */
-        void SortAll();
 
         /**
          * Show all Emitters

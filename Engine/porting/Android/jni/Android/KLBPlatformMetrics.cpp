@@ -93,8 +93,7 @@ void KLBPlatformMetrics::patchSignals() {
 void KLBPlatformMetrics::signalHandler(int signal, siginfo_t *info, void *reserved) {
 	KLBPlatformMetrics* metrics = getInstance();
 	metrics->reportImmediately();
-	metrics->rotateLog(false);
-	metrics->uploadLogs(true);
+	metrics->rotateAndUploadLog(true);
 	metrics->default_signal_handlers[signal].sa_handler(signal);
 }
 
@@ -382,14 +381,16 @@ void KLBPlatformMetrics::getOrGenerateDeviceIdent(const char* basefile_path) {
 	struct stat info;
 	char ident[256];
 	FILE* fp;
-	if (stat(path, &info)) {
-		jvalue value;
-		CAndroidRequest::getInstance()->callJavaMethod(NULL, value, "generateDeviceIdent", 'S', "");
-		const char* generated = CJNI::getJNIEnv()->GetStringUTFChars(static_cast<jstring>(value.l), NULL);
-		int generated_len = strlen(generated);
-		strncpy(ident, generated, generated_len + 1);
-		CJNI::getJNIEnv()->ReleaseStringUTFChars(static_cast<jstring>(value.l), generated);
-		device_ident_len = generated_len;
+	if (stat(path, &info) == 0) {
+		fp = fopen(path, "r");
+		if (fp) {
+			device_ident_len = fread(ident, 1, sizeof(ident), fp);
+			fclose(fp);
+		} else {
+			CPFInterface::getInstance().platform().logging("failed to open existing devident file: %s", path);
+		}
+	} else {
+		device_ident_len = generateDeviceIdent(ident, sizeof(ident));
 
 		fp = fopen(path, "w");
 		if (fp) {
@@ -397,14 +398,6 @@ void KLBPlatformMetrics::getOrGenerateDeviceIdent(const char* basefile_path) {
 			fclose(fp);
 		} else {
 			CPFInterface::getInstance().platform().logging("failed to open devident file for writing: %s", path);
-		}
-	} else {
-		fp = fopen(path, "r");
-		if (fp) {
-			device_ident_len = fread(ident, 1, sizeof(ident), fp);
-			fclose(fp);
-		} else {
-			CPFInterface::getInstance().platform().logging("failed to open existing devident file: %s", path);
 		}
 	}
 

@@ -37,6 +37,19 @@ CKLBSubThreadUnzip::~CKLBSubThreadUnzip()
 }
 
 bool
+CKLBSubThreadUnzip::afterExtract(
+	const char * extractPath, bool isDirectory, size_t size, bool forceRemove)
+{
+	if((extractPath && size == 0 && !isDirectory
+		&& CKLBUtility::isFileExist(extractPath)) || forceRemove) {
+		if(CPFInterface::getInstance().platform().removeTmpFile(extractPath) != 0) {
+			m_abnormalFile = true;
+		}
+	}
+	return true;
+}
+
+bool
 CKLBSubThreadUnzip::unCompress(const char * extractRoot)
 {
 	m_extractRoot = extractRoot;
@@ -174,19 +187,6 @@ CKLBSubThreadUnzip::isFinishExtract()
 			"CKLBSubThreadUnzip:AbnormalFileSymbol", "true", false);
 		m_error = true;
 		m_status = -7;
-	}
-	return true;
-}
-
-bool
-CKLBSubThreadUnzip::afterExtract(
-	const char * extractPath, bool isDirectory, size_t size, bool forceRemove)
-{
-	if((extractPath && size == 0 && !isDirectory
-		&& CKLBUtility::isFileExist(extractPath)) || forceRemove) {
-		if(CPFInterface::getInstance().platform().removeTmpFile(extractPath) != 0) {
-			m_abnormalFile = true;
-		}
 	}
 	return true;
 }

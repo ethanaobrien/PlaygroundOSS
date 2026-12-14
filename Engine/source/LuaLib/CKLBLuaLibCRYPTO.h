@@ -29,7 +29,6 @@ public:
 
 	void addLibrary();
 
-private:
 	static int luaPublicEncrypt(lua_State* L);
 	static int luaRandomBytes(lua_State* L);
 	static int luaSha1(lua_State* L);

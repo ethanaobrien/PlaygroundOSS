@@ -155,8 +155,6 @@ public:
 	void setFitMode(u8 fitMode);
 
 private:
-	void forceRefresh();
-
 	bool init(CKLBUITask * pParent, CKLBNode * pNode,
 				u32 order, float x, float y,
 				u32 doc_width, u32 doc_height, 

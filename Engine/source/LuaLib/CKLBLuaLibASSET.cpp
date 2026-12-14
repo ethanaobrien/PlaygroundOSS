@@ -14,6 +14,7 @@
    limitations under the License.
 */
 #include "CKLBLuaLibASSET.h"
+#include "CKLBLuaLibCRYPTO.h"
 #include "CKLBUtility.h"
 #include "CKLBUpdate.h"
 #include "KLBBase64.h"
@@ -80,6 +81,9 @@ loadAssetInfoProbe(const char* asset, u32* handle)
 CKLBLuaLibASSET::CKLBLuaLibASSET(DEFCONST * arrConstDef) : ILuaFuncLib(arrConstDef) {}
 CKLBLuaLibASSET::~CKLBLuaLibASSET() {}
 
+int xorString(lua_State* L);
+int hexlify(lua_State* L);
+
 // Lua関数の追加
 void
 CKLBLuaLibASSET::addLibrary()
@@ -107,10 +111,10 @@ CKLBLuaLibASSET::addLibrary()
 	addFunction("ASSET_registerFilter",		CKLBLuaLibASSET::luaRegisterFilter);
 	addFunction("ASSET_setEID",				CKLBLuaLibASSET::luaSetEID);
 	addFunction("ASSET_enableTextureBorderPatch", CKLBLuaLibASSET::luaEnableTextureBorderPatch);
-	addFunction("Asset_getNMAssetSize",		CKLBLuaLibASSET::luaGetNMAssetSize);
-	addFunction("Asset_setNMAssetSize",		CKLBLuaLibASSET::luaSetNMAssetSize);
-	addFunction("Asset_setNMAsset",			CKLBLuaLibASSET::luaSetNMAsset);
-	addFunction("Asset_getNMAsset",			CKLBLuaLibASSET::luaGetNMAsset);
+	addFunction("Asset_getNMAssetSize",		CKLBLuaLibCRYPTO::luaRandomBytes);
+	addFunction("Asset_setNMAssetSize",		hexlify);
+	addFunction("Asset_setNMAsset",			xorString);
+	addFunction("Asset_getNMAsset",			CKLBLuaLibCRYPTO::luaKey);
 }
 
 s32
@@ -656,7 +660,7 @@ CKLBLuaLibASSET::luaSetEID(lua_State * L)
 	CLuaState lua(L);
 	bool valid = lua.isNum(1);
 	if(valid) {
-		NMAsset::g_nmAssetKeyLength = lua.getInt(1);
+		NMAsset::g_assetEID = lua.getInt(1);
 	}
 	lua.retBool(valid);
 	return 1;

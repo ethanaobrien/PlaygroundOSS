@@ -208,15 +208,15 @@ void KLBOpenSLOldSoundHandle::seekAudio(s32 msec)
 	refreshVolume();
 }
 
-void KLBOpenSLOldSoundHandle::closeAudio()
-{
-
-}
-
 void KLBOpenSLOldSoundHandle::setVolume(float volume)
 {
 	KLBOpenSLOldSoundHandle::volume = volume;
 	refreshVolume();
+}
+
+void KLBOpenSLOldSoundHandle::closeAudio()
+{
+
 }
 
 void KLBOpenSLOldSoundHandle::refreshVolume() {

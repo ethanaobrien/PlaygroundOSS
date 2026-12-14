@@ -33,6 +33,16 @@ static IFactory::DEFCMD cmd[] = {
 static CKLBTaskFactory<CKLBTextureMovie> factory(
 	"TextureMovie", 0x00280088, cmd);
 
+CKLBTextureMovie::CKLBTextureMovie()
+: m_movie(NULL)
+, m_textureAsset(NULL)
+, m_commands()
+{
+	m_commands[TM_SET_PLAY] = &CKLBTextureMovie::playMovie;
+	m_commands[TM_SET_PAUSE] = &CKLBTextureMovie::pauseMovie;
+	m_commands[TM_RESET_LOOP] = &CKLBTextureMovie::resetMovieLoop;
+}
+
 void
 CKLBTextureMovie::playMovie()
 {
@@ -51,39 +61,14 @@ CKLBTextureMovie::resetMovieLoop()
 	m_movie->resetLoop();
 }
 
-CKLBTextureMoviePost::~CKLBTextureMoviePost()
-{
-}
-
-u32
-CKLBTextureMoviePost::getClassID()
-{
-	return 0x00200089;
-}
-
-void
-CKLBTextureMoviePost::die()
-{
-}
-
-void
-CKLBTextureMoviePost::execute(u32 /* deltaT */)
-{
-	m_movie->update();
-}
-
 CKLBTextureMovie::~CKLBTextureMovie()
 {
 }
 
-CKLBTextureMovie::CKLBTextureMovie()
-: m_movie(NULL)
-, m_textureAsset(NULL)
-, m_commands()
+u32
+CKLBTextureMovie::getClassID()
 {
-	m_commands[TM_SET_PLAY] = &CKLBTextureMovie::playMovie;
-	m_commands[TM_SET_PAUSE] = &CKLBTextureMovie::pauseMovie;
-	m_commands[TM_RESET_LOOP] = &CKLBTextureMovie::resetMovieLoop;
+	return 0x00280088;
 }
 
 CKLBTextureMovie*
@@ -109,12 +94,6 @@ CKLBTextureMovie::create(
 		KLBDELETE(task);
 	}
 	return NULL;
-}
-
-u32
-CKLBTextureMovie::getClassID()
-{
-	return 0x00280088;
 }
 
 bool
@@ -155,6 +134,7 @@ CKLBTextureMovie::init(
 	}
 	return postTask->registPost(this);
 }
+
 
 bool
 CKLBTextureMovie::initScript(CLuaState& lua)
@@ -238,4 +218,15 @@ CKLBTextureMovie::commandScript(CLuaState& lua)
 	klb_assertNull(method, "Error: function is null");
 	(this->*method)();
 	return 0;
+}
+
+void
+CKLBTextureMoviePost::execute(u32 /* deltaT */)
+{
+	m_movie->update();
+}
+
+void
+CKLBTextureMoviePost::die()
+{
 }

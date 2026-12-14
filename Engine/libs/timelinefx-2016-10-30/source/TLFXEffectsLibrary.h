@@ -152,6 +152,7 @@ namespace TLFX
          */
         static void SetLookupFrequency(float freq);
         static float GetLookupFrequency();
+        static float GetLookupFrequencyInverse() { return _lookupFrequencyInverse; }
 
         /**
          * Set the lookup frequency for overtime attributes
@@ -230,6 +231,7 @@ namespace TLFX
         static float                    _updateTime;
         static float                    _currentUpdateTime;
         static float                    _lookupFrequency;
+        static float                    _lookupFrequencyInverse;
         static float                    _lookupFrequencyOverTime;
         static float                    _lookupFrequencyOverTimeInverse;
     };

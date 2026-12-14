@@ -154,7 +154,6 @@ public:
 	void	updateMarquee(u32 deltaT);
 	void	setUseNativeFont(bool useNative, s32 size);
 
-	void	forceRefresh	();
 protected:
 	static
 	void	docTextureCompaction(void* ctx, TexturePacker::SurfaceHandle oldsurface, TexturePacker::SurfaceHandle newSurface);
@@ -175,7 +174,7 @@ protected:
 								u32 width, s32 sourceStride, s32 destinationStride);
 	static void mergeOutlineRows(const u8* source, s32 sourceStride, u8* destination,
 								 s32 destinationStride, u32 width, u32 height);
-	static void applyTextOutline(u32 commandIndex, u8 directions, void* destination,
+	static void applyTextOutline(u32 commandIndex, u32 directions, void* destination,
 								 s32 width, s32 height, s32 byteStride);
 	static void dumpVirtualDocumentNode(CKLBNodeVirtualDocument* document, FILE* stream);
 	static void dumpVirtualDocumentTree(CKLBNode* node, FILE* stream, u32 depth);

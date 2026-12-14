@@ -36,7 +36,7 @@ namespace TLFX
         void                SetName(const char *name) { _name = name; }
         const char         *GetName() const { return _name.c_str(); }
 
-        virtual void        FindRadius() {}
+        virtual void        FindRadius() = 0;
 
     protected:
         float _width;

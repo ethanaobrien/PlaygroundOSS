@@ -1,19 +1,4 @@
-﻿/*
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "CKLBUIClip.h"
+﻿#include "CKLBUIClip.h"
 #include "CKLBLuaEnv.h"
 #include "CKLBScriptEnv.h"
 #include "CKLBUISystem.h"
@@ -94,11 +79,9 @@ CKLBUIClip::init(CKLBUITask * pParent, CKLBNode * pNode,
 					float x, float y, float clip_width, float clip_height)
 {
 	if(!setupNode()) return false;
-
 	// ユーザ定義初期化を呼び、初期化に失敗したら終了。
 	bool bResult = initCore(base_order, max_order,
 							x, y, clip_width, clip_height);
-
 	// 初期化処理終了後の登録。失敗時の処理も適切に行う。
 	bResult = registUI(pParent, bResult);
 	if(pNode) {

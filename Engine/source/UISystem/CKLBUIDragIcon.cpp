@@ -1,19 +1,4 @@
-﻿/*
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "CKLBUIDragIcon.h"
+﻿#include "CKLBUIDragIcon.h"
 #include "CKLBDataHandler.h"
 #include "CKLBAsset.h"
 #include "CKLBTouchPad.h"
@@ -56,7 +41,7 @@ static IFactory::DEFCMD cmd[] = {
 // Allowed Property Keys
 CKLBLuaPropTask::PROP_V2 CKLBUIDragIcon::ms_propItems[] = {
 	UI_BASE_PROP,
-	{	"order",			R_UINTEGER,	NULL,										(getBoolT)&CKLBUIDragIcon::getOrder,		0		},
+	{	"order",			UINTEGER,	(setBoolT)&CKLBUIDragIcon::setOrder,		(getBoolT)&CKLBUIDragIcon::getOrder,		0		},
 	{	"asset",			R_STRING,	NULL,										(getBoolT)&CKLBUIDragIcon::getAsset,		0		},
 	{	"drag",				R_STRING,	NULL,										(getBoolT)&CKLBUIDragIcon::getDrag,			0		},
 	{	"flags",			UINTEGER,	(setBoolT)&CKLBUIDragIcon::setFlags,		(getBoolT)&CKLBUIDragIcon::getFlags,		0		},
@@ -270,6 +255,7 @@ CKLBUIDragIcon::initCore(u32 order, float x, float y, AREA * tap_area,
 	return true;
 }
 
+
 void
 CKLBUIDragIcon::updateDragPresentation()
 {
@@ -282,15 +268,17 @@ CKLBUIDragIcon::updateDragPresentation()
 	m_pDragNode->setVisible(m_dragVisible);
 }
 
+
 void
 CKLBUIDragIcon::setModal(bool modal)
 {
 	if(m_flags & F_DICON_MODAL) {
-		m_modalStack.pop();
+		m_modalStack.remove();
 		m_modalStack.setModal(modal);
 		m_modalStack.push();
 	}
 }
+
 
 void
 CKLBUIDragIcon::execute(u32 /*deltaT*/)
@@ -414,7 +402,7 @@ CKLBUIDragIcon::execute(u32 /*deltaT*/)
 void
 CKLBUIDragIcon::dieUI()
 {
-	m_modalStack.pop();
+	m_modalStack.remove();
 	CKLBUtility::deleteNode(m_pIconNode, m_iconHandle);
 	CKLBUtility::deleteNode(m_pDragNode, m_dragHandle);
 }
@@ -466,7 +454,7 @@ CKLBUIDragIcon::commandUI(CLuaState& lua, int argc, int cmd)
 	return ret;
 }
 
-void
+inline void
 CKLBUIDragIcon::setOrder(u32 order)
 {
 	if(order == m_order) {
@@ -502,6 +490,7 @@ CKLBUIDragIcon::setOrder(u32 order)
 		m_pDragNode->setTranslate(m_dragX, m_dragY);
 	}
 }
+
 
 // Luaの配列で渡された操作エリア情報を取得する
 bool

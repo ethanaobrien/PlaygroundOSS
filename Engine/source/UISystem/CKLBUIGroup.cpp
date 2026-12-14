@@ -162,12 +162,6 @@ CKLBUIGroup::commandUI(CLuaState& lua, int argc, int cmd)
 
 	switch(cmd)
 	{
-	default:
-		{
-			lua.retBoolean(ret?true:false);
-			ret = 1;
-		}
-		break;
 	case UI_GROUP_ANIM_CALLBACK:
 		{
 			bool result = false;
@@ -238,6 +232,12 @@ CKLBUIGroup::commandUI(CLuaState& lua, int argc, int cmd)
 				lua.retBoolean(false);
 				ret = 1;
 			}
+		}
+		break;
+	default:
+		{
+			lua.retBoolean(ret?true:false);
+			ret = 1;
 		}
 		break;
 	}

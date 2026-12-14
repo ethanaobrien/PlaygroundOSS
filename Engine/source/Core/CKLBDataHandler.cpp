@@ -1,19 +1,4 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "CKLBDataHandler.h"
+﻿#include "CKLBDataHandler.h"
 #include "CKLBAsset.h"
 #include "TextureManagement.h"
 
@@ -74,13 +59,11 @@ CKLBDataHandler::release() {
 
 	klb_assertNull(m_usedList == 0, "still allocated handle");
 	klb_assertNull(g_dataSet  == NULL, "still allocated data set %i", g_dataSet->m_userID);
-
 }
 
 u16
 CKLBDataHandler::allocateHandle() {
 	u16 handle = m_freeList;
-	klb_assert(handle, "No free handle available !!!");
 	if (handle) {
 		m_freeList = next[m_freeList];
 
@@ -93,6 +76,7 @@ CKLBDataHandler::allocateHandle() {
 		prev[handle] = 0;
 		m_usedList	 = handle;
 	}
+	klb_assert(handle, "No free handle available !!!");
 	return handle;
 }
 
@@ -249,6 +233,13 @@ CKLBDataHandler::createSet(u32 setUserID) {
 	}
 	return pDataSet;
 }
+
+
+
+
+
+
+
 
 void 
 CKLBDataHandler::destroySet(CKLBDataSet* set) {

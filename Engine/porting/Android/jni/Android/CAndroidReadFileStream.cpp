@@ -100,6 +100,12 @@ CAndroidReadFileStream::openAssets(const char * path, const char * home, u32 all
 	return openStream(path, home, allowedFormats);
 }
 
+bool
+CAndroidReadFileStream::isUserEncrypted()
+{
+	return m_decrypter.isUserEncrypted();
+}
+
 
 s32 
 CAndroidReadFileStream::getSize()

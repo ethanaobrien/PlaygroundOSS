@@ -53,7 +53,6 @@ public:
 
 	virtual void beginAudioFrame(bool processing);
 	virtual void endAudioFrame();
-	virtual void terminate();
 	virtual bool init();
 	virtual void shutdown();
 	virtual void releaseAudio(void* handle);
@@ -383,7 +382,7 @@ private:
 		// using this code snippet. http://www.verious.com/qa/audio-output-level-in-a-form-that-can-be-converted-to-decibel/
 		SLmillibel volume_mb;
 		if(volume>=1.0f) volume_mb=max_mbel;
-		else if(volume<0.02f) volume_mb=SL_MILLIBEL_MIN;
+		else if(volume<0.020938f) volume_mb=SL_MILLIBEL_MIN;
 		else
 		{
 			volume_mb=M_LN2/log(1.0f/(1.0f-volume))*-1000.0f;

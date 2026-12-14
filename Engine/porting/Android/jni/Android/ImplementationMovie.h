@@ -20,23 +20,10 @@
 #include <GLES2/gl2.h>
 
 #include "CKLBTextureMovie.h"
-
-namespace KLBPlaygroundExtension
-{
-	class Extension
-	{
-	public:
-		virtual void onPause();
-		virtual void onResume();
-		virtual void onLowMemory();
-
-	protected:
-		jclass m_javaClass;
-	};
-}
+#include "KLBPlaygroundExtension.h"
 
 class ImplementationMovie : public IMovieInterface,
-	public KLBPlaygroundExtension::Extension
+	public KLBPlaygroundExtension_Extension
 {
 public:
 	ImplementationMovie();
@@ -55,9 +42,8 @@ public:
 	virtual void setPlay();
 	virtual void setPause();
 	virtual void resetLoop();
-	virtual void release();
 
-	virtual void onLowMemory();
+	virtual void registerPlatformCallbacks();
 
 private:
 	GLuint m_textureName;

@@ -14,6 +14,7 @@
    limitations under the License.
 */
 #include "CKLBUIShader.h"
+#include "CKLBRenderBufferTask.h"
 #include "CKLBRendering.h"
 #include "CKLBDataHandler.h"
 #include "CKLBUtility.h"
@@ -51,7 +52,16 @@ static IFactory::DEFCMD cmd[] = {
 	{ 0, 0 }
 };
 
+// Placeholder name: shipped .bss has 16 unreferenced bytes here.
+u8 g_shaderTaskReserved[16];
+
 static CKLBTaskFactory<CKLBShaderTask> factory("UI_Shader", 0x00080054, cmd);
+
+static IFactory::DEFCMD renderBufferCmd[] = {
+	{ 0, 0 }
+};
+
+static CKLBTaskFactory<CKLBRenderBufferTask> renderBufferFactory("UI_RenderBuffer", 0x00090055, renderBufferCmd);
 
 CKLBShaderTask::CKLBShaderTask()
 {
@@ -69,72 +79,7 @@ CKLBShaderTask::CKLBShaderTask()
 	std::fill(m_textureHandles, m_textureHandles + 10, 0xffffU);
 }
 
-u32
-CKLBShaderTask::TextureDecodeTarget::allocate(TextureDecodeTarget* target)
-{
-	u32 byteSize =
-		(target->width * target->height * target->bytesPerPixel + 3U) & ~3U;
-	target->pixels = new u8[byteSize];
-	target->byteSize = byteSize;
-	return true;
-}
-
-CKLBShaderTask*
-CKLBShaderTask::create(CKLBTask* parent, const char* assetName, u32 order)
-{
-	CKLBShaderTask* task = KLBNEW(CKLBShaderTask);
-	if (!task) {
-		return NULL;
-	}
-	if (!task->init(parent, assetName, order)) {
-		KLBDELETE(task);
-		return NULL;
-	}
-	return task;
-}
-
-bool
-CKLBShaderTask::init(CKLBTask* parent, const char* assetName, u32 order)
-{
-	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
-	m_order = order;
-
-	if (assetName && assetName[0]) {
-		// 名前付きシェーダを実体化し、そのインスタンスを保持する。
-		u32 shaderDefinition = rendering.getShaderDefinition(assetName);
-		m_shaderDefinition = shaderDefinition;
-		if (shaderDefinition == 0xffff) {
-			releaseResources();
-			return false;
-		}
-		m_shaderInstance = rendering.instanceShader(shaderDefinition, order);
-		if (!m_shaderInstance) {
-			releaseResources();
-			return false;
-		}
-	} else {
-		// アセット名が無い場合は、シェーダを解除するコマンドとして振る舞う。
-		m_shaderCommand = rendering.allocateCommandState();
-		m_shaderCommand->setUse(false, false, NULL);
-		m_shaderCommand->m_commandType = RENDERCOMMAND_UNSETSHADER;
-		rendering.addToRendering(m_shaderCommand, order);
-	}
-	return regist(parent, P_UIAFTER);
-}
-
 CKLBShaderTask::~CKLBShaderTask()
-{
-	releaseResources();
-}
-
-u32
-CKLBShaderTask::getClassID()
-{
-	return 0x00080054;
-}
-
-void
-CKLBShaderTask::die()
 {
 	releaseResources();
 }
@@ -210,6 +155,55 @@ CKLBShaderTask::releaseTextureAnimation()
 	m_textureAnimationName = NULL;
 }
 
+u32
+CKLBShaderTask::getClassID()
+{
+	return 0x00080054;
+}
+
+CKLBShaderTask*
+CKLBShaderTask::create(CKLBTask* parent, const char* assetName, u32 order)
+{
+	CKLBShaderTask* task = KLBNEW(CKLBShaderTask);
+	if (!task) {
+		return NULL;
+	}
+	if (!task->init(parent, assetName, order)) {
+		KLBDELETE(task);
+		return NULL;
+	}
+	return task;
+}
+
+bool
+CKLBShaderTask::init(CKLBTask* parent, const char* assetName, u32 order)
+{
+	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
+	m_order = order;
+
+	if (assetName && assetName[0]) {
+		// 名前付きシェーダを実体化し、そのインスタンスを保持する。
+		u32 shaderDefinition = rendering.getShaderDefinition(assetName);
+		m_shaderDefinition = shaderDefinition;
+		if (shaderDefinition == 0xffff) {
+			releaseResources();
+			return false;
+		}
+		m_shaderInstance = rendering.instanceShader(shaderDefinition, order);
+		if (!m_shaderInstance) {
+			releaseResources();
+			return false;
+		}
+	} else {
+		// アセット名が無い場合は、シェーダを解除するコマンドとして振る舞う。
+		m_shaderCommand = rendering.allocateCommandState();
+		m_shaderCommand->setUse(false, false, NULL);
+		m_shaderCommand->m_commandType = RENDERCOMMAND_UNSETSHADER;
+		rendering.addToRendering(m_shaderCommand, order);
+	}
+	return regist(parent, P_UIAFTER);
+}
+
 bool
 CKLBShaderTask::initScript(CLuaState& lua)
 {
@@ -243,85 +237,163 @@ CKLBShaderTask::commandScript(CLuaState& lua)
 	case SHADER_PSHADER_ANIM:
 	case SHADER_VSHADER_ANIM:
 		{
-			if (argc < 8) {
-				break;
+			if (argc >= 8) {
+				const char* parameterName = lua.getString(3);
+				u32 loop = lua.getInt(4);
+				u32 curve = lua.getInt(5);
+				float from = lua.getFloat(6);
+				float to = lua.getFloat(7);
+				s32 duration = lua.getInt(8);
+				setShaderAnimation(parameterName, loop, curve, from, to, duration,
+					cmd == SHADER_PSHADER_ANIM);
+				lua.retBool(true);
+				return 1;
 			}
-			const char* parameterName = lua.getString(3);
-			u32 loop = lua.getInt(4);
-			u32 curve = lua.getInt(5);
-			float from = lua.getFloat(6);
-			float to = lua.getFloat(7);
-			s32 duration = lua.getInt(8);
-			setShaderAnimation(parameterName, loop, curve, from, to, duration,
-				cmd == SHADER_PSHADER_ANIM);
-			lua.retBool(true);
+			lua.retBool(false);
 			return 1;
 		}
 	case SHADER_PSHADER_VALUE:
 	case SHADER_VSHADER_VALUE:
 		{
-			if (argc < 4) {
-				break;
+			if (argc >= 4) {
+				// 4番目以降の引数がそのままシェーダ定数の成分になる。
+				// 渡されなかった成分は 0 のままにする。values[0] は必ず
+				// 下のループが書き込むため、ここでは初期化しない。
+				float values[12];
+				values[1] = 0.0f;
+				values[2] = 0.0f;
+				values[3] = 0.0f;
+				s32 componentCount = argc - 3;
+				s32 pos = 4;
+				do {
+					values[pos - 4] = lua.getFloat(pos);
+				} while (++pos <= argc);
+				const char* parameterName = lua.getString(3);
+				bool result = (cmd == SHADER_PSHADER_VALUE)
+					? setPixelShaderValue(parameterName, componentCount, values)
+					: setVertexShaderValue(parameterName, componentCount, values);
+				lua.retBool(result);
+				return 1;
 			}
-			// 4番目以降の引数がそのままシェーダ定数の成分になる。
-			// 渡されなかった成分は 0 のままにする。values[0] は必ず
-			// 下のループが書き込むため、ここでは初期化しない。
-			float values[12];
-			values[1] = 0.0f;
-			values[2] = 0.0f;
-			values[3] = 0.0f;
-			s32 componentCount = argc - 3;
-			for (s32 index = 0; index < componentCount; ++index) {
-				values[index] = lua.getFloat(index + 4);
-			}
-			const char* parameterName = lua.getString(3);
-			bool result = (cmd == SHADER_PSHADER_VALUE)
-				? setPixelShaderValue(parameterName, componentCount, values)
-				: setVertexShaderValue(parameterName, componentCount, values);
-			lua.retBool(result);
+			lua.retBool(false);
 			return 1;
 		}
 	case SHADER_PSHADER_TEXTURE:
 		{
-			if (argc < 4) {
-				break;
+			if (argc >= 4) {
+				const char* parameterName = lua.getString(3);
+				const char* assetName = lua.getString(4);
+				u32 wrapping = lua.getInt(5);
+				u32 sampling = lua.getInt(6);
+				lua.retBool(setShaderTexture(
+					parameterName, assetName, wrapping, sampling));
+				return 1;
 			}
-			const char* parameterName = lua.getString(3);
-			const char* assetName = lua.getString(4);
-			u32 wrapping = lua.getInt(5);
-			u32 sampling = lua.getInt(6);
-			lua.retBool(setShaderTexture(
-				parameterName, assetName, wrapping, sampling));
+			lua.retBool(false);
 			return 1;
 		}
 	case SHADER_SET_TEXTURE_ANIM:
 		{
-			if (argc < 7) {
-				break;
+			if (argc >= 7) {
+				const char* textureName = lua.getString(3);
+				u32 wrapU = lua.getInt(4);
+				u32 wrapV = lua.getInt(5);
+				u32 sampling = lua.getInt(6);
+				// 7番目の引数は型の検証のみ行い、現在は使用していない。
+				lua.getBool(7);
+				setTextureAnimation(textureName, wrapU, wrapV, sampling);
+				lua.retBool(true);
+				return 1;
 			}
-			const char* textureName = lua.getString(3);
-			u32 wrapU = lua.getInt(4);
-			u32 wrapV = lua.getInt(5);
-			u32 sampling = lua.getInt(6);
-			// 7番目の引数は型の検証のみ行い、現在は使用していない。
-			lua.getBool(7);
-			setTextureAnimation(textureName, wrapU, wrapV, sampling);
-			lua.retBool(true);
+			lua.retBool(false);
 			return 1;
 		}
 	case SHADER_ADD_TEXTURE_ANIM:
 		{
-			if (argc < 4) {
-				break;
+			if (argc >= 4) {
+				s32 frame = lua.getInt(4);
+				const char* assetName = lua.getString(3);
+				lua.retBool(addTextureAnimationFrame(frame, assetName));
+				return 1;
 			}
-			s32 frame = lua.getInt(4);
-			const char* assetName = lua.getString(3);
-			lua.retBool(addTextureAnimationFrame(frame, assetName));
+			lua.retBool(false);
 			return 1;
 		}
 	}
 	lua.retBool(false);
 	return 1;
+}
+
+void
+CKLBShaderTask::setShaderAnimation(const char* parameterName, u32 loop,
+	u32 curve, float from, float to, s32 duration, bool pixelShader)
+{
+	if (!parameterName) {
+		return;
+	}
+
+	ShaderAnimation* animation = duration ? new ShaderAnimation() : NULL;
+	ShaderAnimation* previous = NULL;
+	ShaderAnimation* current = m_animations;
+	while (current) {
+		if (current->parameterName
+		 && !strcmp(current->parameterName, parameterName)
+		 && current->pixelShader == pixelShader) {
+			break;
+		}
+		previous = current;
+		current = current->next;
+	}
+
+	if (!current) {
+		animation->pixelShader = pixelShader;
+		animation->next = NULL;
+		const char* copiedName = CKLBUtility::copyString(parameterName);
+		ShaderAnimation* next = m_animations;
+		animation->parameterName = copiedName;
+		animation->loop = loop;
+		animation->curve = curve;
+		animation->from = from;
+		animation->to = to;
+		animation->active = true;
+		animation->range = to - from;
+		animation->duration =
+			duration < 0 ? 1.0f : static_cast<float>(duration);
+		animation->elapsed = 0.0f;
+		animation->next = next;
+		m_animations = animation;
+		return;
+	}
+
+	if (duration) {
+		animation->pixelShader = pixelShader;
+		animation->next = NULL;
+		animation->parameterName = NULL;
+		animation->loop = loop;
+		animation->curve = curve;
+		animation->from = from;
+		animation->to = to;
+		animation->active = true;
+		animation->range = to - from;
+		animation->duration =
+			duration < 0 ? 1.0f : static_cast<float>(duration);
+		animation->elapsed = 0.0f;
+		ShaderAnimation* channel = current;
+		while (channel->nextChannel) {
+			channel = channel->nextChannel;
+		}
+		channel->nextChannel = animation;
+		return;
+	}
+
+	if (previous) {
+		previous->next = current->next;
+	} else {
+		m_animations = current->next;
+	}
+	delete [] current->parameterName;
+	delete current->nextChannel;
+	delete current;
 }
 
 bool
@@ -354,40 +426,6 @@ CKLBShaderTask::setVertexShaderValue(const char* parameterName,
 	return false;
 }
 
-bool
-CKLBShaderTask::setShaderTexture(const char* parameterName,
-	const char* assetName, u32 wrapping, u32 sampling)
-{
-	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
-	u32 parameter = rendering.getShaderParamID(
-		m_shaderInstance, parameterName);
-	klb_assertNull(parameter < 10, "Texture UniformID overflow");
-
-	u32& handle = m_textureHandles[parameter];
-	if (handle != 0xffff) {
-		CKLBDataHandler::releaseHandle(static_cast<u16>(handle));
-		handle = 0xffff;
-	}
-
-	bool result = false;
-	CKLBAsset* asset = CKLBUtility::loadAsset(
-		assetName, &handle, NULL, true);
-	if (asset->getAssetType() == ASSET_TEXTURE) {
-		CKLBTextureAsset* texture =
-			reinterpret_cast<CKLBTextureAsset*>(asset);
-		CTextureUsage* usage = texture->m_pTextureUsage;
-		usage->setSampling(
-			static_cast<CTextureUsage::SAMPLING>(sampling),
-			static_cast<CTextureUsage::SAMPLING>(sampling));
-		usage->setWrapping(
-			static_cast<CTextureUsage::WRAPPING>(wrapping),
-			static_cast<CTextureUsage::WRAPPING>(wrapping));
-		rendering.setShaderParamTexture(m_shaderInstance, parameter, usage);
-		result = true;
-	}
-	return result;
-}
-
 void
 CKLBShaderTask::setTextureAnimation(const char* textureName, u32 wrapU,
 	u32 wrapV, u32 sampling)
@@ -398,6 +436,22 @@ CKLBShaderTask::setTextureAnimation(const char* textureName, u32 wrapU,
 	m_textureAnimationWrapV = wrapV;
 	m_textureAnimationSampling = sampling;
 	m_textureFrame = 0;
+}
+
+void
+CKLBShaderTask::die()
+{
+	releaseResources();
+}
+
+u32
+CKLBShaderTask::TextureDecodeTarget::allocate(TextureDecodeTarget* target)
+{
+	u32 byteSize =
+		(target->width * target->height * target->bytesPerPixel + 3U) & ~3U;
+	target->pixels = new u8[byteSize];
+	target->byteSize = byteSize;
+	return true;
 }
 
 bool
@@ -482,6 +536,40 @@ CKLBShaderTask::addTextureAnimationFrame(s32 frame, const char* assetName)
 	return result;
 }
 
+bool
+CKLBShaderTask::setShaderTexture(const char* parameterName,
+	const char* assetName, u32 wrapping, u32 sampling)
+{
+	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
+	u32 parameter = rendering.getShaderParamID(
+		m_shaderInstance, parameterName);
+	klb_assertNull(parameter < 10, "Texture UniformID overflow");
+
+	u32& handle = m_textureHandles[parameter];
+	if (handle != 0xffff) {
+		CKLBDataHandler::releaseHandle(static_cast<u16>(handle));
+		handle = 0xffff;
+	}
+
+	bool result = false;
+	CKLBAsset* asset = CKLBUtility::loadAsset(
+		assetName, &handle, NULL, true);
+	if (asset->getAssetType() == ASSET_TEXTURE) {
+		CKLBTextureAsset* texture =
+			reinterpret_cast<CKLBTextureAsset*>(asset);
+		CTextureUsage* usage = texture->m_pTextureUsage;
+		usage->setSampling(
+			static_cast<CTextureUsage::SAMPLING>(sampling),
+			static_cast<CTextureUsage::SAMPLING>(sampling));
+		usage->setWrapping(
+			static_cast<CTextureUsage::WRAPPING>(wrapping),
+			static_cast<CTextureUsage::WRAPPING>(wrapping));
+		rendering.setShaderParamTexture(m_shaderInstance, parameter, usage);
+		result = true;
+	}
+	return result;
+}
+
 void
 CKLBShaderTask::execute(u32 deltaT)
 {
@@ -561,78 +649,6 @@ CKLBShaderTask::execute(u32 deltaT)
 			const_cast<u8*>(fromPixels), m_textureByteSize);
 		m_textureFrame = -1;
 	}
-}
-
-void
-CKLBShaderTask::setShaderAnimation(const char* parameterName, u32 loop,
-	u32 curve, float from, float to, s32 duration, bool pixelShader)
-{
-	if (!parameterName) {
-		return;
-	}
-
-	ShaderAnimation* animation = duration ? new ShaderAnimation() : NULL;
-	ShaderAnimation* previous = NULL;
-	ShaderAnimation* current = m_animations;
-	while (current) {
-		if (current->parameterName
-		 && !strcmp(current->parameterName, parameterName)
-		 && current->pixelShader == pixelShader) {
-			break;
-		}
-		previous = current;
-		current = current->next;
-	}
-
-	if (!current) {
-		animation->pixelShader = pixelShader;
-		animation->next = NULL;
-		const char* copiedName = CKLBUtility::copyString(parameterName);
-		ShaderAnimation* next = m_animations;
-		animation->parameterName = copiedName;
-		animation->loop = loop;
-		animation->curve = curve;
-		animation->from = from;
-		animation->to = to;
-		animation->active = true;
-		animation->range = to - from;
-		animation->duration =
-			duration < 0 ? 1.0f : static_cast<float>(duration);
-		animation->elapsed = 0.0f;
-		animation->next = next;
-		m_animations = animation;
-		return;
-	}
-
-	if (duration) {
-		animation->pixelShader = pixelShader;
-		animation->next = NULL;
-		animation->parameterName = NULL;
-		animation->loop = loop;
-		animation->curve = curve;
-		animation->from = from;
-		animation->to = to;
-		animation->active = true;
-		animation->range = to - from;
-		animation->duration =
-			duration < 0 ? 1.0f : static_cast<float>(duration);
-		animation->elapsed = 0.0f;
-		ShaderAnimation* channel = current;
-		while (channel->nextChannel) {
-			channel = channel->nextChannel;
-		}
-		channel->nextChannel = animation;
-		return;
-	}
-
-	if (previous) {
-		previous->next = current->next;
-	} else {
-		m_animations = current->next;
-	}
-	delete [] current->parameterName;
-	delete current->nextChannel;
-	delete current;
 }
 
 float

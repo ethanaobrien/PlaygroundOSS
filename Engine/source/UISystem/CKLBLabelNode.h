@@ -28,7 +28,6 @@
 */
 class CKLBLabelNode : public CKLBUIElement {
 public:
-	CKLBLabelNode(int fontsize, const char * fontname = 0, const char * text = 0);
 	CKLBLabelNode(int fontsize, bool parseInlineFormatting, const char * fontname, const char * text);
 	~CKLBLabelNode();
 
@@ -75,7 +74,6 @@ public:
 	void		setPriority		(u32 renderPriority);
 	CKLBNodeVirtualDocument* getVirtualDocument() const { return m_pLabel; }
 
-	void		forceRefresh	()  { m_pLabel->forceRefresh(); }
 	void		freeFont		();
 
 	static bool setDefaultFont  (const char * fontname = 0);

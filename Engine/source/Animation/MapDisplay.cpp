@@ -1,22 +1,43 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "MapDisplay.h"
+﻿#include "MapDisplay.h"
 #include "CKLBRendering.h"
 #include "MapManagement.h"
 #include <stdlib.h>
+
+CKLBMapNode::CKLBMapNode()
+: CKLBNode()
+{
+	m_layerCount = 0;
+	m_spritePool = NULL;
+	m_spritePoolCount = 0;
+
+	m_centerX = m_centerY = 0;
+	m_visibleColumns = m_visibleRows = 0;
+	m_layerStrideX = m_layerStrideY = 0;
+	m_marginX = m_marginY = 0;
+	m_scrollX = m_scrollY = 0;
+	m_previousColumn = m_previousRow = 0;
+
+	m_usedSpriteTail = INVALID_SPRITE_INDEX;
+	m_mapAsset = NULL;
+	m_tilesAttached = false;
+	m_scrollDirty = true;
+	m_geometryDirty = true;
+
+	m_layerRenderIndex[0] = (u32)-1;
+	m_layerSprites[0] = NULL;
+	m_layerRenderIndex[1] = (u32)-1;
+	m_layerRenderCells[0] = m_layerRenderCells[1] = NULL;
+	m_layerWindows[0] = m_layerWindows[1] = NULL;
+	m_layerRenderIndex[2] = (u32)-1;
+	m_layerSprites[1] = m_layerSprites[2] = NULL;
+	m_layerRenderIndex[3] = (u32)-1;
+	m_layerRenderCells[2] = m_layerRenderCells[3] = NULL;
+	m_layerWindows[2] = m_layerWindows[3] = NULL;
+	m_layerRenderIndex[4] = (u32)-1;
+	m_layerRenderCells[4] = NULL;
+	m_layerWindows[4] = NULL;
+	m_layerSprites[3] = m_layerSprites[4] = NULL;
+}
 
 CKLBMapNode::~CKLBMapNode()
 {
@@ -28,30 +49,6 @@ CKLBMapNode::~CKLBMapNode()
 		}
 	}
 	m_mapAsset = NULL;
-}
-
-void CKLBMapNode::cleanup()
-{
-	releaseTiles();
-	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
-	for(u32 index = 0; index < m_spritePoolCount; ++index) {
-		renderingManager.releaseCommand(m_spritePool[index].command);
-	}
-	KLBDELETEA(m_spritePool);
-	m_spritePool = NULL;
-
-	for(u32 layer = 0; layer < m_layerCount; ++layer) {
-		KLBDELETE(m_layerWindows[layer]);
-	}
-}
-
-u32 CKLBMapNode::getClassID() {
-	return CLS_KLBNODEMAP;
-}
-
-void CKLBMapNode::setMargin(s32 marginX, s32 marginY) {
-	m_marginX = m_centerX - marginX;
-	m_marginY = m_centerY - marginY;
 }
 
 void CKLBMapNode::setDefaultTile(u32 layer, CKLBImageAsset* image,
@@ -67,214 +64,9 @@ void CKLBMapNode::setDefaultTile(u32 layer, CKLBImageAsset* image,
 	}
 }
 
-bool CKLBMapNode::setSpriteAllocator(u32 spriteCount) {
-	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
-	m_spritePool = KLBNEWA(SpritePoolEntry, spriteCount);
-	m_spritePoolCount = spriteCount;
-	for(u32 index = 0; index < m_spritePoolCount; ++index) {
-		m_spritePool[index].command =
-			renderingManager.allocateCommandSprite(4, 6, 0);
-	}
-	m_freeSpriteHead = 0;
-	m_usedSpriteTail = INVALID_SPRITE_INDEX;
-	return m_spritePool != NULL;
-}
-
-void CKLBMapNode::resetTiles() {
-	releaseTiles();
-	for(u32 index = 0; index < m_spritePoolCount; ++index) {
-		m_spritePool[index].next = index + 1;
-		m_spritePool[index].previous = index - 1;
-	}
-	m_spritePool[m_spritePoolCount - 1].next = INVALID_SPRITE_INDEX;
-	m_freeSpriteHead = 0;
-	m_usedSpriteTail = INVALID_SPRITE_INDEX;
-
-	for(u32 layer = 0; layer < m_layerCount; ++layer) {
-		KLBDELETE(m_layerWindows[layer]);
-	}
-}
-
-void CKLBMapNode::setupTiles(u32 width, u32 height,
-							s32 viewportX, s32 viewportY,
-							s32 order, s32 layerOrderOffset,
-							s32 rowOrderOffset) {
-	(void)viewportX;
-	(void)viewportY;
-
-	CKLBNode* parent = getParent();
-	if(parent) {
-		parent->removeNode(this);
-	}
-
-	resetTiles();
-	m_layerStrideX = layerOrderOffset;
-	m_layerStrideY = rowOrderOffset;
-	m_visibleColumns = width / (u32)m_tileWidth + 1;
-	u8 projectionShift = m_isometric;
-	m_visibleRows =
-		height / (u32)(m_tileHeight >> projectionShift) + 1;
-	m_status |= CUSTOM_CHANGE;
-	m_originX = 0;
-	m_originY = 0;
-
-	if(m_visibleColumns && m_visibleRows) {
-		CKLBRenderingManager& renderingManager =
-			CKLBRenderingManager::getInstance();
-		for(u32 layer = 0; layer < m_layerCount; ++layer) {
-			RenderCell* cells =
-				KLBNEWA(RenderCell, m_visibleRows * m_visibleColumns);
-			m_layerWindows[layer] = cells;
-
-			for(s32 row = 0; row < m_visibleRows; ++row) {
-				s32 renderOrder =
-					order + layer * layerOrderOffset + row * rowOrderOffset;
-				RenderCell* cell = &cells[m_visibleColumns * row];
-				for(s64 column = 0;
-					column < m_visibleColumns;
-					++column, ++cell) {
-					cell->sprite = popSprite(&cell->spriteIndex);
-					CKLBSprite* sprite = cell->sprite;
-					if(sprite) {
-						cell->tileID = 0;
-						sprite->changeOrder(renderingManager, renderOrder);
-					}
-				}
-			}
-		}
-		m_scrollDirty = true;
-		m_geometryDirty = true;
-	}
-
-	if(parent) {
-		parent->addNode(this, 0);
-	}
-}
-
-void CKLBMapNode::releaseTiles() {
-	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
-	u16 entryIndex = m_usedSpriteTail;
-	while(entryIndex != INVALID_SPRITE_INDEX) {
-		CKLBRenderCommand* command = m_spritePool[entryIndex].command;
-		if(command->isInRenderList()) {
-			renderingManager.removeFromRendering(command);
-		}
-		entryIndex = m_spritePool[entryIndex].next;
-	}
-}
-
-CKLBSprite* CKLBMapNode::popSprite(u16* spriteIndex) {
-	u16 index = m_freeSpriteHead;
-	if(index != INVALID_SPRITE_INDEX) {
-		SpritePoolEntry& entry = m_spritePool[index];
-		m_freeSpriteHead = entry.next;
-		entry.previous = INVALID_SPRITE_INDEX;
-
-		u16 usedTail = m_usedSpriteTail;
-		u16 previous = INVALID_SPRITE_INDEX;
-		if(usedTail != INVALID_SPRITE_INDEX) {
-			m_spritePool[usedTail].previous = index;
-			previous = usedTail;
-		}
-		entry.next = previous;
-		m_usedSpriteTail = index;
-		*spriteIndex = index;
-		return static_cast<CKLBSprite*>(entry.command);
-	}
-	klb_assertAlways(
-		"Map Sprite Allocator full, please change setSpriteAllocator() ");
-	return NULL;
-}
-
-void CKLBMapNode::setTileID(u32 layer, s32 column, s32 row, u32 tileID) {
-	m_geometryDirty = true;
-	if(m_isometric) {
-		s32 projectedColumn = ((column + 1 - row) >> 1);
-		projectedColumn += m_mapAsset->m_mapData.isoOffsetX;
-		row += column;
-		column = projectedColumn;
-	}
-	if(layer < m_layerCount
-	&& (u32)row < (u32)m_mapHeight
-	&& (u32)column < (u32)m_mapWidth) {
-		u16* tiles = m_layerTileData[layer];
-		s32 index = m_mapWidth * row + column;
-		m_scrollDirty |= tiles[index] != tileID;
-		tiles[index] = tileID;
-		if(!m_tilesAttached) {
-			updateScroll(m_scrollX - m_marginX, m_scrollY - m_marginY, false);
-		}
-	}
-}
-
-void CKLBMapNode::setTileColor(u32 layer, s32 column, s32 row,
-							  const u32* color) {
-	m_geometryDirty = true;
-	if(m_isometric) {
-		s32 projectedColumn = ((column + 1 - row) >> 1);
-		projectedColumn += m_mapAsset->m_mapData.isoOffsetX;
-		row += column;
-		column = projectedColumn;
-	}
-	if(layer < m_layerCount
-	&& (u32)row < (u32)m_mapHeight
-	&& (u32)column < (u32)m_mapWidth) {
-		u32* colors = m_layerRenderCells[layer];
-		s32 index = m_mapWidth * row + column;
-		m_scrollDirty |= colors[index] != *color;
-		colors[index] = *color;
-		if(!m_tilesAttached) {
-			updateScroll(m_scrollX, m_scrollY, false);
-		}
-	}
-}
-
-void CKLBMapNode::beginTileUpdate() {
-	m_tilesAttached = true;
-}
-
-void CKLBMapNode::endTileUpdate() {
-	if(m_tilesAttached) {
-		m_tilesAttached = false;
-		m_scrollDirty |= m_geometryDirty;
-		if(m_scrollDirty) {
-			updateScroll(m_scrollX, m_scrollY, false);
-		}
-	}
-}
-
-void CKLBMapNode::getScreenCoordinate(s32 x, s32 y, s32 isometric,
-									 s32 originX, s32 originY,
-									 s32* screenX, s32* screenY) const {
-	if(isometric) {
-		s32 projectedX = x - y;
-		y = (x + y) >> 1;
-		x = projectedX;
-	}
-	s32 centerY = m_centerY;
-	if(screenX) {
-		*screenX = x - originX + m_centerX - m_scrollX;
-	}
-	if(screenY) {
-		*screenY = y - originY + centerY - m_scrollY;
-	}
-}
-
-bool CKLBMapNode::getLogicalCoordinate(s32 x, s32 y,
-									  s32* column, s32* row) const {
-	x += m_scrollX - m_centerX;
-	y += m_scrollY - m_centerY;
-	float logicalX = (float)x;
-	float logicalY = (float)y;
-	float tileHeight = (float)m_tileHeight;
-	logicalX = (logicalX * tileHeight) / (float)m_tileWidth;
-	s32 logicalColumn =
-		(s32)(((logicalY + logicalX) * 0.5f) / tileHeight);
-	s32 logicalRow =
-		(s32)(((logicalY - logicalX) * 0.5f) / tileHeight);
-	*column = logicalColumn;
-	*row = logicalRow;
-	return (logicalColumn | logicalRow) >= 0;
+void CKLBMapNode::setMargin(s32 marginX, s32 marginY) {
+	m_marginX = m_centerX - marginX;
+	m_marginY = m_centerY - marginY;
 }
 
 void CKLBMapNode::recomputeCustom() {
@@ -341,6 +133,72 @@ void CKLBMapNode::recomputeCustom() {
 	m_scrollDirty = false;
 }
 
+bool CKLBMapNode::setSpriteAllocator(u32 spriteCount) {
+	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
+	m_spritePool = KLBNEWA(SpritePoolEntry, spriteCount);
+	m_spritePoolCount = spriteCount;
+	for(u32 index = 0; index < m_spritePoolCount; ++index) {
+		m_spritePool[index].command =
+			renderingManager.allocateCommandSprite(4, 6, 0);
+	}
+	m_freeSpriteHead = 0;
+	m_usedSpriteTail = INVALID_SPRITE_INDEX;
+	return m_spritePool != NULL;
+}
+
+void CKLBMapNode::resetTiles() {
+	releaseTiles();
+	for(u32 index = 0; index < m_spritePoolCount; ++index) {
+		m_spritePool[index].next = index + 1;
+		m_spritePool[index].previous = index - 1;
+	}
+	m_spritePool[m_spritePoolCount - 1].next = INVALID_SPRITE_INDEX;
+	m_freeSpriteHead = 0;
+	m_usedSpriteTail = INVALID_SPRITE_INDEX;
+
+	for(u32 layer = 0; layer < m_layerCount; ++layer) {
+		KLBDELETE(m_layerWindows[layer]);
+	}
+}
+
+
+
+CKLBSprite* CKLBMapNode::popSprite(u16* spriteIndex) {
+	u16 index = m_freeSpriteHead;
+	if(index != INVALID_SPRITE_INDEX) {
+		SpritePoolEntry& entry = m_spritePool[index];
+		m_freeSpriteHead = entry.next;
+		entry.previous = INVALID_SPRITE_INDEX;
+
+		u16 usedTail = m_usedSpriteTail;
+		u16 previous = INVALID_SPRITE_INDEX;
+		if(usedTail != INVALID_SPRITE_INDEX) {
+			m_spritePool[usedTail].previous = index;
+			previous = usedTail;
+		}
+		entry.next = previous;
+		m_usedSpriteTail = index;
+		*spriteIndex = index;
+		return static_cast<CKLBSprite*>(entry.command);
+	}
+	klb_assertAlways(
+		"Map Sprite Allocator full, please change setSpriteAllocator() ");
+	return NULL;
+}
+
+void CKLBMapNode::unlinkSprite(size_t entryIndex) {
+	SpritePoolEntry& entry = m_spritePool[entryIndex];
+	u16 previous = entry.previous;
+	u16 next = entry.next;
+
+	if(previous != INVALID_SPRITE_INDEX) {
+		m_spritePool[previous].next = next;
+	}
+	if(next != INVALID_SPRITE_INDEX) {
+		m_spritePool[next].previous = previous;
+	}
+}
+
 void CKLBMapNode::setPriority(u32 order) {
 	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
 	for(u32 layer = 0; layer < m_layerCount; ++layer) {
@@ -361,6 +219,62 @@ void CKLBMapNode::setPriority(u32 order) {
 				}
 			}
 		}
+	}
+}
+
+void CKLBMapNode::setupTiles(u32 width, u32 height,
+							s32 viewportX, s32 viewportY,
+							s32 order, s32 layerOrderOffset,
+							s32 rowOrderOffset) {
+	(void)viewportX;
+	(void)viewportY;
+
+	CKLBNode* parent = getParent();
+	if(parent) {
+		parent->removeNode(this);
+	}
+
+	resetTiles();
+	m_layerStrideX = layerOrderOffset;
+	m_layerStrideY = rowOrderOffset;
+	m_visibleColumns = width / (u32)m_tileWidth + 1;
+	u8 projectionShift = m_isometric;
+	m_visibleRows =
+		height / (u32)(m_tileHeight >> projectionShift) + 1;
+	m_status |= CUSTOM_CHANGE;
+	m_originX = 0;
+	m_originY = 0;
+
+	if(m_visibleColumns && m_visibleRows) {
+		CKLBRenderingManager& renderingManager =
+			CKLBRenderingManager::getInstance();
+		for(u32 layer = 0; layer < m_layerCount; ++layer) {
+			RenderCell* cells =
+				KLBNEWA(RenderCell, m_visibleRows * m_visibleColumns);
+			m_layerWindows[layer] = cells;
+
+			for(s32 row = 0; row < m_visibleRows; ++row) {
+				s32 renderOrder =
+					order + layer * layerOrderOffset + row * rowOrderOffset;
+				RenderCell* cell = &cells[m_visibleColumns * row];
+				for(s64 column = 0;
+					column < m_visibleColumns;
+					++column, ++cell) {
+					cell->sprite = popSprite(&cell->spriteIndex);
+					CKLBSprite* sprite = cell->sprite;
+					if(sprite) {
+						cell->tileID = 0;
+						sprite->changeOrder(renderingManager, renderOrder);
+					}
+				}
+			}
+		}
+		m_scrollDirty = true;
+		m_geometryDirty = true;
+	}
+
+	if(parent) {
+		parent->addNode(this, 0);
 	}
 }
 
@@ -407,53 +321,61 @@ void CKLBMapNode::removeRender() {
 	}
 }
 
-void CKLBMapNode::unlinkSprite(size_t entryIndex) {
-	SpritePoolEntry& entry = m_spritePool[entryIndex];
-	u16 previous = entry.previous;
-	u16 next = entry.next;
-
-	if(previous != INVALID_SPRITE_INDEX) {
-		m_spritePool[previous].next = next;
+void CKLBMapNode::setTileID(u32 layer, s32 column, s32 row, u32 tileID) {
+	m_geometryDirty = true;
+	if(m_isometric) {
+		s32 projectedColumn = ((column + 1 - row) >> 1);
+		projectedColumn += m_mapAsset->m_mapData.isoOffsetX;
+		row += column;
+		column = projectedColumn;
 	}
-	if(next != INVALID_SPRITE_INDEX) {
-		m_spritePool[next].previous = previous;
+	if(layer < m_layerCount
+	&& (u32)row < (u32)m_mapHeight
+	&& (u32)column < (u32)m_mapWidth) {
+		u16* tiles = m_layerTileData[layer];
+		s32 index = m_mapWidth * row + column;
+		m_scrollDirty |= tiles[index] != tileID;
+		tiles[index] = tileID;
+		if(!m_tilesAttached) {
+			updateScroll(m_scrollX - m_marginX, m_scrollY - m_marginY, false);
+		}
 	}
 }
 
-CKLBMapNode::CKLBMapNode()
-: CKLBNode()
-{
-	m_layerCount = 0;
-	m_spritePool = NULL;
-	m_spritePoolCount = 0;
-
-	m_centerX = m_centerY = 0;
-	m_visibleColumns = m_visibleRows = 0;
-	m_layerStrideX = m_layerStrideY = 0;
-	m_marginX = m_marginY = 0;
-	m_scrollX = m_scrollY = 0;
-	m_previousColumn = m_previousRow = 0;
-
-	m_usedSpriteTail = INVALID_SPRITE_INDEX;
-	m_mapAsset = NULL;
-	m_tilesAttached = false;
-	m_scrollDirty = true;
+void CKLBMapNode::setTileColor(u32 layer, s32 column, s32 row,
+							  const u32* color) {
 	m_geometryDirty = true;
+	if(m_isometric) {
+		s32 projectedColumn = ((column + 1 - row) >> 1);
+		projectedColumn += m_mapAsset->m_mapData.isoOffsetX;
+		row += column;
+		column = projectedColumn;
+	}
+	if(layer < m_layerCount
+	&& (u32)row < (u32)m_mapHeight
+	&& (u32)column < (u32)m_mapWidth) {
+		u32* colors = m_layerRenderCells[layer];
+		s32 index = m_mapWidth * row + column;
+		m_scrollDirty |= colors[index] != *color;
+		colors[index] = *color;
+		if(!m_tilesAttached) {
+			updateScroll(m_scrollX, m_scrollY, false);
+		}
+	}
+}
 
-	m_layerRenderIndex[0] = (u32)-1;
-	m_layerSprites[0] = NULL;
-	m_layerRenderIndex[1] = (u32)-1;
-	m_layerRenderCells[0] = m_layerRenderCells[1] = NULL;
-	m_layerWindows[0] = m_layerWindows[1] = NULL;
-	m_layerRenderIndex[2] = (u32)-1;
-	m_layerSprites[1] = m_layerSprites[2] = NULL;
-	m_layerRenderIndex[3] = (u32)-1;
-	m_layerRenderCells[2] = m_layerRenderCells[3] = NULL;
-	m_layerWindows[2] = m_layerWindows[3] = NULL;
-	m_layerRenderIndex[4] = (u32)-1;
-	m_layerRenderCells[4] = NULL;
-	m_layerWindows[4] = NULL;
-	m_layerSprites[3] = m_layerSprites[4] = NULL;
+void CKLBMapNode::beginTileUpdate() {
+	m_tilesAttached = true;
+}
+
+void CKLBMapNode::endTileUpdate() {
+	if(m_tilesAttached) {
+		m_tilesAttached = false;
+		m_scrollDirty |= m_geometryDirty;
+		if(m_scrollDirty) {
+			updateScroll(m_scrollX, m_scrollY, false);
+		}
+	}
 }
 
 void CKLBMapNode::updateScroll(s32 x, s32 y, s32 isometric) {
@@ -555,7 +477,7 @@ void CKLBMapNode::updateScroll(s32 x, s32 y, s32 isometric) {
 					}
 
 					cells->color = *color;
-					if(cells->tileID != tileID || m_geometryDirty) {
+					if(tileID != cells->tileID || m_geometryDirty) {
 						cells->tileID = tileID;
 						CKLBSprite* sprite = cells->sprite;
 						CKLBImageAsset* image;
@@ -577,4 +499,69 @@ void CKLBMapNode::updateScroll(s32 x, s32 y, s32 isometric) {
 		}
 		m_geometryDirty = false;
 	}
+}
+
+void CKLBMapNode::releaseTiles() {
+	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
+	u16 entryIndex = m_usedSpriteTail;
+	while(entryIndex != INVALID_SPRITE_INDEX) {
+		CKLBRenderCommand* command = m_spritePool[entryIndex].command;
+		if(command->isInRenderList()) {
+			renderingManager.removeFromRendering(command);
+		}
+		entryIndex = m_spritePool[entryIndex].next;
+	}
+}
+
+void CKLBMapNode::cleanup()
+{
+	releaseTiles();
+	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
+	for(u32 index = 0; index < m_spritePoolCount; ++index) {
+		renderingManager.releaseCommand(m_spritePool[index].command);
+	}
+	KLBDELETEA(m_spritePool);
+	m_spritePool = NULL;
+
+	for(u32 layer = 0; layer < m_layerCount; ++layer) {
+		KLBDELETE(m_layerWindows[layer]);
+	}
+}
+
+void CKLBMapNode::getScreenCoordinate(s32 x, s32 y, s32 isometric,
+									 s32 originX, s32 originY,
+									 s32* screenX, s32* screenY) const {
+	if(isometric) {
+		s32 projectedX = x - y;
+		y = (x + y) >> 1;
+		x = projectedX;
+	}
+	s32 centerY = m_centerY;
+	if(screenX) {
+		*screenX = x - originX + m_centerX - m_scrollX;
+	}
+	if(screenY) {
+		*screenY = y - originY + centerY - m_scrollY;
+	}
+}
+
+bool CKLBMapNode::getLogicalCoordinate(s32 x, s32 y,
+									  s32* column, s32* row) const {
+	x += m_scrollX - m_centerX;
+	y += m_scrollY - m_centerY;
+	float logicalX = (float)x;
+	float logicalY = (float)y;
+	float tileHeight = (float)m_tileHeight;
+	logicalX = (logicalX * tileHeight) / (float)m_tileWidth;
+	s32 logicalColumn =
+		(s32)(((logicalY + logicalX) * 64.0f) / tileHeight);
+	s32 logicalRow =
+		(s32)(((logicalY - logicalX) * 64.0f) / tileHeight);
+	*column = logicalColumn;
+	*row = logicalRow;
+	return (logicalColumn | logicalRow) >= 0;
+}
+
+u32 CKLBMapNode::getClassID() {
+	return CLS_KLBNODEMAP;
 }

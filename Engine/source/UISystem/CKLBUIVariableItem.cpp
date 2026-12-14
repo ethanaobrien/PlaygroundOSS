@@ -1,19 +1,4 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "CKLBUIVariableItem.h"
+﻿#include "CKLBUIVariableItem.h"
 
 #include "CKLBDataHandler.h"
 #include "CKLBUtility.h"
@@ -95,7 +80,6 @@ enum {
 	ARG_REQUIRE = ARG_ASSET,
 };
 
-
 CKLBUIVariableItem *
 CKLBUIVariableItem::create(CKLBUITask * pParent, CKLBNode * pNode,
                            u32 order, float x, float y, float width, float height,
@@ -109,7 +93,6 @@ CKLBUIVariableItem::create(CKLBUITask * pParent, CKLBNode * pNode,
 		KLBDELETE(pTask);
 		return NULL;
 	}
-
 	return pTask;
 }
 
@@ -119,18 +102,30 @@ CKLBUIVariableItem::init(CKLBUITask * pParent, CKLBNode * pNode,
 						 const char * asset)
 {
     if(!setupNode()) { return false; }
-
 	// ユーザ定義初期化を呼び、初期化に失敗したら終了。
 	bool bResult = initCore(order, x, y, width, height, asset);
-
 	// 初期化処理終了後の登録。失敗時の処理も適切に行う。
 	bResult = registUI(pParent, bResult);
 	if(pNode) {
 		pParent->getNode()->removeNode(getNode());
 		pNode->addNode(getNode());
 	}
-
 	return bResult;
+}
+
+bool
+CKLBUIVariableItem::initUI(CLuaState& lua)
+{
+	int argc = lua.numArgs();
+	if(argc < ARG_REQUIRE) return false;
+	// 基本プロパティの取り込み
+	u32 order       = lua.getInt(ARG_ORDER);
+	float x         = lua.getFloat(ARG_X);
+	float y         = lua.getFloat(ARG_Y);
+	float width     = lua.getFloat(ARG_WIDTH);
+	float height    = lua.getFloat(ARG_HEIGHT);
+	const char * asset = (lua.isNil(ARG_ASSET)) ? NULL : lua.getString(ARG_ASSET);
+	return initCore(order, x, y, width, height, asset);
 }
 
 bool
@@ -140,10 +135,8 @@ CKLBUIVariableItem::initCore(u32 order, float x, float y, float width, float hei
 	if(!setupPropertyList((const char**)ms_propItems,SizeOfArray(ms_propItems))) {
 		return false;
 	}
-
 	// 読み込んだ頂点データと、座標値、orderで表示物を用意する。
 	CKLBRenderingManager& pRdrMgr = CKLBRenderingManager::getInstance();
-
 	// 基本プロパティの取り込み
 	setInitPos(x, y);
 
@@ -175,21 +168,19 @@ CKLBUIVariableItem::initCore(u32 order, float x, float y, float width, float hei
 	return true;
 }
 
-bool
-CKLBUIVariableItem::initUI(CLuaState& lua)
+void
+CKLBUIVariableItem::notifyAssetUpdate(const char* assetName, CKLBAsset* /*asset*/)
 {
-	int argc = lua.numArgs();
-	if(argc < ARG_REQUIRE) return false;
-
-	// 基本プロパティの取り込み
-	u32 order       = lua.getInt(ARG_ORDER);
-	float x         = lua.getFloat(ARG_X);
-	float y         = lua.getFloat(ARG_Y);
-	float width     = lua.getFloat(ARG_WIDTH);
-	float height    = lua.getFloat(ARG_HEIGHT);
-	const char * asset = (lua.isNil(ARG_ASSET)) ? NULL : lua.getString(ARG_ASSET);
-
-	return initCore(order, x, y, width, height, asset);
+	// The item owns the asset it displays, so a reload is handled by resolving
+	// the updated source through the asset path again and rebuilding the sprite.
+	const char* source = m_pTex ? m_pTex->getFileSource() : NULL;
+	if(source && !strcmp(source, assetName)) {
+		char assetPath[1000];
+		sprintf(assetPath, "asset://%s", assetName);
+		m_bSetUV = false;
+		setAsset(assetPath);
+		m_pNode->markUpMatrix();
+	}
 }
 
 bool
@@ -255,21 +246,6 @@ CKLBUIVariableItem::setAsset(const char * asset)
 	m_pDynSprite->mark(CKLBDynSprite::MARK_CHANGE_UV | CKLBDynSprite::MARK_CHANGE_XY | FLAG_BUFFERSHIFT);
 
 	return ret;
-}
-
-void
-CKLBUIVariableItem::notifyAssetUpdate(const char* assetName, CKLBAsset* /*asset*/)
-{
-	// The item owns the asset it displays, so a reload is handled by resolving
-	// the updated source through the asset path again and rebuilding the sprite.
-	const char* source = m_pTex ? m_pTex->getFileSource() : NULL;
-	if(source && !strcmp(source, assetName)) {
-		char assetPath[1000];
-		sprintf(assetPath, "asset://%s", assetName);
-		m_bSetUV = false;
-		setAsset(assetPath);
-		m_pNode->markUpMatrix();
-	}
 }
 
 bool

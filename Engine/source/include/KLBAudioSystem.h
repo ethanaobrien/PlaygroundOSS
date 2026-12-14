@@ -35,13 +35,19 @@ struct KLBAudioCommand
 	Payload	payload;
 };
 
+class KLBAudioImplementation;
+extern KLBAudioImplementation* g_audioImplementation;
+
 class KLBAudioImplementation
 {
 public:
 	virtual ~KLBAudioImplementation() {}
 	virtual void beginAudioFrame(bool processing) = 0;
 	virtual void endAudioFrame() = 0;
-	virtual void terminate() = 0;
+	virtual void terminate() {
+		delete g_audioImplementation;
+		g_audioImplementation = NULL;
+	}
 	virtual bool init() = 0;
 	virtual void shutdown() = 0;
 	virtual void releaseAudio(void* handle) = 0;
@@ -58,7 +64,7 @@ public:
 	virtual void setFormAudioVolume(void* handle, float volume, bool lockHeld) = 0;
 	virtual void setAudioLoop(void* handle, s32 start, s32 end) = 0;
 	virtual void* loadAudio(const char* path, bool isSE, s32 mode, s32 option) = 0;
-	virtual bool preLoad(void* handle) = 0;
+	virtual bool preLoad(void* /*handle*/) { return true; }
 	virtual bool playAudio(void* handle, s32 msec, float targetVolume, float startVolume) = 0;
 	virtual void stopAudio(void* handle, bool lockHeld, float targetVolume, u32 msec) = 0;
 	virtual void onActivityPause() = 0;

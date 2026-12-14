@@ -248,12 +248,6 @@ CKLBUIVirtualDoc::initCore(u32 order, float x, float y,
 	return true;
 }
 
-// Status bits defer the document updates that property setters request.
-// REFRESH_A rebuilds the command buffer and clears itself after creation.
-// REFRESH_B applies the logical document dimensions and writing direction.
-// REFRESH_C applies the viewport dimensions, position, order, and scroll mode.
-// The marquee flag advances independently until the node reports completion.
-// Touch events are dispatched only while a callback and modal access are active.
 void
 CKLBUIVirtualDoc::execute(u32 deltaT)
 {
@@ -287,9 +281,10 @@ CKLBUIVirtualDoc::execute(u32 deltaT)
 }
 
 void
-CKLBUIVirtualDoc::forceRefresh()
+CKLBUIVirtualDoc::dieUI()
 {
-	m_pDocNode->forceRefresh();
+	KLBDELETE(m_pDocNode);
+	destroyImages();
 }
 
 void
@@ -298,12 +293,17 @@ CKLBUIVirtualDoc::setFitMode(u8 fitMode)
 	m_pDocNode->setFitMode(fitMode);
 }
 
-void
-CKLBUIVirtualDoc::dieUI()
-{
-	KLBDELETE(m_pDocNode);
-	destroyImages();
-}
+
+
+
+
+
+
+
+
+
+
+
 
 int
 CKLBUIVirtualDoc::commandUI(CLuaState& lua, int argc, int cmd)
@@ -590,15 +590,15 @@ void CKLBUIVirtualDoc::onResume()
 	}
 }
 
+
+
+
+
+
+
+
+
 // VDoc で使用する画像をロードし、使った分だけイメージのハンドルを握っておく
-// Images must be loaded with both GPU and CPU texture data available.
-// The document renderer reads the retained software pixels directly.
-// Each successful load therefore keeps its data-handler handle alive.
-// Handles are owned by the document image list until destroyImages().
-// Allocation failure releases the newly acquired handle immediately.
-// A texture already consumed without software data cannot be used here.
-// Restore the ordinary GPU-only loading policy before returning.
-// The returned image remains borrowed from its retained list entry.
 CKLBImageAsset *
 CKLBUIVirtualDoc::loadImage(const char * image)
 {
@@ -717,3 +717,4 @@ CKLBUIVirtualDoc::touchPadEvent()
 		}
 	}
 }
+

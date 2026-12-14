@@ -32,5 +32,5 @@ public:
         CKLBDebuggerContext* debugger);
 
     virtual void execute(u32 deltaT);
-    virtual bool initScript(CLuaState& lua);
+    virtual void die();
 };

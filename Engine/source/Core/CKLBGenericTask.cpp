@@ -32,7 +32,8 @@ static IFactory::DEFCMD cmd[] = {
 	{"GENERIC_STOP_EXECUTE",		GENERIC_STOP_EXECUTE		},
 
 	// Enum
-	{"TASK_P_MENU",		CKLBTask::P_MENU   },
+	// The shipped table gives TASK_P_MENU the debug-menu phase.
+	{"TASK_P_MENU",		CKLBTask::P_DBGMENU},
 
 	{"TASK_P_PREV",		CKLBTask::P_PREV   },
 	{"TASK_P_NORMAL",	CKLBTask::P_NORMAL },

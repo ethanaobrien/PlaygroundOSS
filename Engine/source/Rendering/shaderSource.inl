@@ -115,6 +115,16 @@
 		"    col_var = col_attr * power;\n"
 		"	 uv_var  = uv_attr;\n"
 		"}";
+
+	const static char sh_brightnessPS[] =
+		"varying lowp vec4 col_var;\n"
+		"varying mediump vec2 uv_var;\n"
+		"uniform lowp sampler2D texture;\n"
+		"uniform lowp vec4 colorize;\n"
+		"void main()\n"
+		"{\n"
+		"\tgl_FragColor        = colorize + (texture2D(texture,uv_var) * col_var);\n"
+		"}";
 	
 	// ------------------------------------------------------------------
 	//   Special Shader Extension : Colorize

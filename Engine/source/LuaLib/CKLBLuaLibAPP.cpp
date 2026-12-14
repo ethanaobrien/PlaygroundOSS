@@ -74,85 +74,6 @@ CKLBLuaLibAPP::luaGetPhysicalMem(lua_State * L)
 }
 
 int
-CKLBLuaLibAPP::luaTimeSinceStart(lua_State * L)
-{
-	CLuaState lua(L);
-	s64 milliseconds = CKLBTaskMgr::getInstance().getFrameTimeAccumulator();
-	lua.retInt((int)(milliseconds / 1000));
-	return 1;
-}
-
-int
-CKLBLuaLibAPP::luaTimeSinceReboot(lua_State * L)
-{
-	CLuaState lua(L);
-	s64 milliseconds = CKLBTaskMgr::getInstance().getActiveTimeAccumulator();
-	lua.retInt((int)(milliseconds / 1000));
-	return 1;
-}
-
-int
-CKLBLuaLibAPP::luaDateTimeNow(lua_State * L)
-{
-	CLuaState lua(L);
-	char buffer[32] = { 0 };
-	CPFInterface::getInstance().platform().getDateTimeNow(buffer, sizeof(buffer));
-	lua.retString(buffer);
-	return 1;
-}
-
-int
-CKLBLuaLibAPP::luaScreenShot(lua_State * L)
-{
-	CLuaState lua(L);
-	int argc = lua.numArgs();
-	if (argc <= 0) {
-		lua.retString(NULL);
-		return 1;
-	}
-
-	char path[256];
-	CKLBPathConv& pathConv = CKLBPathConv::getInstance();
-	sprintf(path, "%s%s", pathConv.external(), "ScreenShot.png");
-	CKLBOGLWrapper::getInstance().screenshot(path);
-
-	if (lua.getType(1) == LUA_TBOOLEAN) {
-		if (lua.getBoolUnchecked(1)) {
-			CPFInterface::getInstance().platform().savePng2Album(path);
-		}
-	} else {
-		lua.errorMsg("boolean", 1);
-	}
-
-	lua.retString(path);
-	return 1;
-}
-
-int
-CKLBLuaLibAPP::luaSetIdleTimerActivity(lua_State * L)
-{
-	CLuaState lua(L);
-	int argc = lua.numArgs();
-	if (argc != 1) {
-		lua.retBoolean(false);
-		return 1;
-	}
-
-	bool active = lua.getBool(1);
-	CPFInterface::getInstance().platform().setIdleTimerActivity(active);
-	lua.retBoolean(true);
-	return 1;
-}
-
-int
-CKLBLuaLibAPP::luaGetBundleId(lua_State * L)
-{
-	CLuaState lua(L);
-	lua.retString(CPFInterface::getInstance().platform().getBundleId());
-	return 1;
-}
-
-int
 CKLBLuaLibAPP::luaCallApplication(lua_State * L)
 {
 	CLuaState lua(L);
@@ -231,6 +152,85 @@ CKLBLuaLibAPP::luaCallApplication(lua_State * L)
 		break;
 	}
 	lua.retBoolean(result);
+	return 1;
+}
+
+int
+CKLBLuaLibAPP::luaTimeSinceStart(lua_State * L)
+{
+	CLuaState lua(L);
+	s64 milliseconds = CKLBTaskMgr::getInstance().getFrameTimeAccumulator();
+	lua.retInt((int)(milliseconds / 1000));
+	return 1;
+}
+
+int
+CKLBLuaLibAPP::luaTimeSinceReboot(lua_State * L)
+{
+	CLuaState lua(L);
+	s64 milliseconds = CKLBTaskMgr::getInstance().getActiveTimeAccumulator();
+	lua.retInt((int)(milliseconds / 1000));
+	return 1;
+}
+
+int
+CKLBLuaLibAPP::luaDateTimeNow(lua_State * L)
+{
+	CLuaState lua(L);
+	char buffer[32] = { 0 };
+	CPFInterface::getInstance().platform().getDateTimeNow(buffer, sizeof(buffer));
+	lua.retString(buffer);
+	return 1;
+}
+
+int
+CKLBLuaLibAPP::luaScreenShot(lua_State * L)
+{
+	CLuaState lua(L);
+	int argc = lua.numArgs();
+	if (argc <= 0) {
+		lua.retString(NULL);
+		return 1;
+	}
+
+	char path[256];
+	CKLBPathConv& pathConv = CKLBPathConv::getInstance();
+	sprintf(path, "%s%s", pathConv.external(), "ScreenShot.png");
+	CKLBOGLWrapper::getInstance().screenshot(path);
+
+	if (lua.getType(1) == LUA_TBOOLEAN) {
+		if (lua.getBoolUnchecked(1)) {
+			CPFInterface::getInstance().platform().savePng2Album(path);
+		}
+	} else {
+		lua.errorMsg("boolean", 1);
+	}
+
+	lua.retString(path);
+	return 1;
+}
+
+int
+CKLBLuaLibAPP::luaSetIdleTimerActivity(lua_State * L)
+{
+	CLuaState lua(L);
+	int argc = lua.numArgs();
+	if (argc != 1) {
+		lua.retBoolean(false);
+		return 1;
+	}
+
+	bool active = lua.getBool(1);
+	CPFInterface::getInstance().platform().setIdleTimerActivity(active);
+	lua.retBoolean(true);
+	return 1;
+}
+
+int
+CKLBLuaLibAPP::luaGetBundleId(lua_State * L)
+{
+	CLuaState lua(L);
+	lua.retString(CPFInterface::getInstance().platform().getBundleId());
 	return 1;
 }
 

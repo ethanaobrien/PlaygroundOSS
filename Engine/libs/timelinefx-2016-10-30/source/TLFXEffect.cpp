@@ -280,24 +280,6 @@ namespace TLFX
         }
     }
 
-    void Effect::SortAll()
-    {
-        _lifeGraph.Sort();
-        _amountGraph.Sort();
-        _sizeXGraph.Sort();
-        _sizeYGraph.Sort();
-        _velocityGraph.Sort();
-        _spinGraph.Sort();
-        _alphaGraph.Sort();
-        _emissionAngleGraph.Sort();
-        _emissionRangeGraph.Sort();
-        _widthGraph.Sort();
-        _heightGraph.Sort();
-        _effectAngleGraph.Sort();
-        _stretchGraph.Sort();
-        _globalZGraph.Sort();
-    }
-
     void Effect::ShowAll()
     {
         // Emitter
@@ -897,7 +879,7 @@ namespace TLFX
         }
     }
 
-    void Effect::CompileQuick()
+    inline void Effect::CompileQuick()
     {
         if(_isSuper)
         {

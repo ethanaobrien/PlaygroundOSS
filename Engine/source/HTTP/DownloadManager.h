@@ -24,6 +24,24 @@
 class CKLBDownloadClient;
 class CKLBSubThreadUnzip;
 
+enum DownloadCallback {
+	DL_DOWNLOAD_FINISHED	= 0,
+	DL_UNZIP_STARTED		= 1,
+	DL_UNZIP_FINISHED		= 2,
+	DL_PROGRESS				= 3,
+	DL_ALL_FINISHED			= 4,
+	DL_ERROR				= 5,
+	DL_SPEED				= 6
+};
+
+enum DownloadError {
+	DL_SIZE_MISMATCH		= -2,
+	DL_NO_DATA				= -3,
+	DL_HTTP_ERROR			= -4,
+	DL_UNZIP_ERROR			= -5,
+	DL_TIMEOUT				= -6
+};
+
 class CKLBDLTask
 {
 	friend class CKLBDownloadManager;
@@ -131,7 +149,6 @@ public:
 		CLASS_ID = 0x00280059
 	};
 
-	u32 getClassID() { return 0x00080000; }
 	bool initScript(CLuaState& lua);
 	int commandScript(CLuaState& lua);
 	void execute(u32 deltaT);

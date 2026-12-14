@@ -78,10 +78,12 @@ public:
 	static void					unregisterClip		(void* clipHandle);
 private:
 	enum { FORM_LIST_STACK_CAPACITY = 1 };
+	// Shipped reserves four slots in .bss although only one nesting level is allowed.
+	enum { FORM_LIST_STACK_SLOTS = 4 };
 	static bool					checkRange			(CKLBRenderState* startClip, CKLBRenderState* endClip);
 
 	static SFormCtrlList*		s_formList;
-	static SFormCtrlList*		s_formListStack[FORM_LIST_STACK_CAPACITY];
+	static SFormCtrlList*		s_formListStack[FORM_LIST_STACK_SLOTS];
 	static u16					s_formListStackDepth;
 	static SClipRecord*			s_clip_array[UI_SYS_MAXCLIP_ARRAY];
 	static u16					s_clip_arraySize;

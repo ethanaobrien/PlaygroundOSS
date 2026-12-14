@@ -39,8 +39,13 @@ public:
 								 u32 particleCount);
 
 	virtual u32 getClassID();
-	virtual u32 getOrder();
-	virtual void setOrder(u32 order);
+	virtual u32 getOrder() { return m_order; }
+	virtual void setOrder(u32 order) {
+		if (m_order != order) {
+			m_order = order;
+			getNode()->setPriority(order);
+		}
+	}
 	virtual bool initUI(CLuaState& lua);
 	virtual int commandUI(CLuaState& lua, int argc, int cmd);
 	virtual void execute(u32 deltaT);

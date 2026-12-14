@@ -34,7 +34,6 @@ public:
 	virtual void setPlay() = 0;
 	virtual void setPause() = 0;
 	virtual void resetLoop() = 0;
-	virtual void release() = 0;
 };
 
 class CKLBTextureAsset;
@@ -42,9 +41,11 @@ class CKLBTextureAsset;
 class CKLBTextureMoviePost : public CKLBTask
 {
 public:
-	virtual ~CKLBTextureMoviePost();
+	// Implicit (virtual) destructor.
 
-	virtual u32 getClassID();
+	virtual u32 getClassID() {
+		return 0x00200089;
+	}
 
 	void setMovie(IMovieInterface* movie) {
 		m_movie = movie;

@@ -51,6 +51,15 @@ CKLBDrawResource::setBorderless(bool hasNoBorder) {
 	m_hasBorder = !hasNoBorder;
 }
 
+void
+CKLBDrawResource::registerSafeAreaListener(bool enable, CKLBTask* task) {
+	if (enable) {
+		m_safeAreaListener = task;
+	} else if (m_safeAreaListener == task) {
+		m_safeAreaListener = NULL;
+	}
+}
+
 bool
 CKLBDrawResource::setLogicalResolution(int width, int height)
 {
@@ -133,6 +142,20 @@ CKLBDrawResource::setLogicalResolution(int width, int height)
 	return bResult;
 }
 
+void
+CKLBDrawResource::ResetViewport(void)
+{
+	if (m_hasBorder) {
+		float inset[4];
+		CPFInterface::getInstance().platform().getSafeAreaInset(inset);
+		int viewportX = (int)((float)m_screenBorderX + inset[0]);
+		int viewportY = (int)((float)m_screenBorderY + inset[3]);
+		dglViewport(viewportX, viewportY, m_vp_width, m_vp_height);
+	} else {
+		dglViewport(0, 0, m_phisical_width, m_phisical_height);
+	}
+}
+
 bool
 CKLBDrawResource::initResource(bool /*bLandscape*/, int width, int height)
 {
@@ -164,6 +187,15 @@ CKLBDrawResource::initResource(bool /*bLandscape*/, int width, int height)
 	return bResult;
 }
 
+inline void
+CKLBDrawResource::changeProjectionMatrix(float * /*matrix*/, int /*width*/, int /*height*/)
+{
+	m_safeAreaUpdatePending = true;
+	if (m_gpRootNode) {
+		m_gpRootNode->markUpMatrix();
+	}
+}
+
 bool
 CKLBDrawResource::setClearColor(float r, float g, float b, float a)
 {
@@ -184,34 +216,11 @@ CKLBDrawResource::freeResource()
 }
 
 void
-CKLBDrawResource::changeProjectionMatrix(float * /*matrix*/, int /*width*/, int /*height*/)
-{
-	m_safeAreaUpdatePending = true;
-	if (m_gpRootNode) {
-		m_gpRootNode->markUpMatrix();
-	}
-}
-
-void
 CKLBDrawResource::changeProjectionMatrix()
 {
 	m_safeAreaUpdatePending = true;
 	if (m_gpRootNode) {
 		m_gpRootNode->markUpMatrix();
-	}
-}
-
-void
-CKLBDrawResource::ResetViewport(void)
-{
-	if (m_hasBorder) {
-		float inset[4];
-		CPFInterface::getInstance().platform().getSafeAreaInset(inset);
-		int viewportX = (int)((float)m_screenBorderX + inset[0]);
-		int viewportY = (int)((float)m_screenBorderY + inset[3]);
-		dglViewport(viewportX, viewportY, m_vp_width, m_vp_height);
-	} else {
-		dglViewport(0, 0, m_phisical_width, m_phisical_height);
 	}
 }
 
@@ -225,28 +234,54 @@ CKLBDrawResource::setLog(bool activate) {
 	m_allowLog = activate;
 }
 
+u32 CKLBDrawResource::incrementFrame() {
+	return m_frameCount++;
+}
+CKLBDrawTask::CKLBDrawTask() : CKLBTask() {}
+CKLBDrawTask::~CKLBDrawTask() {}
+
+CKLBDrawTask *
+CKLBDrawTask::create(bool rotate, int width, int height)
+{
+	CKLBDrawTask * pTask = KLBNEW(CKLBDrawTask);
+	if(!pTask) return NULL;
+	if(!pTask->init(rotate, width, height)) {
+		KLBDELETE(pTask);
+		return NULL;
+	}
+#ifdef DEBUG_PERFORMANCE
+	pTask->m_recompute->init(pTask);
+	pTask->m_draw->init(pTask);
+#endif
+	return pTask;
+}
+
+
 bool
-CKLBDrawResource::isInSafeAreaCallback() const {
-	return m_inSafeAreaCallback;
+CKLBDrawTask::init(bool rotate, int width, int height)
+{
+	bool bResult = CKLBDrawResource::getInstance().initResource(rotate, width, height);
+
+    if(!bResult) return false;
+#ifdef DEBUG_PERFORMANCE
+	m_recompute = KLBNEW(CKLBDrawTask_recompute);
+	m_draw      = KLBNEW(CKLBDrawTask_draw);
+#endif
+	return regist(NULL, P_DRAW);
+}
+
+
+bool
+CKLBDrawTask::onPause(bool /*bPause*/)
+{
+	// このタスクはpauseされてはならない
+	return false;
 }
 
 void
 CKLBDrawResource::registerSafeAreaChangeCallback(const char* callback) {
 	KLBDELETEA(m_safeAreaCallback);
 	m_safeAreaCallback = callback ? CKLBUtility::copyString(callback) : NULL;
-}
-
-void
-CKLBDrawResource::registerSafeAreaListener(bool enable, CKLBTask* task) {
-	if (enable) {
-		m_safeAreaListener = task;
-	} else if (m_safeAreaListener == task) {
-		m_safeAreaListener = NULL;
-	}
-}
-
-u32 CKLBDrawResource::incrementFrame() {
-	return m_frameCount++;
 }
 
 void CKLBDrawResource::recompute()
@@ -269,34 +304,12 @@ void CKLBDrawResource::recompute()
 	m_gpRootNode->recompute();
 }
 
-
-CKLBDrawTask::CKLBDrawTask() : CKLBTask() {}
-CKLBDrawTask::~CKLBDrawTask() {}
-
-CKLBDrawTask *
-CKLBDrawTask::create(bool rotate, int width, int height)
-{
-	CKLBDrawTask * pTask = KLBNEW(CKLBDrawTask);
-	if(!pTask) return NULL;
-	if(!pTask->init(rotate, width, height)) {
-		KLBDELETE(pTask);
-		return NULL;
-	}
-#ifdef DEBUG_PERFORMANCE
-	pTask->m_recompute->init(pTask);
-	pTask->m_draw->init(pTask);
-#endif
-	return pTask;
-}
+#include "CKLBTexturePacker.h" 
 
 bool
-CKLBDrawTask::onPause(bool /*bPause*/)
-{
-	// このタスクはpauseされてはならない
-	return false;
+CKLBDrawResource::isInSafeAreaCallback() const {
+	return m_inSafeAreaCallback;
 }
-
-#include "CKLBTexturePacker.h" 
 
 void
 CKLBDrawTask::execute(u32 deltaT)
@@ -355,20 +368,6 @@ u32
 CKLBDrawTask::getClassID()
 {
 	return CLS_KLBTASKDRAW;
-}
-
-
-bool
-CKLBDrawTask::init(bool rotate, int width, int height)
-{
-	bool bResult = CKLBDrawResource::getInstance().initResource(rotate, width, height);
-
-    if(!bResult) return false;
-#ifdef DEBUG_PERFORMANCE
-	m_recompute = KLBNEW(CKLBDrawTask_recompute);
-	m_draw      = KLBNEW(CKLBDrawTask_draw);
-#endif
-	return regist(NULL, P_DRAW);
 }
 
 

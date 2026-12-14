@@ -38,7 +38,7 @@ public:
 	u32		sampleRate;
 	u32		pcmSampleCount;
 	s32		durationMs;
-	s8		channelCount;
+	s8		channelCount : 8;
 	bool		interleavedStereo;
 	u32		decodeSampleOffset;
 	u32		pcmReadPosition;
@@ -67,7 +67,7 @@ public:
 	virtual const char* getExtension() const = 0;
 };
 
-class OGGVorbisCodecInstance : public IAudioCodecInstance {
+class OGGVorbisCodecInstance : IAudioCodecInstance {
 public:
 	OGGVorbisCodecInstance();
 	virtual ~OGGVorbisCodecInstance();
@@ -88,7 +88,7 @@ private:
 	AudioCodecSource*	m_source;
 };
 
-class OGGVorbisCodec : public IAudioCodec {
+class OGGVorbisCodec : IAudioCodec {
 public:
 	virtual ~OGGVorbisCodec();
 

@@ -1,19 +1,4 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "CKLBUISystem.h"
+﻿#include "CKLBUISystem.h"
 #include "CKLBScriptEnv.h"
 #include <string.h>
 #include "AudioAsset.h"
@@ -22,10 +7,10 @@
 
 // Init Touch System.
 SFormCtrlList* CKLBUISystem::s_formList = NULL;
-SFormCtrlList* CKLBUISystem::s_formListStack[FORM_LIST_STACK_CAPACITY];
-u16 CKLBUISystem::s_formListStackDepth = 0;
 SClipRecord*   CKLBUISystem::s_clip_array[UI_SYS_MAXCLIP_ARRAY];
+SFormCtrlList* CKLBUISystem::s_formListStack[FORM_LIST_STACK_SLOTS];
 u16 CKLBUISystem::s_clip_arraySize = 0;
+u16 CKLBUISystem::s_formListStackDepth = 0;
 
 CKLBUISelectable* 
 CKLBUISystem::hitTest(s32 screenX, s32 screenY, bool checkScreen)
@@ -50,7 +35,7 @@ CKLBUISystem::hitTest(s32 screenX, s32 screenY, bool checkScreen)
 
 		CKLBUISelectable* elem      = pFormParse->pBegin;
 		while (elem) {
-			if (elem->m_bEnabled && elem->m_bUpperEnabled && elem->isVisible()) {
+			if (elem->isEnabled()) {		// Visible AND Enabled test.
 				STouchSurface* list = &elem->m_touchSurface;
 
 				if (list->isUpToDate == false) {
@@ -167,6 +152,7 @@ CKLBUISystem::registerClip(CKLBRenderState* startClip, CKLBRenderState* endClip)
 	return NULL;
 }
 
+
 void 
 CKLBUISystem::unregisterClip(void* handle) 
 {
@@ -194,6 +180,7 @@ CKLBUISystem::unregisterClip(void* handle)
 	// Do nothing.
 }
 
+
 CKLBUISelectable* 
 CKLBUISystem::createTouchSurface(CKLBUISelectable* pSource, u32 priority) 
 {
@@ -212,11 +199,13 @@ CKLBUISystem::createTouchSurface(CKLBUISelectable* pSource, u32 priority)
 	pNew->transform                 = &pSource->m_composedMatrix;
 	pNew->touchSurfacePriorityEquiv	= priority;
 
+
 	pSource->m_pNextSelectable = s_formList->pBegin;
 	s_formList->pBegin = pSource;
 	
 	return pSource;
 }
+
 
 void 
 CKLBUISystem::releaseTouchSurface(CKLBUISelectable* pSurface) 
@@ -263,10 +252,11 @@ CKLBUISystem::releaseAll()
 	*/
 }
 
+
 void 
 CKLBUISystem::setFormList(SFormCtrlList * pList)
 {
-	klb_assert(s_formListStackDepth < FORM_LIST_STACK_CAPACITY, "Form list stack overflow");
+	klb_assert(s_formListStackDepth < FORM_LIST_STACK_CAPACITY, "Form creation inside a form -> Asset PlaceHolder lua callback create a form most likely. Not recommended.");
 	s_formListStack[s_formListStackDepth++] = s_formList;
 	s_formList = pList;
 }
@@ -281,6 +271,12 @@ CKLBUISystem::resetFormList()
 // -----------------------------------------------------------------
 //   CKLBUIElement
 // -----------------------------------------------------------------
+
+bool 
+CKLBUIElement::isEnabled() 
+{
+	return m_bEnabled && m_bUpperEnabled && isVisible();
+}
 
 CKLBUIElement::CKLBUIElement()
 : CKLBNode              ()
@@ -316,6 +312,18 @@ CKLBUIElement::~CKLBUIElement()
 }
 
 void 
+CKLBUIElement::releaseAsset(CKLBAsset* pAsset) 
+{
+	if (pAsset) {
+		if (pAsset->getAssetType() != ASSET_IMAGE) {
+			pAsset->decrementRefCount();
+		} else {
+			((CKLBImageAsset*)pAsset)->getTexture()->decrementRefCount();
+		}
+	}
+}
+
+void 
 CKLBUIElement::setScriptable(CKLBObjectScriptable* pScriptable) 
 {
 	m_scriptable = pScriptable;
@@ -330,180 +338,6 @@ CKLBUIElement::addRender()
 
 	// Visibility flag is up to date : call works.
 	switchTo(m_UIState);
-}
-
-/*virtual*/
-void 
-CKLBUIElement::removeRender() 
-{
-	// Ancestor support.
-	CKLBNode::removeRender();
-
-	if (m_currentAssetTree) {
-		this->removeNode(m_currentAssetTree);
-		m_currentAsset = NULL; // No asset is displayed now.
-	}
-}
-
-
-void 
-CKLBUIElement::setLeft(s32 coordinateX) 
-{
-	this->m_matrix.m_matrix[MAT_TX] = (float)coordinateX;
-	markUpMatrix();
-}
-
-void 
-CKLBUIElement::setTop(s32 coordinateY) 
-{
-	this->m_matrix.m_matrix[MAT_TY] = (float)coordinateY;
-	markUpMatrix();
-}
-
-void 
-CKLBUIElement::releaseAsset(CKLBAsset* pAsset) 
-{
-	if (pAsset) {
-		if (pAsset->getAssetType() != ASSET_IMAGE) {
-			pAsset->decrementRefCount();
-		} else {
-			((CKLBImageAsset*)pAsset)->getTexture()->decrementRefCount();
-		}
-	}
-}
-
-void
-CKLBUIElement::retainAsset(CKLBAsset* pAsset)
-{
-	if (pAsset->getAssetType() != ASSET_IMAGE) {
-		pAsset->incrementRefCount();
-	} else {
-		((CKLBImageAsset*)pAsset)->getTexture()->incrementRefCount();
-	}
-}
-
-void 
-CKLBUIElement::resetAsset(CKLBAsset** ppOldAsset, CKLBNode** ppOldNode, CKLBAsset* newAsset) 
-{
-	if (*ppOldAsset != newAsset) {
-		releaseAsset(*ppOldAsset);
-
-		KLBDELETE((*ppOldNode));
-		*ppOldAsset = newAsset;
-
-		if (newAsset) {
-			retainAsset(newAsset);
-		}
-
-		*ppOldNode	= NULL;
-
-		switchTo(m_UIState);
-	}
-}
-
-/*virtual*/ 
-void 
-CKLBUIElement::setAsset(CKLBAsset*	pAsset, CKLBUIElement::ASSET_TYPE mode) 
-{
-	switch (mode) {
-	case CKLBUIElement::NORMAL_ASSET:
-		resetAsset(&m_pNormal, &m_pNormalTree, pAsset);
-		break;
-	case CKLBUIElement::DISABLED_ASSET:
-		resetAsset(&m_pDisabled, &m_pDisabledTree, pAsset);
-		break;
-	default:
-		// Do nothing.
-		break;
-	}
-}
-
-/*virtual*/
-const char*
-CKLBUIElement::getAssetName(CKLBUIElement::ASSET_TYPE mode)
-{
-	switch (mode) {
-	case NORMAL_ASSET:
-		return m_pNormal->getName();
-	case DISABLED_ASSET:
-		return m_pDisabled->getName();
-	default:
-		return NULL;
-	}
-}
-
-void
-CKLBUIElement::replaceAsset(const char* sourceName, CKLBAsset* replacement)
-{
-	CKLBAsset* normal = m_pNormal;
-	const char* normalSource = normal ? normal->getFileSource() : NULL;
-	if(normalSource && !strcmp(normalSource, sourceName)) {
-		releaseAsset(normal);
-		m_pNormal = replacement;
-		retainAsset(replacement);
-	}
-
-	CKLBAsset* disabled = m_pDisabled;
-	const char* disabledSource = disabled ? disabled->getFileSource() : NULL;
-	if(disabledSource && !strcmp(disabledSource, sourceName)) {
-		releaseAsset(disabled);
-		m_pDisabled = replacement;
-		retainAsset(replacement);
-	}
-
-	CKLBNode::replaceAsset(sourceName, replacement);
-}
-
-void 
-CKLBUIElement::visibleSelf() 
-{
-	CKLBNode::visibleSelf();
-	// sendEvent(ACTION_STATECHANGE, this->m_UIState);
-}
-
-void 
-CKLBUIElement::invisibleSelf() 
-{
-	CKLBNode::invisibleSelf();
-	// sendEvent(ACTION_STATECHANGE, NOT_ON_SCREEN);
-}
-
-void 
-CKLBUIElement::setUpperEnabled(bool isEnabled) 
-{
-	if ((isEnabled != m_bUpperEnabled) || (m_currentAsset == NULL)) {
-		m_bUpperEnabled = isEnabled;
-		if (isEnabled && m_bEnabled) {	// Both upper and current enabled.
-			switchTo(NORMAL);
-		} else {
-			switchTo(DISABLED);
-		}
-	}
-}
-
-void 
-CKLBUIElement::setEnabled(bool isEnabled) 
-{
-	if ((isEnabled != m_bEnabled) || (m_currentAsset == NULL)) {
-		m_bEnabled = isEnabled;
-		if (isEnabled && m_bUpperEnabled) {	// Both current and upper enabled.
-			switchTo(NORMAL);
-		} else {
-			switchTo(DISABLED);
-		}
-	}
-}
-
-CKLBNode*
-CKLBUIElement::createSubTree(CKLBAsset* pAsset, u32 priority)
-{
-	return pAsset->createSubTree(priority);
-}
-
-bool 
-CKLBUIElement::isEnabled() 
-{
-	return m_bEnabled && m_bUpperEnabled && isVisible();
 }
 
 void 
@@ -594,6 +428,174 @@ CKLBUIElement::switchTo(UI_STATE newState)
 	m_UIState = newState;
 }
 
+/*virtual*/
+void 
+CKLBUIElement::removeRender() 
+{
+	// Ancestor support.
+	CKLBNode::removeRender();
+
+	if (m_currentAssetTree) {
+		this->removeNode(m_currentAssetTree);
+		m_currentAsset = NULL; // No asset is displayed now.
+	}
+}
+
+
+void 
+CKLBUIElement::setLeft(s32 coordinateX) 
+{
+	this->m_matrix.m_matrix[MAT_TX] = (float)coordinateX;
+	markUpMatrix();
+}
+
+void 
+CKLBUIElement::setTop(s32 coordinateY) 
+{
+	this->m_matrix.m_matrix[MAT_TY] = (float)coordinateY;
+	markUpMatrix();
+}
+
+void
+CKLBUIElement::retainAsset(CKLBAsset* pAsset)
+{
+	if (pAsset->getAssetType() != ASSET_IMAGE) {
+		pAsset->incrementRefCount();
+	} else {
+		((CKLBImageAsset*)pAsset)->getTexture()->incrementRefCount();
+	}
+}
+
+void 
+CKLBUIElement::resetAsset(CKLBAsset** ppOldAsset, CKLBNode** ppOldNode, CKLBAsset* newAsset) 
+{
+	if (*ppOldAsset != newAsset) {
+		releaseAsset(*ppOldAsset);
+
+		KLBDELETE((*ppOldNode));
+		*ppOldAsset = newAsset;
+
+		if (newAsset) {
+			retainAsset(newAsset);
+		}
+
+		*ppOldNode	= NULL;
+
+		switchTo(m_UIState);
+	}
+}
+
+void
+CKLBUIElement::replaceAsset(const char* sourceName, CKLBAsset* replacement)
+{
+	CKLBAsset* normal = m_pNormal;
+	const char* normalSource = normal ? normal->getFileSource() : NULL;
+	if(normalSource && !strcmp(normalSource, sourceName)) {
+		releaseAsset(normal);
+		m_pNormal = replacement;
+		retainAsset(replacement);
+	}
+
+	CKLBAsset* disabled = m_pDisabled;
+	const char* disabledSource = disabled ? disabled->getFileSource() : NULL;
+	if(disabledSource && !strcmp(disabledSource, sourceName)) {
+		releaseAsset(disabled);
+		m_pDisabled = replacement;
+		retainAsset(replacement);
+	}
+
+	CKLBNode::replaceAsset(sourceName, replacement);
+}
+
+/*virtual*/ 
+void 
+CKLBUIElement::setAsset(CKLBAsset*	pAsset, CKLBUIElement::ASSET_TYPE mode) 
+{
+	switch (mode) {
+	case CKLBUIElement::NORMAL_ASSET:
+		resetAsset(&m_pNormal, &m_pNormalTree, pAsset);
+		break;
+	case CKLBUIElement::DISABLED_ASSET:
+		resetAsset(&m_pDisabled, &m_pDisabledTree, pAsset);
+		break;
+	default:
+		// Do nothing.
+		break;
+	}
+}
+
+/*virtual*/
+const char*
+CKLBUIElement::getAssetName(CKLBUIElement::ASSET_TYPE mode)
+{
+	switch (mode) {
+	case NORMAL_ASSET:
+		return m_pNormal->getName();
+	case DISABLED_ASSET:
+		return m_pDisabled->getName();
+	default:
+		return NULL;
+	}
+}
+
+void 
+CKLBUIElement::visibleSelf() 
+{
+	CKLBNode::visibleSelf();
+	// sendEvent(ACTION_STATECHANGE, this->m_UIState);
+}
+
+void 
+CKLBUIElement::invisibleSelf() 
+{
+	CKLBNode::invisibleSelf();
+	// sendEvent(ACTION_STATECHANGE, NOT_ON_SCREEN);
+}
+
+/*virtual*/
+void
+CKLBUISelectable::invisibleSelf()
+{
+	if (m_bLocked) {
+		CKLBTouchEventUIMgr::getInstance().resetDragTarget(this);
+		m_bEnabled = false;
+		setEnabled(true);
+	}
+	CKLBUIElement::invisibleSelf();
+}
+
+void 
+CKLBUIElement::setUpperEnabled(bool isEnabled) 
+{
+	if ((isEnabled != m_bUpperEnabled) || (m_currentAsset == NULL)) {
+		m_bUpperEnabled = isEnabled;
+		if (isEnabled && m_bEnabled) {	// Both upper and current enabled.
+			switchTo(NORMAL);
+		} else {
+			switchTo(DISABLED);
+		}
+	}
+}
+
+void 
+CKLBUIElement::setEnabled(bool isEnabled) 
+{
+	if ((isEnabled != m_bEnabled) || (m_currentAsset == NULL)) {
+		m_bEnabled = isEnabled;
+		if (isEnabled && m_bUpperEnabled) {	// Both current and upper enabled.
+			switchTo(NORMAL);
+		} else {
+			switchTo(DISABLED);
+		}
+	}
+}
+
+CKLBNode*
+CKLBUIElement::createSubTree(CKLBAsset* pAsset, u32 priority)
+{
+	return pAsset->createSubTree(priority);
+}
+
 CKLBUIContainer* 
 CKLBUIElement::getParentUI() 
 {
@@ -623,6 +625,14 @@ CKLBUIElement::processListener(CKLBAction* pAction)
 	return forwardEvent;
 }
 
+// -----------------------------------------------------------------
+//   CKLBUISelectable
+// -----------------------------------------------------------------
+
+#define NO_RADIO_VALUE  (0xFFFFFFFF)
+
+static u64 s_eventSender = ~0ULL;
+
 /*virtual*/
 bool 
 CKLBUIElement::processAction(CKLBAction* pAction) 
@@ -641,21 +651,6 @@ CKLBUIElement::processAction(CKLBAction* pAction)
 	}
 
 	return forwardEvent;
-}
-
-// -----------------------------------------------------------------
-//   CKLBUISelectable
-// -----------------------------------------------------------------
-
-#define NO_RADIO_VALUE  (0xFFFFFFFF)
-
-static u64 s_eventSender = ~0ULL;
-
-/*static*/
-u64
-CKLBUISelectable::getEventSender()
-{
-	return s_eventSender;
 }
 
 CKLBUISelectable::CKLBUISelectable()
@@ -788,6 +783,35 @@ CKLBUISelectable::setSticked(bool isSticked)
 	this->setStickedInternal(isSticked);
 }
 
+CKLBUIElement* 
+CKLBUIContainer::getChildUI(bool external) 
+{
+	CKLBNode* pNode;
+	
+	if (external) {
+		pNode = m_outerNode; 
+	} else {
+		pNode = m_innerNode;
+	}
+
+	return (CKLBUIElement*)pNode->getChild();
+}
+
+void 
+CKLBUISelectable::resetSticked(CKLBUIElement* pElement) 
+{
+	if (pElement->isSelectable()) {
+		CKLBUISelectable* pSelect = (CKLBUISelectable*)pElement;
+		if (pSelect->isStickable() && (pSelect->getRadioID() != 0xFFFFFFFF)) {
+			if (pElement->isEnabled()) {	// Should not be needed but programmatically could occur.		<-- Reset even disabled item
+				if (pSelect != this) {
+					pSelect->setStickedInternal(false);
+				}
+			}
+		}
+	}
+}
+
 void 
 CKLBUISelectable::setStickedRecurse(CKLBNode* pNode) 
 {
@@ -806,16 +830,21 @@ CKLBUISelectable::setStickedRecurse(CKLBNode* pNode)
 }
 
 void 
-CKLBUISelectable::resetSticked(CKLBUIElement* pElement) 
+CKLBUISelectable::setStickedInternal(bool isSticked) 
 {
-	if (pElement->isSelectable()) {
-		CKLBUISelectable* pSelect = (CKLBUISelectable*)pElement;
-		if (pSelect->isStickable() && (pSelect->getRadioID() != 0xFFFFFFFF)) {
-			if (pElement->isEnabled()) {	// Should not be needed but programmatically could occur.		<-- Reset even disabled item
-				if (pSelect != this) {
-					pSelect->setStickedInternal(false);
-				}
+	bool tmp = (isSticked != m_bDown); 
+	if (tmp || (m_currentAsset == NULL)) {
+		m_bDown = isSticked;
+
+		if (m_UIState != DISABLED) {
+			if (isSticked) {
+				switchTo(DOWN);
+			} else {
+				switchTo(NORMAL);
+				m_bStickLock = false;
 			}
+		} else {
+			// Do nothing, stay DISABLED view
 		}
 	}
 }
@@ -852,26 +881,6 @@ CKLBUISelectable::setEnabled(bool isEnabled)
 			}
 		} else {
 			switchTo(DISABLED);
-		}
-	}
-}
-
-void 
-CKLBUISelectable::setStickedInternal(bool isSticked) 
-{
-	bool tmp = (isSticked != m_bDown); 
-	if (tmp || (m_currentAsset == NULL)) {
-		m_bDown = isSticked;
-
-		if (m_UIState != DISABLED) {
-			if (isSticked) {
-				switchTo(DOWN);
-			} else {
-				switchTo(NORMAL);
-				m_bStickLock = false;
-			}
-		} else {
-			// Do nothing, stay DISABLED view
 		}
 	}
 }
@@ -991,6 +1000,13 @@ CKLBUIElement::sendEvent(ACTION_TYPE type, u32 param)
 	return false;
 }
 
+/*static*/
+u64
+CKLBUISelectable::getEventSender()
+{
+	return s_eventSender;
+}
+
 bool 
 CKLBUISelectable::setLuaFunction(const char * name)
 {
@@ -1069,18 +1085,6 @@ CKLBUISelectable::replaceAsset(const char* sourceName, CKLBAsset* replacement)
 	CKLBUIElement::replaceAsset(sourceName, replacement);
 }
 
-/*virtual*/
-void
-CKLBUISelectable::invisibleSelf()
-{
-	if (m_bLocked) {
-		CKLBTouchEventUIMgr::getInstance().resetDragTarget(this);
-		m_bEnabled = false;
-		setEnabled(true);
-	}
-	CKLBUIElement::invisibleSelf();
-}
-
 void 
 CKLBUISelectable::setAudio(CKLBAudioAsset* pAudioAsset, u32 mode, float volume, bool bOwner) 
 {
@@ -1115,6 +1119,13 @@ void CKLBUISelectable::setMultiplyVolume(u32 mode, float factorVolume) {
 		m_pUpVolume         = m_pUpVolumeOriginal * m_pUpVolumeFactor;
 	}
 }
+
+// The shipped build compiled the scale-9 button as part of this unit, not as
+// its own.  Its constructor and init inline CKLBUISelectable's, and reach the
+// vtable with a direct lea rather than through the GOT, neither of which is
+// possible across a translation unit boundary.  Its functions sit between
+// CKLBUISelectable's and CKLBUIContainer's in the shipped .text.
+#include "CKLBUIScale9Btn.cpp"
 
 // -----------------------------------------------------------------
 //   CKLBUIContainer
@@ -1216,20 +1227,6 @@ CKLBUIContainer::setEnabled(bool isEnabled)
 	}
 }
 
-CKLBUIElement* 
-CKLBUIContainer::getChildUI(bool external) 
-{
-	CKLBNode* pNode;
-	
-	if (external) {
-		pNode = m_outerNode; 
-	} else {
-		pNode = m_innerNode;
-	}
-
-	return (CKLBUIElement*)pNode->getChild();
-}
-
 void 
 CKLBUIContainer::setViewOffsetX(s32 scrollX) 
 {
@@ -1315,9 +1312,3 @@ CKLBUIContainer::showModal(CKLBNode* pNode)
 	this->m_bAsModal = true;
 	pNode->addNode(this);
 }
-
-// The shipped build compiled the scale-9 button as part of this unit, not as
-// its own.  Its constructor and init inline CKLBUISelectable's, and reach the
-// vtable with a direct lea rather than through the GOT, neither of which is
-// possible across a translation unit boundary.
-#include "CKLBUIScale9Btn.cpp"

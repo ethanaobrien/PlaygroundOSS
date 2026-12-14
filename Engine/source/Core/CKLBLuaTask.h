@@ -56,7 +56,7 @@ public:
 
 	// Optional secondary factory entry. Tasks which do not need a distinct
 	// secondary initialization path accept it by default.
-	virtual bool initScriptSecondary(CLuaState& lua);
+	virtual bool initScriptSecondary(CLuaState& /*lua*/) { return true; }
     
     // lua script から動作中に送られるコマンドの受付メソッド。
     // コマンドを必要としないタスクもあるので、デフォルトでは何もしない処理が実装されている。
@@ -69,6 +69,7 @@ public:
 	void performKillCallback();
 
 	bool setStrC			(const char*& dest, const char* src);
+	const char ** replaceAssets(CLuaState& lua, int pos, int * retcnt);
 private:
 	const char*	m_cbFuncName;
 };

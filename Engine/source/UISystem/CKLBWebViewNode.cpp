@@ -1,19 +1,4 @@
-﻿/*
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-
+﻿
 #include "CKLBWebViewNode.h"
 
 #include "CPFInterface.h"
@@ -39,7 +24,10 @@ CKLBUIWebView::CKLBUIWebView(bool isPageJump, const char * initialURL,
 	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
 	int px,py;
 	draw.toPhisicalPosition(m_tx, m_ty, px, py);
-	nativeInputItem = pForm.createControl(control , 0, url, px, py, 0, 0, token, region, bundleVersion, client, consumerKey, applicationId, userID, language);
+	nativeInputItem = pForm.createControl(control , 0, url, px, py, 0, 0,
+	                                      token, region, bundleVersion,
+	                                      client, consumerKey, applicationId,
+	                                      userID, language);
 
 	klb_assert(nativeInputItem, "EditBox allocation failed");
 

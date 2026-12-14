@@ -1,19 +1,4 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-// PlayerCPP.cpp : Defines the entry point for the console application.
+﻿// PlayerCPP.cpp : Defines the entry point for the console application.
 //
 #include "CKLBSWFPlayer.h"
 #include "CKLBObject.h"
@@ -576,6 +561,13 @@ static char* copyStr(const char* str) {
 	return buff;
 }
 
+
+
+
+
+
+
+
 s8 CKLBSWFMovie::replaceAsTemplate(const char** pArrayString, u32 entryCount) {
 	u32 stringCount = entryCount << 1;
 	u32 movieCount	= this->m_player->m_uiMovieCount;
@@ -634,6 +626,8 @@ u32 CKLBSWFAsset::getResourceList(u32 arraySize, const char** arrayOfString) {
 	}
 	return res;
 }
+
+
 
 CKLBImageAsset* CKLBSWFMovie::getImage(u16 movieID) {
 	CKLBImageAsset** pBmpLoaded = m_aBitmapLoaded;
@@ -719,6 +713,59 @@ CKLBNode* CKLBSWFAsset::addMovieA(char* name, u16 layer, u16 maskLayer, u8 maskF
 	}
 	return newMovie;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 CKLBNode* CKLBSWFAsset::addMovieB(u16 movieID, u16 layer, u16 maskLayer, u8 maskFlag, SMatrix2D* m, CKLBNode* root, const char** convTable, u32 convCount) {
 	CKLBNode* newMovie = NULL; // Fail by default.
@@ -1083,6 +1130,12 @@ void CKLBSWFMovie::gotoFrame(u16 frame) {
 	}
 }
 
+
+
+
+
+
+
 u16 CKLBSWFMovie::findCodeFrame(char* label, u16* pFrameNum) {
 	u16 uiFrame     = 0;
 	u32 movieCode   = m_movieStartCode;
@@ -1407,10 +1460,7 @@ CKLBNode* CKLBSWFMovie::clone(CKLBNode* newItem, CKLBNode* parent, CKLBNode* bro
 	return newItem;
 }
 
-// Colour matrix restored on every non mask child when a movie rewinds to its
-// first frame : an explicit, fully opaque white colour matrix.
 static const SColorVector s_firstFrameColor(MATRIX_COL, 1.0f, 1.0f, 1.0f, 1.0f);
-
 void CKLBSWFMovie::nextFrame(u16 frame) {
 	int mode = SWF_NORMAL;
 	if (m_isPlaying != STOPPED) {
@@ -1450,6 +1500,16 @@ nextInstruction:
 			u32 val = m_player->m_aStreamInstruction[m_movieCode++];
 			if (val & 0x8000) {								// Bit 15
 				klb_assertAlways("Future Extension Invalid code");
+
+
+
+
+
+
+
+
+
+
 				if (val & 0x4000) {							// Bit 14
 					// 8..4
 
@@ -1840,25 +1900,6 @@ nextInstruction:
 	}
 }
 
-//
-// Placement instructions may embed a render mode in the low bits of their
-// layer field. Bit 2 flags its presence, bits 0..1 carry the requested mode.
-// The node keeps its inherited mode in the high nibble of m_renderMode : the
-// inherited mode wins over the local one when both are set.
-//
-void CKLBSWFMovie::updateRenderMode(u8 mode) {
-	if (mode & PLACE_RENDERMODE) {
-		mode &= PLACE_RENDERMODE_MASK;
-		if ((m_renderMode & 0x0F) != mode) {
-			u8 inheritedMode = m_renderMode & 0xF0;
-			u32 effectiveMode = inheritedMode ? (inheritedMode >> 4) : mode;
-			m_renderMode = inheritedMode | mode;
-			propagateRenderMode(effectiveMode << 4);
-			applyRenderMode(effectiveMode);
-		}
-	}
-}
-
 // -----------------------------------------------------------------
 //   Tree marking and update.
 /*virtual*/
@@ -1924,6 +1965,77 @@ void CKLBSWFMovie::rebuildRecurse(CKLBNode* pNode, u32* pIndex, CKLBRenderingMan
 		}
 
 		pBrother = (CKLBSWFMovie*)pBrother->m_pBrother;	// Cast to access ancestor protected.
+	}
+}
+
+//
+// Placement instructions may embed a render mode in the low bits of their
+// layer field. Bit 2 flags its presence, bits 0..1 carry the requested mode.
+// The node keeps its inherited mode in the high nibble of m_renderMode : the
+// inherited mode wins over the local one when both are set.
+//
+void CKLBSWFMovie::updateRenderMode(u8 mode) {
+	if (mode & PLACE_RENDERMODE) {
+		mode &= PLACE_RENDERMODE_MASK;
+		if ((m_renderMode & 0x0F) != mode) {
+			u8 inheritedMode = m_renderMode & 0xF0;
+			u32 effectiveMode = inheritedMode ? (inheritedMode >> 4) : mode;
+			m_renderMode = inheritedMode | mode;
+			propagateRenderMode(effectiveMode << 4);
+			applyRenderMode(effectiveMode);
+		}
+	}
+}
+
+void CKLBNode::propagateRenderMode(u8 inheritedMode) {
+	CKLBNode* child = m_pChild;
+	while (child) {
+		child->setInheritedRenderMode(inheritedMode);
+		child = child->m_pBrother;
+	}
+}
+
+void CKLBNode::applyRenderMode(u8 mode) {
+	switch (mode) {
+	case 2:
+		for (size_t index = 0; index < m_renderCount; index++) {
+			CKLBRenderCommand* command = m_pRender[index];
+			if (command && (command->getCommandType() & RENDERCOMMAND_SPRITE)) {
+				static_cast<CKLBSprite*>(command)->setRenderState(CKLBRenderingManager::getInstance().getSubtractiveState());
+			}
+		}
+		break;
+	case 1:
+		for (size_t index = 0; index < m_renderCount; index++) {
+			CKLBRenderCommand* command = m_pRender[index];
+			if (command && (command->getCommandType() & RENDERCOMMAND_SPRITE)) {
+				static_cast<CKLBSprite*>(command)->setRenderState(CKLBRenderingManager::getInstance().getAdditiveState());
+			}
+		}
+		break;
+	default:
+		for (size_t index = 0; index < m_renderCount; index++) {
+			CKLBRenderCommand* command = m_pRender[index];
+			if (command && (command->getCommandType() & RENDERCOMMAND_SPRITE)) {
+				static_cast<CKLBSprite*>(command)->setRenderState(NULL);
+			}
+		}
+		break;
+	}
+}
+
+void CKLBNode::setInheritedRenderMode(u8 inheritedMode) {
+	u8 previousMode = m_renderMode;
+	u8 previousInheritedMode = previousMode & 0xF0;
+	if (previousInheritedMode != inheritedMode) {
+		u8 localMode = previousMode & 0x0F;
+		m_renderMode = inheritedMode | localMode;
+		u8 previousEffectiveMode = previousInheritedMode ? (previousMode >> 4) : localMode;
+		u8 effectiveMode = inheritedMode ? (inheritedMode >> 4) : localMode;
+		if (previousEffectiveMode != effectiveMode) {
+			applyRenderMode(effectiveMode);
+		}
+		propagateRenderMode(effectiveMode << 4);
 	}
 }
 

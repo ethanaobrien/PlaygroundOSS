@@ -17,7 +17,7 @@
 
 static CKLBLuaLibENG libdef(0);
 
-s64  CKLBLuaLibENG::ms_timers[SCRIPT_TIMER_COUNT];
+u8 g_luaLibEngReserved[16]; /* placeholder: shipped .bss has 16 unreferenced bytes here */ s64  CKLBLuaLibENG::ms_timers[SCRIPT_TIMER_COUNT];
 
 CKLBLuaLibENG::CKLBLuaLibENG(DEFCONST * arrConstDef) : ILuaFuncLib(arrConstDef) {}
 CKLBLuaLibENG::~CKLBLuaLibENG() {}

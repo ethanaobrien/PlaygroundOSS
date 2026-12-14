@@ -137,41 +137,6 @@ CKLBUITask::registUI(CKLBUITask * pParent, bool result, CKLBTask * pRegParent)
     return bResult;
 }
 
-const char **
-CKLBUITask::replaceAssets(CLuaState& lua, int pos, int * retcnt)
-{
-	const int REPLACE_BLOCK = 10;
-	const char ** list = KLBNEWA(const char *, REPLACE_BLOCK);
-	int max     = REPLACE_BLOCK;
-	int cnt     = 0;
-	int cntmax  = 0;
-	lua.retValue(pos);
-	lua.retNil();
-	while(lua.tableNext()) {
-		const char * string = lua.getString(-1);
-
-		lua.retValue(-2);
-		int index = lua.getInt(-1);
-		lua.pop(1);
-
-		cnt = index - 1;
-		if(cntmax < cnt) { cntmax = cnt; }
-		while(cnt >= max) {
-			const char ** tmplist = KLBNEWA(const char *, max + REPLACE_BLOCK);
-			for(int i = 0; i < max; i++) { tmplist[i] = list[i]; }
-			KLBDELETEA(list);
-			list = tmplist;
-			max += REPLACE_BLOCK;
-		}
-		list[cnt] = CKLBUtility::copyString(string);
-		lua.pop(1);
-	}
-	lua.pop(1);
-
-	*retcnt = (cntmax + 1) / 2;
-	return list;
-}
-
 bool
 CKLBUITask::initScript(CLuaState& lua)
 {
@@ -205,11 +170,6 @@ CKLBUITask::die()
 {
 	dieUI();
 	KLBDELETE(m_pUINode);
-}
-
-void
-CKLBUITask::onResume()
-{
 }
 
 void CKLBUITask::setColor(u32 color) {
@@ -338,12 +298,6 @@ CKLBUITask::setGenericProperty()
 	m_pUINode->setVisible(visible);
 	m_pUINode->setRotation(rot);
 
-	return true;
-}
-
-bool
-CKLBUITask::initUISecondary(CLuaState& /*lua*/)
-{
 	return true;
 }
 

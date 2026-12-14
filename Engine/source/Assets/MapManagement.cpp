@@ -21,6 +21,131 @@
 #include <stdlib.h>
 #include <string.h>
 
+CKLBAbstractAsset* CKLBMapAssetPlugin::loadAsset(
+	u8* stream,
+	size_t streamSize
+) {
+	static yajl_callbacks callbacks = {
+		CKLBMapAsset::read_null,
+		CKLBMapAsset::read_boolean,
+		CKLBMapAsset::read_int,
+		CKLBMapAsset::read_double,
+		NULL,
+		CKLBMapAsset::read_string,
+		CKLBMapAsset::read_start_map,
+		CKLBMapAsset::read_map_key,
+		CKLBMapAsset::read_end_map,
+		CKLBMapAsset::read_start_array,
+		CKLBMapAsset::read_end_array
+	};
+
+	CKLBMapAsset* asset = KLBNEW(CKLBMapAsset);
+	asset->allocateTileBuffer();
+
+	yajl_handle parser = yajl_alloc(&callbacks, NULL, asset);
+	yajl_config(parser, yajl_allow_comments, 1);
+
+	yajl_status status = yajl_parse(parser, stream, streamSize);
+	if (status != yajl_status_ok
+	|| yajl_complete_parse(parser) != yajl_status_ok) {
+		yajl_free(parser);
+		return NULL;
+	}
+
+	asset->buildSurfaceTable();
+	asset->buildLayerData();
+
+	asset->scaleObjectsToTiles();
+
+	yajl_free(parser);
+	return asset;
+}
+
+CKLBMapAssetPlugin::CKLBMapAssetPlugin() {}
+
+CKLBMapAssetPlugin::~CKLBMapAssetPlugin() {}
+
+int CKLBMapAsset::read_start_map(void* context, unsigned int) {
+	static_cast<CKLBMapAsset*>(context)->readStartMap();
+	return 1;
+}
+
+int CKLBMapAsset::read_null(void* context) {
+	return static_cast<CKLBMapAsset*>(context)->readNull();
+}
+
+int CKLBMapAsset::read_boolean(void* context, int value) {
+	return static_cast<CKLBMapAsset*>(context)->readBoolean(value);
+}
+
+int CKLBMapAsset::read_int(void* context, long long value) {
+	static_cast<CKLBMapAsset*>(context)->readInt(value);
+	return 1;
+}
+
+int CKLBMapAsset::read_double(void* context, double value) {
+	return static_cast<CKLBMapAsset*>(context)->readDouble(value);
+}
+
+int CKLBMapAsset::read_string(void* context, const unsigned char* value, size_t length, int) {
+	static_cast<CKLBMapAsset*>(context)->readString(value, length);
+	return 1;
+}
+
+int CKLBMapAsset::read_map_key(void* context, const unsigned char* key, size_t, int) {
+	static_cast<CKLBMapAsset*>(context)->readMapKey(key);
+	return 1;
+}
+
+int CKLBMapAsset::read_end_map(void* context) {
+	return static_cast<CKLBMapAsset*>(context)->readEndMap();
+}
+
+int CKLBMapAsset::read_start_array(void* context, unsigned int) {
+	return static_cast<CKLBMapAsset*>(context)->readStartArray();
+}
+
+int CKLBMapAsset::read_end_array(void* context) {
+	return static_cast<CKLBMapAsset*>(context)->readEndArray();
+}
+
+CKLBMapAsset::CKLBMapAsset() {
+	m_strings = NULL;
+	m_state = S_NONE;
+	m_mapDepth = 0;
+	m_arrayDepth = 0;
+	m_objects = NULL;
+	m_objectCount = 0;
+	m_tileDataBuffer = NULL;
+}
+
+CKLBMapAsset::~CKLBMapAsset()
+{
+	if (m_tileDataBuffer) {
+		::operator delete(m_tileDataBuffer);
+		m_tileDataBuffer = NULL;
+	}
+
+	if (m_strings) {
+		MapString* string = m_strings;
+		do {
+			MapString* nextString = string->next;
+			::operator delete(string);
+			string = nextString;
+		} while (string);
+		m_strings = string;
+	}
+
+	u32 count = m_objectCount;
+	for (u32 index = 0; index < count; ++index) {
+		if (m_objects[index]) {
+			delete m_objects[index];
+			count = m_objectCount;
+		}
+	}
+	delete [] m_objects;
+}
+
 CKLBMapAsset::MapString::MapString()
 : next(NULL)
 , value(NULL) {
@@ -191,51 +316,6 @@ CKLBMapAsset::MapData::~MapData() {
 	}
 }
 
-CKLBMapAssetPlugin::CKLBMapAssetPlugin() {}
-
-CKLBMapAssetPlugin::~CKLBMapAssetPlugin() {}
-
-const char* CKLBMapAssetPlugin::fileExtension() {
-	return ".json";
-}
-
-CKLBMapAsset::CKLBMapAsset() {
-	m_strings = NULL;
-	m_state = S_NONE;
-	m_mapDepth = 0;
-	m_arrayDepth = 0;
-	m_objects = NULL;
-	m_objectCount = 0;
-	m_tileDataBuffer = NULL;
-}
-
-CKLBMapAsset::~CKLBMapAsset()
-{
-	if (m_tileDataBuffer) {
-		::operator delete(m_tileDataBuffer);
-		m_tileDataBuffer = NULL;
-	}
-
-	if (m_strings) {
-		MapString* string = m_strings;
-		do {
-			MapString* nextString = string->next;
-			::operator delete(string);
-			string = nextString;
-		} while (string);
-		m_strings = string;
-	}
-
-	u32 count = m_objectCount;
-	for (u32 index = 0; index < count; ++index) {
-		if (m_objects[index]) {
-			delete m_objects[index];
-			count = m_objectCount;
-		}
-	}
-	delete [] m_objects;
-}
-
 char* CKLBMapAsset::registerString(const void* value, u32 length) {
 	MapString* entry = new MapString();
 	char* copy = static_cast<char*>(malloc(length + 1));
@@ -279,112 +359,105 @@ void CKLBMapAsset::copyLayerTiles(u16 columnCount, u16 rowCount, const u16* sour
 	// their difference selects. An orthogonal map needs no remapping and is
 	// taken over as one block.
 	if (m_mapData.isometric == 1) {
-		// The two diamond diagonals are tracked as running counters: one rises
-		// with the source row and gives the output row a tile lands on, the other
-		// falls with it and gives the column phase inside that row.
-		s32 outputRow = 0;
-		s32 columnPhase = 1;
-		for (s32 row = 0; row != rowCount; ++row) {
-			for (s32 column = 0; column != columnCount; ++column) {
-				output[
-					(outputRow + column) * outputStride
-					+ m_mapData.isoOffsetX
-					+ ((column + columnPhase) >> 1)
-				] = source[static_cast<size_t>(row) * columnCount + column];
+		// A tile lands on the output row its two coordinates add up to; their
+		// difference, halved, gives its column inside that row, shifted right
+		// by the offset that keeps the leftmost diamond corner in the buffer.
+		for (s32 row = 0; row < rowCount; ++row) {
+			for (s32 column = 0; column < columnCount; ++column) {
+				s32 rowStart = row * columnCount;
+				s32 phase = (column - row + 1) >> 1;
+				s32 diagonal = row + column;
+				output[diagonal * outputStride + m_mapData.isoOffsetX + phase] = source[rowStart + column];
 			}
-			++outputRow;
-			--columnPhase;
 		}
 	} else {
 		memcpy(
 			output,
 			source,
-			static_cast<size_t>(columnCount) * rowCount * sizeof(u16)
+			rowCount * columnCount * sizeof(u16)
 		);
 	}
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 bool CKLBMapAsset::buildSurfaceTable() {
 	MapTileset* tileset = m_mapData.tilesets;
 	u32 firstGid = tileset->firstGid;
 	u32 lastGid = firstGid;
-
-	if (tileset) {
-		lastGid =
-			(tileset->imageHeight / tileset->tileHeight)
-			* (tileset->imageWidth / tileset->tileWidth)
-			+ tileset->firstGid;
-		if (lastGid <= firstGid) {
-			lastGid = firstGid;
+	while (tileset) {
+		u32 tilesetLastGid = tileset->firstGid
+			+ (tileset->imageHeight / tileset->tileHeight)
+			* (tileset->imageWidth / tileset->tileWidth);
+		if (tilesetLastGid > lastGid) {
+			lastGid = tilesetLastGid;
 		}
-
-		for (tileset = tileset->next; tileset; tileset = tileset->next) {
-			u32 tilesetFirstGid = tileset->firstGid;
-			u32 tilesetLastGid =
-				(tileset->imageHeight / tileset->tileHeight)
-				* (tileset->imageWidth / tileset->tileWidth)
-				+ tilesetFirstGid;
-			if (tilesetLastGid > lastGid) {
-				lastGid = tilesetLastGid;
-			}
-			if (tilesetFirstGid < firstGid) {
-				firstGid = tilesetFirstGid;
-			}
+		if (tileset->firstGid < firstGid) {
+			firstGid = tileset->firstGid;
 		}
+		tileset = tileset->next;
 	}
 
-	size_t surfaceCount =
-		static_cast<u32>(lastGid - firstGid + 1);
-	CKLBAbstractAsset** surfaces =
-		new CKLBAbstractAsset*[surfaceCount];
-	if (surfaceCount) {
-		memset(
-			surfaces,
-			0,
-			static_cast<size_t>(lastGid - firstGid)
-				* sizeof(*surfaces) + sizeof(*surfaces)
-		);
+	u32 surfaceCount = lastGid - firstGid + 1;
+	CKLBAbstractAsset** surfaces = new CKLBAbstractAsset*[surfaceCount];
+	for (u32 n = 0; n < surfaceCount; n++) {
+		surfaces[n] = NULL;
 	}
 
 	CKLBAssetManager& assetManager = CKLBAssetManager::getInstance();
 	char imageName[512];
-	char* const imageNameBuffer = imageName;
-	for (
-		tileset = m_mapData.tilesets;
-		tileset;
-		tileset = tileset->next
-	) {
+	for (tileset = m_mapData.tilesets; tileset; tileset = tileset->next) {
 		if (tileset->noImage) {
 			continue;
 		}
 
 		u32 tilesetFirstGid = tileset->firstGid;
-		sprintf(imageNameBuffer, "%s.imag", tileset->image);
-		u16 assetId =
-			assetManager.getAssetIDFromName(imageNameBuffer, 'I');
+		sprintf(imageName, "%s.imag", tileset->image);
+		u16 assetId = assetManager.getAssetIDFromName(imageName, 'I');
 		CKLBAbstractAsset* asset = assetManager.getAsset(assetId);
 		if (!asset) {
 			continue;
 		}
 
-		klb_assert(asset->getAssetType() == ASSET_TEXTURE,
-			"invalid resource type");
-		tileset->imageAsset =
-			static_cast<CKLBTextureAsset*>(asset)->getImage(imageNameBuffer);
+		klb_assert(asset->getAssetType() == ASSET_TEXTURE, "invalid resource type");
+		tileset->imageAsset = static_cast<CKLBTextureAsset*>(asset)->getImage(imageName);
 		if (!tileset->imageAsset) {
 			continue;
 		}
 
 		tileset->imageAsset->getTexture()->incrementRefCount();
-		tileset->imageAsset->setSubImage(
-			tileset->tileHeight,
-			tileset->tileWidth,
-			0,
-			0
-		);
+		tileset->imageAsset->setSubImage(tileset->tileHeight, tileset->tileWidth, 0, 0);
 
-		u32 tileCount =
-			(tileset->imageHeight / tileset->tileHeight)
+		u32 tileCount = (tileset->imageHeight / tileset->tileHeight)
 			* (tileset->imageWidth / tileset->tileWidth);
 		if (!tileCount) {
 			continue;
@@ -399,7 +472,7 @@ bool CKLBMapAsset::buildSurfaceTable() {
 		}
 	}
 
-	m_mapData.surfaceCount = static_cast<u32>(surfaceCount);
+	m_mapData.surfaceCount = surfaceCount;
 	m_mapData.surfaces = surfaces;
 	m_mapData.firstGid = firstGid;
 	return true;
@@ -413,14 +486,14 @@ bool CKLBMapAsset::buildLayerData() {
 	}
 	m_tileDataBuffer = NULL;
 
-	s32 outputHeight;
 	u32 outputWidth;
+	s32 outputHeight;
 	s32 isometricOffset;
 	if (m_mapData.isometric == 1) {
+		s32 sourceWidth = m_mapData.width;
 		s32 sourceHeight = m_mapData.height;
-		outputHeight = sourceHeight + m_mapData.width;
-		outputWidth =
-			static_cast<u32>(sourceHeight + 1 + m_mapData.width) >> 1;
+		outputHeight = sourceHeight + sourceWidth;
+		outputWidth = static_cast<u32>(outputHeight + 1) >> 1;
 		isometricOffset =
 			static_cast<s32>(static_cast<u32>(sourceHeight - 1) >> 1);
 	} else {
@@ -457,8 +530,8 @@ bool CKLBMapAsset::buildLayerData() {
 				u16* source = current->data;
 				u16* output = static_cast<u16*>(malloc(outputSize));
 				if (output) {
-					if (outputWidth * outputHeight) {
-						memset(output, 0, outputSize);
+					for (u16* p = output; p != output + outputWidth * outputHeight; ++p) {
+						*p = 0;
 					}
 					copyLayerTiles(
 						static_cast<u16>(sourceWidth),
@@ -484,157 +557,66 @@ bool CKLBMapAsset::buildLayerData() {
 	return succeeded;
 }
 
-bool CKLBMapAsset::setupNode(CKLBMapNode* node, bool allocateRenderColors) const {
-	u32 layerCount = getLayerCount();
-
-	node->m_layerCount = 0;
-	bool allocationFailed = false;
-	for (MapLayer* layer = m_mapData.layers; layer; layer = layer->next) {
-		u32 tileCount = m_mapData.height * m_mapData.width;
-		size_t colorBufferSize = tileCount;
-		colorBufferSize <<= 2;
-		u32 layerIndex = layerCount - node->m_layerCount - 1;
-		node->m_layerTileData[layerIndex] = layer->data;
-
-		if (allocateRenderColors) {
-			u32* renderColors =
-				static_cast<u32*>(malloc(colorBufferSize));
-			node->m_layerRenderCells[layerIndex] = renderColors;
-			if (!renderColors) {
-				allocationFailed = true;
-			} else {
-				u32 color =
-					(static_cast<u32>(layer->opacity * 255.0f) << 24)
-					| layer->color;
-				for (u32 index = 0; index < tileCount; ++index) {
-					renderColors[index] = color;
-				}
-			}
-		}
-		++node->m_layerCount;
-	}
-	return allocationFailed;
-}
-
-CKLBNode* CKLBMapAsset::createSubTree(u32 /*priorityBase*/) {
-	CKLBMapNode* node = KLBNEW(CKLBMapNode);
-	if (node) {
-		node->m_mapAsset = this;
-		node->m_tileWidth = m_mapData.tileWidth;
-		node->m_tileHeight = m_mapData.tileHeight;
-		node->m_layerCount = 0;
-		node->m_mapWidth = m_mapData.width;
-		node->m_mapHeight = m_mapData.height;
-		node->m_isometric = (m_mapData.isometric == 1);
-		if (node->m_isometric) {
-			node->m_centerX = m_mapData.isoOffsetX * m_mapData.tileWidth
-				+ (static_cast<u32>(m_mapData.tileWidth) >> 1);
-			node->m_centerY = -m_mapData.tileHeight >> 1;
-			node->setMargin(0, 0);
-		}
-
-		if (setupNode(node, true)) {
-			KLBDELETE(node);
-			node = NULL;
-		} else {
-			node->updateScroll(0, 0, false);
-		}
-	}
-	return node;
-}
-
-u32 CKLBMapAsset::getLayerCount() const {
-	u32 count = 0;
-	for (MapLayer* layer = m_mapData.layers; layer; layer = layer->next) {
-		++count;
-	}
-	return count;
-}
-
-bool CKLBMapAsset::getLayerInfo(MapLayerInfo& info, const char* name) const {
-	MapLayer* layer = m_mapData.layers;
-	while (layer && strcmp(layer->name, name) != 0) {
-		layer = layer->next;
-	}
-	if (!layer) {
-		return false;
-	}
-	info.x = layer->x;
-	info.y = layer->y;
-	info.height = layer->height;
-	info.width = layer->width;
-	info.sourceData = layer->sourceData;
+bool CKLBMapAsset::allocateTileBuffer() {
+	m_tileDataBuffer = new u16[0x10000];
 	return true;
 }
 
-u32 CKLBMapAsset::getObjectCount() const {
-	return m_objectCount;
-}
-
-const char* CKLBMapAsset::getObjectName(u32 index) const {
-	return index < m_objectCount ? m_objects[index]->name : NULL;
-}
-
-bool CKLBMapAsset::getObjectGeometry(
-	u32 index, s32& x, s32& y, s32& width, s32& height
-) const {
-	if (index < m_objectCount) {
-		MapObject* object = m_objects[index];
-		x = object->x;
-		y = object->y;
-		width = static_cast<s32>(object->id) - object->x;
-		height = static_cast<s32>(object->gid) - object->y;
-		return true;
+void CKLBMapAsset::scaleObjectsToTiles() {
+	MapObject** objects = m_objects;
+	if (!objects) {
+		return;
 	}
-	x = 0;
-	y = 0;
-	width = 0;
-	height = 0;
-	return false;
+	s32 tileHeight = m_mapData.tileHeight;
+	u32 index = 0;
+	while (index < m_objectCount) {
+		MapObject* object = objects[index++];
+		s32 x = object->x;
+		s32 y = object->y;
+		s32 right = static_cast<s32>(object->id) + x;
+		s32 bottom = static_cast<s32>(object->gid) + y;
+		object->x = x / tileHeight;
+		object->y = y / tileHeight;
+		object->id = static_cast<u32>(right / tileHeight);
+		object->gid = static_cast<u32>(bottom / tileHeight);
+	}
 }
 
-int CKLBMapAsset::read_null(void* context) {
-	return static_cast<CKLBMapAsset*>(context)->readNull();
-}
+int CKLBMapAsset::readStartMap() {
+	u16 depth = static_cast<u16>(m_mapDepth) + 1;
+	m_mapDepth = static_cast<s16>(depth);
+	s16 state = static_cast<s16>(m_state);
 
-int CKLBMapAsset::read_boolean(void* context, int value) {
-	return static_cast<CKLBMapAsset*>(context)->readBoolean(value);
-}
-
-int CKLBMapAsset::read_int(void* context, long long value) {
-	static_cast<CKLBMapAsset*>(context)->readInt(value);
+	if (state <= 3) {
+		if (state == S_LAYER) {
+			if (depth == 2) {
+				MapLayer* layer = new MapLayer();
+				m_currentLayer = layer;
+				layer->next = m_mapData.layers;
+				m_mapData.layers = layer;
+			}
+		} else if (state == S_NONE) {
+			m_state = S_TOP;
+		}
+	} else if (state == S_OBJECT) {
+		if (depth == 3) {
+			MapObject* object = new MapObject();
+			m_currentObject = object;
+			object->next = m_currentLayer->objects;
+			m_currentLayer->objects = object;
+		}
+	} else if (state == S_TILESET) {
+		if (depth == 2) {
+			MapTileset* tileset = new MapTileset();
+			m_currentTileset = tileset;
+			tileset->next = m_mapData.tilesets;
+			m_mapData.tilesets = tileset;
+		}
+		if (m_field == 0x1b) {
+			m_state = S_TILESET_PROPERTIES;
+		}
+	}
 	return 1;
-}
-
-int CKLBMapAsset::read_double(void* context, double value) {
-	return static_cast<CKLBMapAsset*>(context)->readDouble(value);
-}
-
-int CKLBMapAsset::read_string(void* context, const unsigned char* value, size_t length, int) {
-	static_cast<CKLBMapAsset*>(context)->readString(value, length);
-	return 1;
-}
-
-int CKLBMapAsset::read_start_map(void* context, unsigned int) {
-	static_cast<CKLBMapAsset*>(context)->readStartMap();
-	return 1;
-}
-
-int CKLBMapAsset::read_map_key(void* context, const unsigned char* key, size_t, int) {
-	static_cast<CKLBMapAsset*>(context)->readMapKey(key);
-	return 1;
-}
-
-int CKLBMapAsset::read_end_map(void* context) {
-	return static_cast<CKLBMapAsset*>(context)->readEndMap();
-}
-
-int CKLBMapAsset::read_start_array(void* context, unsigned int) {
-	return static_cast<CKLBMapAsset*>(context)->readStartArray();
-}
-
-int CKLBMapAsset::read_end_array(void* context) {
-	return static_cast<CKLBMapAsset*>(context)->readEndArray();
 }
 
 int CKLBMapAsset::readNull() {
@@ -762,43 +744,6 @@ int CKLBMapAsset::readString(const unsigned char* value, size_t length) {
 		m_currentObject->name =
 			registerString(string, stringLength);
 		break;
-	}
-	return 1;
-}
-
-int CKLBMapAsset::readStartMap() {
-	u16 depth = static_cast<u16>(m_mapDepth) + 1;
-	m_mapDepth = static_cast<s16>(depth);
-	s16 state = static_cast<s16>(m_state);
-
-	if (state <= 3) {
-		if (state == S_LAYER) {
-			if (depth == 2) {
-				MapLayer* layer = new MapLayer();
-				m_currentLayer = layer;
-				layer->next = m_mapData.layers;
-				m_mapData.layers = layer;
-			}
-		} else if (state == S_NONE) {
-			m_state = S_TOP;
-		}
-	} else if (state == S_OBJECT) {
-		if (depth == 3) {
-			MapObject* object = new MapObject();
-			m_currentObject = object;
-			object->next = m_currentLayer->objects;
-			m_currentLayer->objects = object;
-		}
-	} else if (state == S_TILESET) {
-		if (depth == 2) {
-			MapTileset* tileset = new MapTileset();
-			m_currentTileset = tileset;
-			tileset->next = m_mapData.tilesets;
-			m_mapData.tilesets = tileset;
-		}
-		if (m_field == 0x1b) {
-			m_state = S_TILESET_PROPERTIES;
-		}
 	}
 	return 1;
 }
@@ -960,16 +905,91 @@ int CKLBMapAsset::readStartArray() {
 	return 1;
 }
 
-int CKLBMapAsset::readEndArray() {
-	s16 depth = m_arrayDepth;
-	s16 state = static_cast<s16>(m_state);
 
-	if (depth == 1 && state < S_LAYER_DATA) {
-		if (state == S_LAYER || state == S_TILESET) {
-			m_state = S_TOP;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+int CKLBMapAsset::readEndArray() {
+	if (m_arrayDepth == 1 && (m_state == S_LAYER || m_state == S_TILESET)) {
+		m_state = S_TOP;
+	} else if (m_state == S_LAYER_DATA) {
+		if (m_field == 8 && m_arrayDepth == 2) {
+			if (m_dataCount) {
+				size_t byteCount =
+					static_cast<size_t>(m_dataCount) * sizeof(u16);
+				u16* layerData = static_cast<u16*>(malloc(byteCount));
+				m_currentLayer->data = layerData;
+				if (!layerData) {
+					return 0;
+				}
+				memcpy(layerData, m_tileDataBuffer, byteCount);
+			}
+			m_state = S_LAYER;
 		}
-	} else if (state == S_OBJECT) {
-		if (depth == 2) {
+	} else if (m_state == S_OBJECT) {
+		if (m_arrayDepth == 2) {
 			m_state = S_LAYER;
 			MapLayer* layer = m_currentLayer;
 			s32 objectCapacity = 0;
@@ -996,25 +1016,9 @@ int CKLBMapAsset::readEndArray() {
 			sortObjects(m_objects, objectCount);
 			m_objectCount = static_cast<u32>(objectCount);
 		}
-	} else if (state == S_LAYER_DATA) {
-		if (m_field == 8) {
-			if (depth == 2) {
-				if (m_dataCount) {
-					size_t byteCount =
-						static_cast<size_t>(m_dataCount) * sizeof(u16);
-					u16* layerData = static_cast<u16*>(malloc(byteCount));
-					m_currentLayer->data = layerData;
-					if (!layerData) {
-						return 0;
-					}
-					memcpy(layerData, m_tileDataBuffer, byteCount);
-				}
-				m_state = S_LAYER;
-			}
-		}
 	}
 
-	m_arrayDepth = depth - 1;
+	--m_arrayDepth;
 	return 1;
 }
 
@@ -1038,77 +1042,125 @@ void CKLBMapAsset::sortObjects(MapObject** objects, s32 count) const {
 	}
 }
 
-bool CKLBMapAsset::allocateTileBuffer() {
-	m_tileDataBuffer = new u16[0x10000];
+u32 CKLBMapAsset::getLayerCount() const {
+	u32 count = 0;
+	for (MapLayer* layer = m_mapData.layers; layer; layer = layer->next) {
+		++count;
+	}
+	return count;
+}
+
+bool CKLBMapAsset::setupNode(CKLBMapNode* node, bool allocateRenderColors) const {
+	u32 layerCount = getLayerCount();
+
+	node->m_layerCount = 0;
+	bool allocationFailed = false;
+	u32 tileCount = m_mapData.width * m_mapData.height;
+	for (MapLayer* layer = m_mapData.layers; layer; layer = layer->next) {
+		size_t colorBufferSize = tileCount;
+		colorBufferSize <<= 2;
+		u32 layerIndex = layerCount - node->m_layerCount - 1;
+		node->m_layerTileData[layerIndex] = layer->data;
+
+		if (allocateRenderColors) {
+			u32* renderColors =
+				static_cast<u32*>(malloc(colorBufferSize));
+			node->m_layerRenderCells[layerIndex] = renderColors;
+			if (!renderColors) {
+				allocationFailed = true;
+			} else {
+				u32 color =
+					(static_cast<u32>(layer->opacity * 255.0f) << 24)
+					| layer->color;
+				for (u32 index = 0; index < tileCount; ++index) {
+					renderColors[index] = color;
+				}
+			}
+		}
+		++node->m_layerCount;
+	}
+	return allocationFailed;
+}
+
+CKLBNode* CKLBMapAsset::createSubTree(u32 /*priorityBase*/) {
+	CKLBMapNode* node = KLBNEW(CKLBMapNode);
+	if (node) {
+		node->m_mapAsset = this;
+		node->m_tileWidth = m_mapData.tileWidth;
+		node->m_tileHeight = m_mapData.tileHeight;
+		node->m_layerCount = 0;
+		node->m_mapWidth = m_mapData.width;
+		node->m_mapHeight = m_mapData.height;
+		node->m_isometric = (m_mapData.isometric == 1);
+		if (node->m_isometric) {
+			node->m_centerX = m_mapData.isoOffsetX * m_mapData.tileWidth
+				+ (static_cast<u32>(m_mapData.tileWidth) >> 1);
+			node->m_centerY = -m_mapData.tileHeight >> 1;
+			node->setMargin(0, 0);
+		}
+
+		if (setupNode(node, true)) {
+			KLBDELETE(node);
+			node = NULL;
+		} else {
+			node->updateScroll(0, 0, false);
+		}
+	}
+	return node;
+}
+
+bool CKLBMapAsset::getLayerInfo(MapLayerInfo& info, const char* name) const {
+	MapLayer* layer = m_mapData.layers;
+	while (layer && strcmp(layer->name, name) != 0) {
+		layer = layer->next;
+	}
+	if (!layer) {
+		return false;
+	}
+	info.x = layer->x;
+	info.y = layer->y;
+	info.height = layer->height;
+	info.width = layer->width;
+	info.sourceData = layer->sourceData;
 	return true;
 }
 
-void CKLBMapAsset::scaleObjectsToTiles() {
-	MapObject** objects = m_objects;
-	if (!objects) {
-		return;
+u32 CKLBMapAsset::getObjectCount() const {
+	return m_objectCount;
+}
+
+const char* CKLBMapAsset::getObjectName(u32 index) const {
+	return index < m_objectCount ? m_objects[index]->name : NULL;
+}
+
+bool CKLBMapAsset::getObjectGeometry(
+	u32 index, s32& x, s32& y, s32& width, s32& height
+) const {
+	if (index < m_objectCount) {
+		MapObject* object = m_objects[index];
+		x = object->x;
+		y = object->y;
+		width = static_cast<s32>(object->id) - object->x;
+		height = static_cast<s32>(object->gid) - object->y;
+		return true;
 	}
-	s32 tileHeight = m_mapData.tileHeight;
-	u32 index = 0;
-	while (index < m_objectCount) {
-		MapObject* object = objects[index++];
-		s32 x = object->x;
-		s32 y = object->y;
-		s32 right = static_cast<s32>(object->id) + x;
-		s32 bottom = static_cast<s32>(object->gid) + y;
-		object->x = x / tileHeight;
-		object->y = y / tileHeight;
-		object->id = static_cast<u32>(right / tileHeight);
-		object->gid = static_cast<u32>(bottom / tileHeight);
-	}
+	x = 0;
+	y = 0;
+	width = 0;
+	height = 0;
+	return false;
 }
 
 u8 CKLBMapAssetPlugin::charHeader() {
 	return 'M';
 }
 
-CKLBAbstractAsset* CKLBMapAssetPlugin::loadAsset(
-	u8* stream,
-	size_t streamSize
-) {
-	static yajl_callbacks callbacks = {
-		CKLBMapAsset::read_null,
-		CKLBMapAsset::read_boolean,
-		CKLBMapAsset::read_int,
-		CKLBMapAsset::read_double,
-		NULL,
-		CKLBMapAsset::read_string,
-		CKLBMapAsset::read_start_map,
-		CKLBMapAsset::read_map_key,
-		CKLBMapAsset::read_end_map,
-		CKLBMapAsset::read_start_array,
-		CKLBMapAsset::read_end_array
-	};
-
-	CKLBMapAsset* asset = KLBNEW(CKLBMapAsset);
-	asset->allocateTileBuffer();
-
-	yajl_handle parser = yajl_alloc(&callbacks, NULL, asset);
-	yajl_config(parser, yajl_allow_comments, 1);
-
-	yajl_status status = yajl_parse(parser, stream, streamSize);
-	if (status != yajl_status_ok
-	|| yajl_complete_parse(parser) != yajl_status_ok) {
-		yajl_free(parser);
-		return NULL;
-	}
-
-	asset->buildSurfaceTable();
-	asset->buildLayerData();
-
-	asset->scaleObjectsToTiles();
-
-	yajl_free(parser);
-	return asset;
-}
-
 u32 CKLBMapAssetPlugin::getChunkID() {
 	return CHUNK_TAG('M', 'A', 'P', 'B');
+}
+
+const char* CKLBMapAssetPlugin::fileExtension() {
+	return ".json";
 }
 
 u32 CKLBMapAsset::getClassID() {

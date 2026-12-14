@@ -172,6 +172,81 @@ CKLBUIFreeVertItem::initCore(u32 order, float x, float y, const char* asset, flo
 	return true;
 }
 
+void
+CKLBUIFreeVertItem::setUV(CKLBImageAsset * pTex)
+{
+	if(!pTex) {
+		m_arrOriginalUV[0] = 0.0f;
+		m_arrOriginalUV[1] = 0.0f;
+		m_arrOriginalUV[2] = 1.0f;
+		m_arrOriginalUV[3] = 0.0f;
+		m_arrOriginalUV[4] = 1.0f;
+		m_arrOriginalUV[5] = 1.0f;
+		m_arrOriginalUV[6] = 0.0f;
+		m_arrOriginalUV[7] = 1.0f;
+		memcpy(m_arrUV, m_arrOriginalUV, sizeof(m_arrUV));
+		return;
+	}
+
+	klb_assertNull(pTex->hasStandardAttribute(CKLBImageAsset::IS_STANDARD_RECT), "Must use a standard rectangular image in FreeVertItem task.");
+
+	for(int i = 0; i < 4; i++) {
+		pTex->getUV(i, &m_arrUV[i * 2], &m_arrUV[i * 2 + 1]);
+		m_arrOriginalUV[i * 2]      = m_arrUV[i * 2];
+		m_arrOriginalUV[i * 2 + 1]  = m_arrUV[i * 2 + 1];
+	}
+}
+
+void 
+CKLBUIFreeVertItem::setVertXY(float* coord) 
+{
+	memcpy(m_arrVert, coord, 8 * sizeof(float));
+	assignVertices();
+}
+
+void
+CKLBUIFreeVertItem::notifyAssetUpdate(const char* assetName, CKLBAsset* asset)
+{
+	// Only the item displaying the reloaded source has to swap its texture:
+	// the atlas UVs move with it, so the retained normalized UVs are re-applied.
+	const char* source = m_pTex ? m_pTex->getFileSource() : NULL;
+	if(source && !strcmp(source, assetName)) {
+		m_pTex = (CKLBImageAsset *)asset;
+		setUV(m_pTex);
+		m_pDynSprite->setTexture(m_pTex);
+		setVertUV(m_arrLocalUV);
+	}
+}
+
+void CKLBUIFreeVertItem::setVertUV(float* uv, bool assign)
+{
+	/* 取り込んだ値をテクスチャ内ローカルの値から、
+		テクスチャアトラスレベルの値に変換する */
+	float right  = m_arrOriginalUV[2] - m_arrOriginalUV[0];
+	float bottom = m_arrOriginalUV[3] - m_arrOriginalUV[1];
+	float width  = m_arrOriginalUV[6] - m_arrOriginalUV[0];
+	float height = m_arrOriginalUV[7] - m_arrOriginalUV[1];
+	width  += right;
+	height += bottom;
+	float baseX  = m_arrOriginalUV[0];
+	float baseY  = m_arrOriginalUV[1];
+
+	for(int i = 0; i < 4; i++) {
+		float u = uv[i* 2];
+		float v = uv[i * 2 + 1];
+
+		// 負の値が指定された場合に、隣のテクスチャに割り込まないようにする処理。
+		// 指定された画像より左側にuvが動くとGLのテクスチャアトラス上で問題が生じることがある。
+
+        if(u < 0.0f) { u = 1.0f - u; }
+		if(v < 0.0f) { v = 1.0f - v; }
+
+		m_arrUV[i * 2]      = u * width + baseX;
+		m_arrUV[i * 2 + 1]  = v * height + baseY;
+	}
+	if(assign) { assignUV(); }
+}
+
 bool
 CKLBUIFreeVertItem::initUI(CLuaState& lua)
 {
@@ -197,6 +272,33 @@ CKLBUIFreeVertItem::initUI(CLuaState& lua)
 	} else { 
 		return initCore(lua.getInt(ARG_ORDER),x,y,asset,tmpVert); 
 	}
+}
+
+bool
+CKLBUIFreeVertItem::setVertices(CLuaState& lua, float* tmpDst)
+{
+	int i;
+	bool bResult = true;
+
+	// 頂点情報配列には、x,y,x,y,... のような形式で
+	// 頂点が格納されているので、それを読み取り内部の配列に格納する。
+	for(i = 0; i < 8; i++) {
+		lua.retInt(i + 1);
+		lua.tableGet();
+		if(lua.isNil(-1)) {
+			bResult = false;
+			lua.pop(1);
+			break;
+		}
+		float f = lua.getFloat(-1);
+		if(tmpDst) {
+			tmpDst[i] = f;
+		} else {
+			m_arrVert[i] = f;
+		}
+		lua.pop(1);
+	}
+	return bResult;
 }
 
 void
@@ -282,49 +384,6 @@ CKLBUIFreeVertItem::commandUI(CLuaState& lua, int argc, int cmd)
 	return ret;
 }
 
-void 
-CKLBUIFreeVertItem::setVertColors(u32* colors) 
-{
-	memcpy(m_arrColor, colors, 4 * sizeof(u32));
-	assignVertColors();
-}
-
-void CKLBUIFreeVertItem::setVertUV(float* uv, bool assign)
-{
-	/* 取り込んだ値をテクスチャ内ローカルの値から、
-		テクスチャアトラスレベルの値に変換する */
-	float right  = m_arrOriginalUV[2] - m_arrOriginalUV[0];
-	float bottom = m_arrOriginalUV[3] - m_arrOriginalUV[1];
-	float width  = m_arrOriginalUV[6] - m_arrOriginalUV[0];
-	float height = m_arrOriginalUV[7] - m_arrOriginalUV[1];
-	width  += right;
-	height += bottom;
-	float baseX  = m_arrOriginalUV[0];
-	float baseY  = m_arrOriginalUV[1];
-
-	for(int i = 0; i < 4; i++) {
-		float u = uv[i* 2];
-		float v = uv[i * 2 + 1];
-
-		// 負の値が指定された場合に、隣のテクスチャに割り込まないようにする処理。
-		// 指定された画像より左側にuvが動くとGLのテクスチャアトラス上で問題が生じることがある。
-
-        if(u < 0.0f) { u = 1.0f - u; }
-		if(v < 0.0f) { v = 1.0f - v; }
-
-		m_arrUV[i * 2]      = u * width + baseX;
-		m_arrUV[i * 2 + 1]  = v * height + baseY;
-	}
-	if(assign) { assignUV(); }
-}
-
-void 
-CKLBUIFreeVertItem::setVertXY(float* coord) 
-{
-	memcpy(m_arrVert, coord, 8 * sizeof(float));
-	assignVertices();
-}
-
 bool
 CKLBUIFreeVertItem::setVertColors(CLuaState& lua)
 {
@@ -359,7 +418,7 @@ CKLBUIFreeVertItem::setVertColors(CLuaState& lua)
 }
 
 bool
-CKLBUIFreeVertItem::setVertices(CLuaState& lua, float* tmpDst)
+CKLBUIFreeVertItem::setArrUV(CLuaState& lua)
 {
 	int i;
 	bool bResult = true;
@@ -374,54 +433,18 @@ CKLBUIFreeVertItem::setVertices(CLuaState& lua, float* tmpDst)
 			lua.pop(1);
 			break;
 		}
-		float f = lua.getFloat(-1);
-		if(tmpDst) {
-			tmpDst[i] = f;
-		} else {
-			m_arrVert[i] = f;
-		}
+		m_arrLocalUV[i] = lua.getFloat(-1);
 		lua.pop(1);
 	}
+	setVertUV(m_arrLocalUV, bResult);
 	return bResult;
 }
 
-void
-CKLBUIFreeVertItem::setUV(CKLBImageAsset * pTex)
+void 
+CKLBUIFreeVertItem::setVertColors(u32* colors) 
 {
-	if(!pTex) {
-		m_arrOriginalUV[0] = 0.0f;
-		m_arrOriginalUV[1] = 0.0f;
-		m_arrOriginalUV[2] = 1.0f;
-		m_arrOriginalUV[3] = 0.0f;
-		m_arrOriginalUV[4] = 1.0f;
-		m_arrOriginalUV[5] = 1.0f;
-		m_arrOriginalUV[6] = 0.0f;
-		m_arrOriginalUV[7] = 1.0f;
-		memcpy(m_arrUV, m_arrOriginalUV, sizeof(m_arrUV));
-		return;
-	}
-
-	klb_assertNull(pTex->hasStandardAttribute(CKLBImageAsset::IS_STANDARD_RECT), "Must use a standard rectangular image in FreeVertItem task.");
-
-	for(int i = 0; i < 4; i++) {
-		pTex->getUV(i, &m_arrUV[i * 2], &m_arrUV[i * 2 + 1]);
-		m_arrOriginalUV[i * 2]      = m_arrUV[i * 2];
-		m_arrOriginalUV[i * 2 + 1]  = m_arrUV[i * 2 + 1];
-	}
-}
-
-void
-CKLBUIFreeVertItem::notifyAssetUpdate(const char* assetName, CKLBAsset* asset)
-{
-	// Only the item displaying the reloaded source has to swap its texture:
-	// the atlas UVs move with it, so the retained normalized UVs are re-applied.
-	const char* source = m_pTex ? m_pTex->getFileSource() : NULL;
-	if(source && !strcmp(source, assetName)) {
-		m_pTex = (CKLBImageAsset *)asset;
-		setUV(m_pTex);
-		m_pDynSprite->setTexture(m_pTex);
-		setVertUV(m_arrLocalUV);
-	}
+	memcpy(m_arrColor, colors, 4 * sizeof(u32));
+	assignVertColors();
 }
 
 void
@@ -452,41 +475,4 @@ CKLBUIFreeVertItem::setVertices()
 		int idx = ms_indices[i];
 		m_pDynSprite->setVertexXY(i, m_arrVert[idx * 2], m_arrVert[idx * 2 + 1]);
 	}
-}
-
-void
-CKLBUIFreeVertItem::setUV()
-{
-	// 4頂点分の座標値が頂点配列に格納されているので、
-	// それをDynSpriteに設定する。
-
-	// DynSpriteは三角形二つ分なので、合計6頂点。
-	for(int i = 0; i < 6; i++) {
-		int idx = ms_indices[i];
-		m_pDynSprite->setVertexUV(i, m_arrUV[idx * 2], m_arrUV[idx * 2 + 1]);
-	}
-	getNode()->markUpMatrix();
-}
-
-bool
-CKLBUIFreeVertItem::setArrUV(CLuaState& lua)
-{
-	int i;
-	bool bResult = true;
-
-	// 頂点情報配列には、x,y,x,y,... のような形式で
-	// 頂点が格納されているので、それを読み取り内部の配列に格納する。
-	for(i = 0; i < 8; i++) {
-		lua.retInt(i + 1);
-		lua.tableGet();
-		if(lua.isNil(-1)) {
-			bResult = false;
-			lua.pop(1);
-			break;
-		}
-		m_arrLocalUV[i] = lua.getFloat(-1);
-		lua.pop(1);
-	}
-	setVertUV(m_arrLocalUV, bResult);
-	return bResult;
 }

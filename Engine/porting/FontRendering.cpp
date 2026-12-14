@@ -20,7 +20,7 @@
 #include "utf8.h"
 
 // Prototype to avoid warning.
-void test();
+static void test();
 
 class FntDebug {
 public:
@@ -33,6 +33,7 @@ private:
 //   Global Static Variables
 // ==========================================================================================
 
+bool s_nativeFont;
 /*static*/ CharDictionnary	CharDictionnary::s_dicoArray[DICO_ELEMENT_COUNT];
 /*static*/ u16				CharDictionnary::s_freeList = 0xFFFF;
 /*static*/ u16				CharDictionnary::s_usedList = 0xFFFF;
@@ -52,13 +53,16 @@ private:
 /*static*/ u32				FontObject::s_textCapacity	= 0;
 /*static*/ bool				FontObject::s_useHinting		= true;
 
-static bool s_nativeFont;
 
 /*static*/ MemoryBlock*		MemoryBlock::s_blockList	= NULL;
 /*static*/ u16				MemoryBlock::s_blockCounter	= 0;
 
-void IPlatformRequest::setNativeFont(bool native) {
-	s_nativeFont = native;
+bool IPlatformRequest::registerFont(const char* logicalName, const char* physicalFont, bool asDefault, bool useHinting) {
+	return FontObject::registerFont(logicalName, physicalFont, asDefault, useHinting) | m_bNoDefaultFont;
+}
+
+bool IPlatformRequest::registerFont(const char* logicalName, const char* fallbackName) {
+	return FontObject::registerFont(logicalName, fallbackName);
 }
 
 void* IPlatformRequest::getFont(int size, const char* fontName, u32 type) {
@@ -80,10 +84,7 @@ void IPlatformRequest::deleteFontResource(void* font) {
 	}
 }
 
-bool IPlatformRequest::renderText(const char* text, void* font, u32 color,
-								  u16 width, u16 height, u8* buffer,
-								  s16 stride, s16 baseX, s16 baseY,
-								  u32 pixelBytes, float scaleX, float scaleY) {
+bool IPlatformRequest::renderText(const char* text, void* font, u32 color, u16 width, u16 height, u8* buffer, s16 stride, s16 baseX, s16 baseY, u32 pixelBytes, float scaleX, float scaleY) {
 	if(s_nativeFont) {
 		s_nativeFont = false;
 		IFontIF* system = static_cast<IFontIF*>(getFontSystem());
@@ -93,14 +94,12 @@ bool IPlatformRequest::renderText(const char* text, void* font, u32 color,
 	}
 	FontObject* fontObject = static_cast<FontObject*>(font);
 	if(fontObject) {
-		fontObject->renderText(baseX, baseY, text, buffer, color,
-							   width, height, stride, pixelBytes, scaleX, scaleY);
+		fontObject->renderText(baseX, baseY, text, buffer, color, width, height, stride, pixelBytes, scaleX, scaleY);
 	}
 	return true;
 }
 
-bool IPlatformRequest::getTextInfo(const char* text, void* font, STextInfo* info,
-								   float scaleX, float scaleY) {
+bool IPlatformRequest::getTextInfo(const char* text, void* font, STextInfo* info, float scaleX, float scaleY) {
 	if(s_nativeFont) {
 		s_nativeFont = false;
 		IFontIF* system = static_cast<IFontIF*>(getFontSystem());
@@ -126,6 +125,10 @@ bool IPlatformRequest::getTextInfo(const char* text, void* font, STextInfo* info
 
 int g_checkCount = 0;
 int g_counterChar;
+
+void IPlatformRequest::setNativeFont(bool native) {
+	s_nativeFont = native;
+}
 
 void FntDebug::check() {
 	/*
@@ -172,9 +175,6 @@ void FntDebug::checkTreeRec(u32 depth, u32 idx, u32 code) {
 	} else {
 		CharCache* pChar = &CharCache::s_cacheArray[idx];
 		if (pChar->m_unicode != code) {
-			// A leaf is reached after consuming all eight Unicode nibbles.
-			// Its cache entry must therefore retain the same reconstructed code.
-			// Any mismatch means the dictionary traversal no longer identifies it.
 			klb_assertAlways(" Adr Code : %08X <-> Char : %08X\n", code, pChar->m_unicode);
 		} else {
 //			printf(" Char : %08X\n", code);
@@ -201,7 +201,7 @@ namespace FontSystem {
 	}
 } // end FontSystem
 
-/*static*/ void test() {
+static void test() {
 	FontObject::test();
 	CharDictionnary::test();
 	MemoryBlock::test();
@@ -696,13 +696,18 @@ CharDictionnary::CharDictionnary()
 	s_useHinting = false;
 }
 
-bool IPlatformRequest::registerFont(const char* logicalName, const char* fallbackName) {
-	return FontObject::registerFont(logicalName, fallbackName);
-}
-
-bool IPlatformRequest::registerFont(const char* logicalName, const char* physicalFont,
-									bool asDefault, bool useHinting) {
-	return FontObject::registerFont(logicalName, physicalFont, asDefault, useHinting) | m_bNoDefaultFont;
+bool FontObject::ensureTextCapacity(u32 required) {
+	if (s_textCapacity < required) {
+		required++;
+		u32* codepoints = KLBNEWA(u32, required);
+		u32* formatting = KLBNEWA(u32, required);
+		KLBDELETEA(s_textCodepoints);
+		KLBDELETEA(s_textFormatting);
+		s_textCodepoints = codepoints;
+		s_textFormatting = formatting;
+		s_textCapacity = required;
+	}
+	return true;
 }
 
 /*static*/ bool FontObject::registerFont(const char* logicalName, const char* fallbackName) {
@@ -896,11 +901,6 @@ FontObject::~FontObject()
 
 	KLBDELETEA(m_name);
 	m_name = NULL;
-}
-
-float FontObject::getAscent() {
-	FT_Size_Metrics* met = &this->m_face->size->metrics;
-	return (float)(met->ascender >> 6);
 }
 
 FT_GlyphSlot FontObject::renderChar(u32 unicode, s32 scaleX, s32 scaleY, FontObject** selectedFont) {
@@ -1360,13 +1360,14 @@ void FontObject::renderText	(s32 x, s32 y, const char* text, u8* Buffer8888, u32
 void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, float scaleY) {
 	s32 fixedScaleX = (s32)(scaleX * 16384.0f);
 
-	size_t charCount = s_textCapacity;
+	size_t charCount;
 	u32* codepoints;
 	u32* formatting;
 	s32 conversionResult;
 	for (;;) {
 		codepoints = s_textCodepoints;
 		formatting = s_textFormatting;
+		charCount = s_textCapacity;
 		conversionResult = wind_utf8ucs4(text, codepoints, formatting, &charCount);
 		if (conversionResult == WIND_ERR_INVALID_UTF8) {
 			break;
@@ -1375,7 +1376,6 @@ void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, 
 			break;
 		}
 		ensureTextCapacity(strlen(text));
-		charCount = s_textCapacity;
 	}
 
 	if (conversionResult != 0) {
@@ -1398,17 +1398,16 @@ void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, 
 	s32 roundedDescender26_6 = descender26_6 + 31;
 
 	s32 currX = 0;
+	bool hasOutline = false;
 	u32 baseFontCharacters = 0;
 	u32 fallbackCharacters = 0;
-	float fallbackHeight;
-	float fallbackAscent;
-	float fallbackDescent;
-	bool hasOutline = false;
+	STextInfo fallbackInfo;
 
 	for (u32 n = 0; n < (u32)charCount; n++) {
 		u32 charcode = codepoints[n];
-		if (charcode == '{' && result->parseInlineFormatting
-			&& codepoints[n + 1] == 'b') {
+		bool parseInlineFormatting = result->parseInlineFormatting;
+		bool isFormatTag = (charcode == '{') && parseInlineFormatting;
+		if (isFormatTag && codepoints[n + 1] == 'b') {
 			u8 format = (u8)codepoints[n + 2];
 			bool validFormat = ((format >= '0') && (format <= '9'))
 				|| ((format >= 'X') && (format <= 'Z'))
@@ -1442,9 +1441,9 @@ void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, 
 				s32 roundedFallbackAscender = fallbackAscender + 31;
 				s32 fallbackDescender = (s32)(fallbackMetrics->descender * scaleY);
 				s32 roundedFallbackDescender = fallbackDescender + 31;
-				fallbackHeight = (float)((roundedFallbackAscender - roundedFallbackDescender + 63) >> 6);
-				fallbackAscent = (float)(roundedFallbackAscender >> 6);
-				fallbackDescent = (float)(roundedFallbackDescender >> 6);
+				fallbackInfo.height = (float)((roundedFallbackAscender - roundedFallbackDescender + 63) >> 6);
+				fallbackInfo.ascent = (float)(roundedFallbackAscender >> 6);
+				fallbackInfo.descent = (float)(roundedFallbackDescender >> 6);
 				fallbackCharacters++;
 			}
 
@@ -1461,15 +1460,15 @@ void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, 
 	if (fallbackCharacters) {
 		if (baseFontCharacters) {
 			result->height = (float)((roundedAscender26_6 - roundedDescender26_6 + 63) >> 6);
-			result->height = (result->height > fallbackHeight) ? result->height : fallbackHeight;
+			result->height = (result->height > fallbackInfo.height) ? result->height : fallbackInfo.height;
 			result->ascent = (float)(roundedAscender26_6 >> 6);
-			result->ascent = (result->ascent > fallbackAscent) ? result->ascent : fallbackAscent;
+			result->ascent = (result->ascent > fallbackInfo.ascent) ? result->ascent : fallbackInfo.ascent;
 			result->descent = (float)(roundedDescender26_6 >> 6);
-			result->descent = (result->descent > fallbackDescent) ? result->descent : fallbackDescent;
+			result->descent = (result->descent > fallbackInfo.descent) ? result->descent : fallbackInfo.descent;
 		} else {
-			result->height = fallbackHeight;
-			result->ascent = fallbackAscent;
-			result->descent = fallbackDescent;
+			result->height = fallbackInfo.height;
+			result->ascent = fallbackInfo.ascent;
+			result->descent = fallbackInfo.descent;
 		}
 	} else {
 		result->height = (float)((roundedAscender26_6 - roundedDescender26_6 + 63) >> 6);
@@ -1482,19 +1481,5 @@ void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, 
 	float outlineExtraHeight = hasOutline ? 1.0f : 0.0f;
 	result->height += outlineExtraHeight;
 	result->outlineExtraHeight = outlineExtraHeight;
-}
-
-bool FontObject::ensureTextCapacity(u32 required) {
-	if (s_textCapacity < required) {
-		required++;
-		u32* codepoints = KLBNEWA(u32, required);
-		u32* formatting = KLBNEWA(u32, required);
-		KLBDELETEA(s_textCodepoints);
-		KLBDELETEA(s_textFormatting);
-		s_textCodepoints = codepoints;
-		s_textFormatting = formatting;
-		s_textCapacity = required;
-	}
-	return true;
 }
 

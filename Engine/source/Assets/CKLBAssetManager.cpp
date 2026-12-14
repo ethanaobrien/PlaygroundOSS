@@ -1,19 +1,4 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "CKLBAsset.h"
+﻿#include "CKLBAsset.h"
 #include "mem.h"
 #include "Dictionnary.h"
 #include "CPFInterface.h"
@@ -23,6 +8,7 @@
 #include "CKLBDataHandler.h"
 #include "CKLBDrawTask.h"
 #include "CKLBTask.h"
+#include "CKLBTexturePacker.h"
 
 extern void KLBUnregisterObjectName(void* object, const char* className);
 extern void KLBRegisterObjectName(void* object, const char* className, int flags);
@@ -63,29 +49,43 @@ CKLBAssetManager::~CKLBAssetManager()
 }
 
 void
-CKLBAssetManager::setAssetNotFoundEnable(bool enable)
+CKLBAssetManager::_release()
 {
-	m_assetNotFoundEnable = enable;
-}
+	IKLBAssetPlugin* pList = m_pAssetDecoders;
 
-void
-CKLBAssetManager::setKeepLinkStream(bool enable)
-{
-	m_keepLinkStream = enable;
-}
+	while (pList) {
+		IKLBAssetPlugin* next = pList->m_pNext;
+		KLBDELETE(pList);
+		pList = next;
+	}
 
-void
-CKLBAssetManager::setLastNotFoundName(const char* asset)
-{
+	m_pAssetDecoders = NULL;
+
+	if (m_assetRecord) {
+#if defined(DEBUG_MEMORY)
+		for (int n = 0; n < m_maxAssetEntry; n++) {
+			if (m_assetRecord[n].m_isFree == false) {
+				klb_assertAlways("Asset Leak : %s.", m_assetRecord[n].m_pAsset->m_pName);
+			}
+		}
+#endif
+		KLBDELETEA(m_assetRecord);
+		m_assetRecord = NULL;
+	}
+
+	KLBDELETEA(m_loadBuffer);
+	m_loadBuffer = NULL;
+	m_loadBufferSize = 0;
+
+	KLBDELETEA(m_placeHolderAsset);
+	m_placeHolderAsset = NULL;
+	KLBDELETEA(m_assetNotFoundCallback);
+	m_assetNotFoundCallback = NULL;
 	KLBDELETEA(m_lastAssetPath);
 	m_lastAssetPath = NULL;
-	m_lastAssetPath = CKLBUtility::copyString(asset);
-}
 
-const char*
-CKLBAssetManager::getLastNotFoundName()
-{
-	return m_lastAssetPath;
+	KLBDELETE(m_dictionnary);
+	m_dictionnary = NULL;
 }
 
 u8*
@@ -195,77 +195,17 @@ CKLBAssetManager::freeAssetSlot(u16 index)
 	}
 }
 
+void
+CKLBAssetManager::removeSearchEntry(const char* name)
+{
+	m_dictionnary->remove(name);
+}
+
 void 
 CKLBAssetManager::registerAsset(CKLBAbstractAsset* pAsset) 
 {
 	klb_assertNull(pAsset, "null pointer");
 	pAsset->m_assetID	= allocateAssetSlot(pAsset);
-}
-
-bool
-CKLBAssetManager::setPlaceHolder(const char* asset)
-{
-	m_placeHolderActive = true;
-	KLBDELETEA(m_placeHolderAsset);
-	m_placeHolderAsset = NULL;
-
-	if (asset && strncmp(asset, "asset://", 8) == 0) {
-		m_placeHolderAsset = (char*)CKLBUtility::copyString(asset);
-		return m_placeHolderAsset != NULL;
-	}
-	return false;
-}
-
-bool
-CKLBAssetManager::setAssetNotFoundHandler(const char* callback)
-{
-	KLBDELETEA(m_assetNotFoundCallback);
-	m_assetNotFoundCallback = NULL;
-	if (callback) {
-		m_assetNotFoundCallback = CKLBUtility::copyString(callback);
-		return m_assetNotFoundCallback != NULL;
-	}
-	return false;
-}
-
-void
-CKLBAssetManager::_release()
-{
-	IKLBAssetPlugin* pList = m_pAssetDecoders;
-
-	while (pList) {
-		IKLBAssetPlugin* next = pList->m_pNext;
-		KLBDELETE(pList);
-		pList = next;
-	}
-
-	m_pAssetDecoders = NULL;
-
-	if (m_assetRecord) {
-#if defined(DEBUG_MEMORY)
-		for (int n = 0; n < m_maxAssetEntry; n++) {
-			if (m_assetRecord[n].m_isFree == false) {
-				klb_assertAlways("Asset Leak : %s.", m_assetRecord[n].m_pAsset->m_pName);
-			}
-		}
-#endif
-		KLBDELETEA(m_assetRecord);
-		m_assetRecord = NULL;
-	}
-
-	KLBDELETEA(m_loadBuffer);
-	m_loadBuffer = NULL;
-	m_loadBufferSize = 0;
-
-	KLBDELETEA(m_placeHolderAsset);
-	m_placeHolderAsset = NULL;
-	KLBDELETEA(m_assetNotFoundCallback);
-	m_assetNotFoundCallback = NULL;
-	KLBDELETEA(m_lastAssetPath);
-	m_lastAssetPath = NULL;
-
-	KLBDELETE(m_dictionnary);
-	m_dictionnary = NULL;
 }
 
 bool 
@@ -310,7 +250,53 @@ CKLBAssetManager::setMainThreadTexture(CKLBTextureAsset* pTexAsset, GLenum pixel
 	m_ThreadWait = false;
 }
 
-#include "CKLBTexturePacker.h"
+void
+CKLBAssetManager::checkAsync(bool asyncMode)
+{
+	if (asyncMode == m_AsyncMode) {
+		//
+		// Sync with Sync mode.
+		// Async with Async mode.
+		// Go through...
+		//
+	} else {
+		// Trying to do a sync while async mode.
+		// Trying to do an async mode while async not activated (never happens)
+		while (asyncMode != m_AsyncMode) {
+			// Main thread is locked until thread finishes.
+			// --> Possible deadlock here, allow unmatching loading if threadWait Flag activated
+			if (m_ThreadWait == true) {
+				break;
+			}
+		}
+	}
+}
+
+bool
+CKLBAssetManager::setPlaceHolder(const char* asset)
+{
+	m_placeHolderActive = true;
+	KLBDELETEA(m_placeHolderAsset);
+	m_placeHolderAsset = NULL;
+
+	if (asset && strncmp(asset, "asset://", 8) == 0) {
+		m_placeHolderAsset = (char*)CKLBUtility::copyString(asset);
+		return m_placeHolderAsset != NULL;
+	}
+	return false;
+}
+
+bool
+CKLBAssetManager::setAssetNotFoundHandler(const char* callback)
+{
+	KLBDELETEA(m_assetNotFoundCallback);
+	m_assetNotFoundCallback = NULL;
+	if (callback) {
+		m_assetNotFoundCallback = CKLBUtility::copyString(callback);
+		return m_assetNotFoundCallback != NULL;
+	}
+	return false;
+}
 
 void
 CKLBAssetManager::unloadAsset() {
@@ -381,12 +367,25 @@ CKLBAssetManager::restoreAsset() {
 	}
 }
 
+void
+CKLBAssetManager::setLastNotFoundName(const char* asset)
+{
+	KLBDELETEA(m_lastAssetPath);
+	m_lastAssetPath = NULL;
+	m_lastAssetPath = CKLBUtility::copyString(asset);
+}
+
+const char*
+CKLBAssetManager::getLastNotFoundName()
+{
+	return m_lastAssetPath;
+}
+
 CKLBAbstractAsset*
 CKLBAssetManager::loadAssetByFileName(const char* fileName, IKLBAssetPlugin* plugin, bool noStream, bool asyncLoad) {
 	checkAsync(asyncLoad);
 	klb_assert(fileName, "Null file name");
 
-	// Resolve the abstract asset name before opening a backing stream.
 	// FileName to Abstract Asset Name
 	// Search -> OK return asset
 	// else openStream...
@@ -403,6 +402,10 @@ CKLBAssetManager::loadAssetByFileName(const char* fileName, IKLBAssetPlugin* plu
 				m_lastAssetPath = NULL;
 				m_lastAssetPath = CKLBUtility::copyString(url);
 			}
+
+
+
+
 
 			if (noStream) {
 				const char* abstractName = CKLBUtility::copyString(url);
@@ -426,18 +429,19 @@ CKLBAssetManager::loadAssetByFileName(const char* fileName, IKLBAssetPlugin* plu
 				m_currentLoadingFile = fileName;
 				IReadStream * pStream = pfif.openReadStream(fileName, pfif.useEncryption(), 14);
 				bool bResult;
-				if (pStream && pStream->getStatus() == IReadStream::NORMAL) {
-					bResult = loadAssetStream(pStream, (CKLBAbstractAsset **)&pAsset, plugin, asyncLoad);
-				} else if (pStream && pStream->getStatus() == IReadStream::NOT_FOUND
-				        && handleAssetNotFound(fileName, &pAsset)) {
+				if(!pStream || pStream->getStatus() != IReadStream::NORMAL) {
+					if (!pStream || pStream->getStatus() != IReadStream::NOT_FOUND
+					|| !handleAssetNotFound(fileName, &pAsset)) {
+						delete pStream;
+						m_currentLoadingFile = NULL;
+						if (m_assetNotFoundEnable) {
+							klb_assertAlways("Asset loader fail file %s", fileName);
+						}
+						return 0;
+					}
 					bResult = true;
 				} else {
-					delete pStream;
-					m_currentLoadingFile = NULL;
-					if (m_assetNotFoundEnable) {
-						klb_assertAlways("Asset loader fail file %s", fileName);
-					}
-					return 0;
+					bResult = loadAssetStream(pStream, (CKLBAbstractAsset **)&pAsset, plugin, asyncLoad);
 				}
 				m_currentLoadingFile = NULL;
 				delete pStream;
@@ -445,6 +449,8 @@ CKLBAssetManager::loadAssetByFileName(const char* fileName, IKLBAssetPlugin* plu
 					return NULL;
 				}
 			}
+
+
 		} else {
 			pAsset = m_assetRecord[entry].m_pAsset;
 		}
@@ -458,12 +464,6 @@ CKLBAssetManager::loadAssetByFileName(const char* fileName, IKLBAssetPlugin* plu
 
 			Asset support loading in both system with priority on external and should fit all needs.
 
-			The dictionary is shared by streamed and directly loaded assets.
-			Accepting arbitrary paths here would make registration order
-			select which backing resource owns a common abstract name.
-			Restricting this entry point to asset URLs keeps that lookup
-			policy deterministic for every plugin.
-
 		 */
 		klb_assertAlways("Asset loader is not supporting other path than asset:// (not %s) for now.", fileName);
 	}
@@ -473,6 +473,15 @@ CKLBAssetManager::loadAssetByFileName(const char* fileName, IKLBAssetPlugin* plu
 	}
 	return pAsset;
 }
+
+
+
+
+
+
+
+
+
 
 bool
 CKLBAssetManager::loadAssetStream(IReadStream* pReadStream, CKLBAbstractAsset** ppAsset, IKLBAssetPlugin* plugIn, bool useAsync)
@@ -488,38 +497,27 @@ CKLBAssetManager::loadAssetStream(IReadStream* pReadStream, CKLBAbstractAsset** 
 		int size = pReadStream->getSize() - pReadStream->getPosition();
 		if (size) {
 			u8* pBuffer = getLoadBuffer(size);
-			klb_assert(pBuffer, "null pointer");
-			if (pReadStream->readBlock(pBuffer, size)) {
+			klb_assert(pBuffer, "Alloc error");
+			if (pReadStream->readBlock(pBuffer, size))
 				res = loadAsset(pBuffer, size, ppAsset, plugIn,useAsync);
-			}
 		}
 	} else if (m_assetNotFoundEnable) {
-		klb_assertAlways("File not found or invalid stream");
+		klb_assertAlways("Null stream or invalid stream");
 	}
 
 	return res;
 };
 
 void
-CKLBAssetManager::checkAsync(bool asyncMode)
+CKLBAssetManager::setAssetNotFoundEnable(bool enable)
 {
-	if (asyncMode == m_AsyncMode) {
-		//
-		// Sync with Sync mode.
-		// Async with Async mode.
-		// Go through...
-		//
-	} else {
-		// Trying to do a sync while async mode.
-		// Trying to do an async mode while async not activated (never happens)
-		while (asyncMode != m_AsyncMode) {
-			// Main thread is locked until thread finishes.
-			// --> Possible deadlock here, allow unmatching loading if threadWait Flag activated
-			if (m_ThreadWait == true) {
-				break;
-			}
-		}
-	}
+	m_assetNotFoundEnable = enable;
+}
+
+void
+CKLBAssetManager::setKeepLinkStream(bool enable)
+{
+	m_keepLinkStream = enable;
 }
 
 bool
@@ -545,55 +543,57 @@ CKLBAssetManager::handleAssetNotFound(const char* fileName, CKLBAbstractAsset** 
 	return false;
 }
 
-// =========================================================================
-/* NO DICO
-bool CKLBAbstractAsset::include(const char* name)
-{
-	return (m_pName && (strcmp(name, m_pName) == 0));
-}*/
 
-void
-CKLBAssetManager::addSearchEntry(CKLBAbstractAsset* pAsset)
-{
-	m_dictionnary->add(pAsset->getName(),pAsset);
-}
 
-void
-CKLBAssetManager::addSearchSubEntry(CKLBAbstractAsset* pAsset, const char* name)
-{
-	m_dictionnary->add(name, pAsset);
-}
 
-void
-CKLBAssetManager::removeSearchEntry(const char* name)
-{
-	m_dictionnary->remove(name);
-}
 
-const CKLBAbstractAsset*
-CKLBAssetManager::findAsset(const char* name)
-{
-	return static_cast<const CKLBAbstractAsset*>(m_dictionnary->find(name));
-}
 
-/**
- * Load an asset from a complete in-memory stream.
- *
- * LINK chunks resolve an existing asset; ordinary chunks use a decoder.
- * ppAsset receives the resolved or decoded asset when requested.
- * Successful decodes are registered with the manager.
- * useAsync must agree with the manager's active loading mode.
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 bool
 CKLBAssetManager::loadAsset(u8* stream, size_t streamSize, CKLBAbstractAsset** ppAsset, IKLBAssetPlugin* plugIn, bool useAsync)
 {
-	if (useAsync != m_AsyncMode) {
-		while (useAsync != m_AsyncMode) {
-			if (m_ThreadWait) {
-				break;
-			}
-		}
-	}
+	checkAsync(useAsync);
 
 	bool noError = true;
 	klb_assertNull(stream, "null pointer");
@@ -690,6 +690,7 @@ CKLBAssetManager::loadAsset(u8* stream, size_t streamSize, CKLBAbstractAsset** p
 					streamSize, pluginType32, plugIn ? "false" : "true", m_currentLoadingFile ? m_currentLoadingFile : "NULL");
 				if (pAsset) {
 					this->registerAsset(pAsset);
+					// printf("LOAD TEXTURE : %s [Slot %i]\n",m_currentLoadingFile, pAsset->getAssetID());
 					if (ppAsset) {
 						*ppAsset = pAsset;
 					}
@@ -704,7 +705,6 @@ CKLBAssetManager::loadAsset(u8* stream, size_t streamSize, CKLBAbstractAsset** p
 				}
 			}
 		} else {
-			// A supplied plugin decodes the whole remaining stream directly.
 			CKLBAbstractAsset* pAsset = plugIn->loadAsset(stream, streamSize);
 			klb_assert(pAsset, "could not load/allocate asset");
 			if (pAsset) {
@@ -733,6 +733,25 @@ CKLBAssetManager::freeAsset(u16 assetID)
 		CKLBAbstractAsset* pAsset = this->freeAssetSlot(assetID);
 		KLBDELETE(pAsset);	// Also free memory slot if any or reference count.
 	}
+}
+
+// =========================================================================
+/* NO DICO
+bool CKLBAbstractAsset::include(const char* name)
+{
+	return (m_pName && (strcmp(name, m_pName) == 0));
+}*/
+
+void
+CKLBAssetManager::addSearchEntry(CKLBAbstractAsset* pAsset)
+{
+	m_dictionnary->add(pAsset->getName(),pAsset);
+}
+
+void
+CKLBAssetManager::addSearchSubEntry(CKLBAbstractAsset* pAsset, const char* name)
+{
+	m_dictionnary->add(name, pAsset);
 }
 
 u16 
@@ -804,6 +823,27 @@ retry:
 	return NULL_IDX;
 }
 
+const CKLBAbstractAsset*
+CKLBAssetManager::findAsset(const char* name)
+{
+	return static_cast<const CKLBAbstractAsset*>(m_dictionnary->find(name));
+}
+
+
+
+
+const char*
+CKLBAssetManager::getAssetNameFromID(u16 assetID)
+{
+	if (assetID < this->m_maxAssetEntry) {
+		klb_assertNull(this->m_assetRecord[assetID].m_isFree == false, "already free");
+		return this->m_assetRecord[assetID].m_pAsset->m_pName;
+	} else {
+		klb_assertAlways( "invalid assetID");
+	}
+	return NULL;
+}
+
 void
 CKLBAssetManager::assetReplaceMarking(u16 assetID)
 {
@@ -828,18 +868,6 @@ bool
 CKLBAssetManager::isReplaceMarked(u16 assetID) 
 {
 	return this->m_assetRecord[assetID].m_pAsset->m_marked;
-}
-
-const char*
-CKLBAssetManager::getAssetNameFromID(u16 assetID)
-{
-	if (assetID < this->m_maxAssetEntry) {
-		klb_assertNull(this->m_assetRecord[assetID].m_isFree == false, "already free");
-		return this->m_assetRecord[assetID].m_pAsset->m_pName;
-	} else {
-		klb_assertAlways( "invalid assetID");
-	}
-	return NULL;
 }
 
 void 

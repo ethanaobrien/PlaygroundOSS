@@ -103,44 +103,6 @@ CKLBGameApplication::~CKLBGameApplication()
 	// _CrtDumpMemoryLeaks();
 }
 
-bool
-CKLBGameApplication::getString(char* buffer, u32 bufferSize, const char* key,
-							   u32* charCount, const char* fallback)
-{
-	if (!buffer) {
-		return false;
-	}
-
-	CPFInterface::getInstance().platform().mutexLock(m_callbackMutex);
-	const char* string = m_stringCallback
-		? CKLBScriptEnv::getInstance().call_getString(m_stringCallback, key)
-		: CKLBLanguageDatabase::getInstance().findString(key);
-	if (!string) {
-		string = fallback;
-	}
-
-	bool result;
-	if (!string) {
-		buffer[0] = 0;
-		*charCount = 0;
-		result = true;
-	} else {
-		s32 length = strlen(string) + 1;
-		if (length > bufferSize) {
-			buffer[0] = 0;
-			*charCount = 0;
-			result = false;
-		} else {
-			memcpy(buffer, string, length);
-			*charCount = CKLBUtility::charCountUtf8(string);
-			result = true;
-		}
-	}
-
-	CPFInterface::getInstance().platform().mutexUnlock(m_callbackMutex);
-	return result;
-}
-
 /*virtual*/
 void 
 CKLBGameApplication::pauseGame(bool pause) 
@@ -227,60 +189,6 @@ CKLBGameApplication::setFilePath(const char * strPath)
 }
 
 bool
-CKLBGameApplication::setLanguageFolder(const char * folder)
-{
-	const char* replacement = NULL;
-	if (folder && *folder) {
-		replacement = CKLBUtility::copyString(folder);
-		if (!replacement) {
-			return false;
-		}
-		klb_assertNull(folder[strlen(folder) - 1] != '/',
-			"Lang folder must not have a / at the end.");
-	}
-
-	KLBDELETEA(m_languageFolder);
-	m_languageFolder = replacement;
-	return true;
-}
-
-bool
-CKLBGameApplication::setStringCallback(const char * callback)
-{
-	const char* oldCallback = m_stringCallback;
-	bool result = false;
-	if (callback) {
-		const char* replacement = CKLBUtility::copyString(callback);
-		if (replacement) {
-			CPFInterface::getInstance().platform().mutexLock(m_callbackMutex);
-			m_stringCallback = replacement;
-			CPFInterface::getInstance().platform().mutexUnlock(m_callbackMutex);
-			result = true;
-		}
-	} else {
-		CPFInterface::getInstance().platform().mutexLock(m_callbackMutex);
-		m_stringCallback = NULL;
-		CPFInterface::getInstance().platform().mutexUnlock(m_callbackMutex);
-		result = true;
-	}
-
-	KLBDELETEA(oldCallback);
-	return result;
-}
-
-void
-CKLBGameApplication::lockCallbackMutex()
-{
-	CPFInterface::getInstance().platform().mutexLock(m_callbackMutex);
-}
-
-void
-CKLBGameApplication::unlockCallbackMutex()
-{
-	CPFInterface::getInstance().platform().mutexUnlock(m_callbackMutex);
-}
-
-bool
 CKLBGameApplication::initGame()
 {
 	g_objectCleanupStarted = false;
@@ -297,7 +205,7 @@ CKLBGameApplication::initGame()
 	allocSize.handlerPoolSize			= 10000;
 	allocSize.maxAssetCount				= 1000;
 	allocSize.formTemplateNodeCount		= 10000;
-	m_callbackMutex = CPFInterface::getInstance().platform().allocMutex();
+	allocateCallbackMutex();
 	FontObject::disableHinting();
 	this->setupAllocation(&allocSize);
 	void* callbackMutex = m_callbackMutex;
@@ -487,12 +395,6 @@ CKLBGameApplication::changePointingMatrix(ORIGIN origin, int width, int height)
 }
 
 bool
-CKLBGameApplication::changeScreenMatrix(ORIGIN /*origin*/, int /*width*/, int /*height*/)
-{
-	return true;
-}
-
-bool
 CKLBGameApplication::reportScreenRotation(ORIGIN /*origin*/, SCRMODE mode)
 {
 	int value = CKLBAppProperty::getInstance().getValue(CKLBAppProperty::SCRN_TYPE);
@@ -531,6 +433,12 @@ CKLBGameApplication::setupAllocation(AllocationSize* /*pStruct*/)
 void
 KLBRegisterObjectName(void* /* object */, const char* /* className */, int /* flags */)
 {
+}
+
+inline bool
+CKLBGameApplication::changeScreenMatrix(ORIGIN /*origin*/, int /*width*/, int /*height*/)
+{
+	return true;
 }
 
 void
@@ -614,6 +522,98 @@ CKLBGameApplication::reboot()
 	m_reboot = true;
 }
 
+bool
+CKLBGameApplication::setLanguageFolder(const char * folder)
+{
+	const char* replacement = NULL;
+	if (folder && *folder) {
+		replacement = CKLBUtility::copyString(folder);
+		if (!replacement) {
+			return false;
+		}
+		klb_assertNull(folder[strlen(folder) - 1] != '/',
+			"Lang folder must not have a / at the end.");
+	}
+
+	KLBDELETEA(m_languageFolder);
+	m_languageFolder = replacement;
+	return true;
+}
+
+bool
+CKLBGameApplication::setStringCallback(const char * callback)
+{
+	const char* oldCallback = m_stringCallback;
+	bool result = false;
+	if (callback) {
+		const char* replacement = CKLBUtility::copyString(callback);
+		if (replacement) {
+			CPFInterface::getInstance().platform().mutexLock(m_callbackMutex);
+			m_stringCallback = replacement;
+			CPFInterface::getInstance().platform().mutexUnlock(m_callbackMutex);
+			result = true;
+		}
+	} else {
+		CPFInterface::getInstance().platform().mutexLock(m_callbackMutex);
+		m_stringCallback = NULL;
+		CPFInterface::getInstance().platform().mutexUnlock(m_callbackMutex);
+		result = true;
+	}
+
+	KLBDELETEA(oldCallback);
+	return result;
+}
+
+void
+CKLBGameApplication::lockCallbackMutex()
+{
+	CPFInterface::getInstance().platform().mutexLock(m_callbackMutex);
+}
+
+void
+CKLBGameApplication::unlockCallbackMutex()
+{
+	CPFInterface::getInstance().platform().mutexUnlock(m_callbackMutex);
+}
+
+bool
+CKLBGameApplication::getString(char* buffer, u32 bufferSize, const char* key,
+							   u32* charCount, const char* fallback)
+{
+	if (!buffer) {
+		return false;
+	}
+
+	CPFInterface::getInstance().platform().mutexLock(m_callbackMutex);
+	const char* string = m_stringCallback
+		? CKLBScriptEnv::getInstance().call_getString(m_stringCallback, key)
+		: CKLBLanguageDatabase::getInstance().findString(key);
+	if (!string) {
+		string = fallback;
+	}
+
+	bool result;
+	if (!string) {
+		buffer[0] = 0;
+		*charCount = 0;
+		result = true;
+	} else {
+		s32 length = strlen(string) + 1;
+		if (length > bufferSize) {
+			buffer[0] = 0;
+			*charCount = 0;
+			result = false;
+		} else {
+			memcpy(buffer, string, length);
+			*charCount = CKLBUtility::charCountUtf8(string);
+			result = true;
+		}
+	}
+
+	CPFInterface::getInstance().platform().mutexUnlock(m_callbackMutex);
+	return result;
+}
+
 
 void
 CKLBGameApplication::resetViewport()
@@ -637,14 +637,14 @@ CKLBGameApplication::getShellOutput()
 	}
 }
 
-const char*
-CKLBGameApplication::getAssetDirPrefix()
-{
-	return m_languageFolder;
-}
-
 void 
 CKLBGameApplication::setShellOutput(FILE* stream) 
 {
 	m_outStream = stream;
+}
+
+const char*
+CKLBGameApplication::getAssetDirPrefix()
+{
+	return m_languageFolder;
 }

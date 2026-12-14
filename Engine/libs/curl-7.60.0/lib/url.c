@@ -1061,7 +1061,6 @@ ConnectionExists(struct Curl_easy *data,
   struct connectdata *chosen = 0;
   bool foundPendingCandidate = FALSE;
   int canpipe = IsPipeliningPossible(data, needle);
-  bool pipelining;
   struct connectbundle *bundle;
 
 #ifdef USE_NTLM
@@ -1126,7 +1125,6 @@ ConnectionExists(struct Curl_easy *data,
       }
     }
 
-    pipelining = (max_pipe_len != 0);
     curr = bundle->conn_list.head;
     while(curr) {
       bool match = FALSE;
@@ -1417,7 +1415,7 @@ ConnectionExists(struct Curl_easy *data,
           }
 
           /* We can't use the connection if the pipe is full */
-          if(pipelining && (pipeLen >= max_pipe_len)) {
+          if(max_pipe_len && (pipeLen >= max_pipe_len)) {
             infof(data, "Pipe is full, skip (%zu)\n", pipeLen);
             continue;
           }
@@ -1439,7 +1437,7 @@ ConnectionExists(struct Curl_easy *data,
             continue;
           }
 
-          if(pipelining) {
+          if(max_pipe_len) {
             if(pipeLen < best_pipe_len) {
               /* This connection has a shorter pipe so far. We'll pick this
                  and continue searching */

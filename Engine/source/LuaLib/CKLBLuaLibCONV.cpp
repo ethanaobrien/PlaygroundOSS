@@ -21,8 +21,8 @@
 
 static int base64Encode(lua_State* L);
 static int base64Decode(lua_State* L);
-static int xorString(lua_State* L);
-static int hexlify(lua_State* L);
+int xorString(lua_State* L);
+int hexlify(lua_State* L);
 
 static CKLBLuaLibCONV libdef(0);
 
@@ -91,7 +91,7 @@ base64Decode(lua_State* L)
 	return 1;
 }
 
-static int
+int
 xorString(lua_State* L)
 {
 	CLuaState lua(L);
@@ -116,7 +116,7 @@ xorString(lua_State* L)
 	return 1;
 }
 
-static int
+int
 hexlify(lua_State* L)
 {
 	CLuaState lua(L);

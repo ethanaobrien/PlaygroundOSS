@@ -39,6 +39,69 @@ static CKLBTaskFactory<CKLBCollisionManager> factory(
 
 static const cpFloat PI = 3.141592653589793;
 
+CKLBCollisionManager::CollisionObject::CollisionObject(s32 identifier,
+	cpSpace* space, bool isStatic, cpFloat x, cpFloat y, cpFloat radius,
+	cpFloat angle, cpFloat mass, cpFloat friction)
+{
+	this->identifier = identifier;
+	this->shapeKind = 1;
+	this->space = space;
+	this->isStatic = isStatic;
+	this->mass = mass;
+	this->friction = friction;
+	cpVect origin = { 0.0, 0.0 };
+	this->bounds = cpBBNewForCircle(origin, radius);
+	cpFloat moment = cpMomentForCircle(mass, 0.0, radius, origin);
+	this->body = isStatic ? cpBodyNewStatic() : cpBodyNew(mass, moment);
+	this->shape = cpCircleShapeNew(this->body, radius, origin);
+	cpShapeSetFriction(this->shape, friction);
+
+	cpVect position = { x, y };
+	cpBodySetPosition(this->body, position);
+	cpBodySetAngle(this->body, angle * PI / 180.0);
+	cpSpaceAddBody(this->space, this->body);
+	cpSpaceAddShape(this->space, this->shape);
+}
+
+CKLBCollisionManager::CollisionObject::CollisionObject(s32 identifier,
+	cpSpace* space, bool isStatic, cpFloat x, cpFloat y,
+	cpFloat width, cpFloat height, cpFloat angle, cpFloat mass,
+	cpFloat friction)
+{
+	this->identifier = identifier;
+	this->shapeKind = 0;
+	this->space = space;
+	this->isStatic = isStatic;
+	this->mass = mass;
+	this->friction = friction;
+	cpVect origin = { 0.0, 0.0 };
+	this->bounds = cpBBNewForExtents(origin, width * 0.5, height * 0.5);
+
+	cpFloat moment = cpMomentForBox2(mass, this->bounds);
+	this->body = isStatic ? cpBodyNewStatic() : cpBodyNew(mass, moment);
+	this->shape = cpBoxShapeNew2(this->body, this->bounds, 0.0);
+	cpShapeSetFriction(this->shape, friction);
+
+	cpVect position = { x, y };
+	cpBodySetPosition(this->body, position);
+	cpBodySetAngle(this->body, angle * PI / 180.0);
+	cpSpaceAddBody(this->space, this->body);
+	cpSpaceAddShape(this->space, this->shape);
+}
+
+void
+CKLBCollisionManager::removeObject(CollisionObject* object)
+{
+	cpSpaceRemoveShape(object->space, object->shape);
+	if (object->shape) {
+		cpShapeFree(object->shape);
+	}
+	cpSpaceRemoveBody(object->space, object->body);
+	if (object->body) {
+		cpBodyFree(object->body);
+	}
+}
+
 CKLBCollisionManager::CKLBCollisionManager()
 : CKLBLuaTask()
 , m_space(NULL)
@@ -71,25 +134,6 @@ CKLBCollisionManager::~CKLBCollisionManager()
 
 	KLBDELETEA(m_callback);
 	cpSpaceFree(m_space);
-}
-
-u32
-CKLBCollisionManager::getClassID()
-{
-	return 135 | CLS_KLBUSERTASK;
-}
-
-void
-CKLBCollisionManager::removeObject(CollisionObject* object)
-{
-	cpSpaceRemoveShape(object->space, object->shape);
-	if (object->shape) {
-		cpShapeFree(object->shape);
-	}
-	cpSpaceRemoveBody(object->space, object->body);
-	if (object->body) {
-		cpBodyFree(object->body);
-	}
 }
 
 bool
@@ -149,15 +193,6 @@ CKLBCollisionManager::initScript(CLuaState& lua)
 	m_commands[CM_GET_OBJ_INFO] = &CKLBCollisionManager::cmdGetObjInfo;
 
 	return regist(NULL, P_NORMAL);
-}
-
-int
-CKLBCollisionManager::commandScript(CLuaState& lua)
-{
-	klb_assertNull(lua.numArgs() >= 2, "Invalid Arguments");
-	s32 command = lua.getInt(2);
-	klb_assertNull((u32)command < 4, "Invalid Arguments");
-	return (this->*m_commands[command])(lua);
 }
 
 int
@@ -295,56 +330,6 @@ CKLBCollisionManager::cmdGetObjInfo(CLuaState& lua)
 	return 0;
 }
 
-CKLBCollisionManager::CollisionObject::CollisionObject(s32 identifier,
-	cpSpace* space, bool isStatic, cpFloat x, cpFloat y, cpFloat radius,
-	cpFloat angle, cpFloat mass, cpFloat friction)
-{
-	this->identifier = identifier;
-	this->shapeKind = 1;
-	this->space = space;
-	this->isStatic = isStatic;
-	this->mass = mass;
-	this->friction = friction;
-	cpVect origin = { 0.0, 0.0 };
-	this->bounds = cpBBNewForCircle(origin, radius);
-	cpFloat moment = cpMomentForCircle(mass, 0.0, radius, origin);
-	this->body = isStatic ? cpBodyNewStatic() : cpBodyNew(mass, moment);
-	this->shape = cpCircleShapeNew(this->body, radius, origin);
-	cpShapeSetFriction(this->shape, friction);
-
-	cpVect position = { x, y };
-	cpBodySetPosition(this->body, position);
-	cpBodySetAngle(this->body, angle * PI / 180.0);
-	cpSpaceAddBody(this->space, this->body);
-	cpSpaceAddShape(this->space, this->shape);
-}
-
-CKLBCollisionManager::CollisionObject::CollisionObject(s32 identifier,
-	cpSpace* space, bool isStatic, cpFloat x, cpFloat y,
-	cpFloat width, cpFloat height, cpFloat angle, cpFloat mass,
-	cpFloat friction)
-{
-	this->identifier = identifier;
-	this->shapeKind = 0;
-	this->space = space;
-	this->isStatic = isStatic;
-	this->mass = mass;
-	this->friction = friction;
-	cpVect origin = { 0.0, 0.0 };
-	this->bounds = cpBBNewForExtents(origin, width * 0.5, height * 0.5);
-
-	cpFloat moment = cpMomentForBox2(mass, this->bounds);
-	this->body = isStatic ? cpBodyNewStatic() : cpBodyNew(mass, moment);
-	this->shape = cpBoxShapeNew2(this->body, this->bounds, 0.0);
-	cpShapeSetFriction(this->shape, friction);
-
-	cpVect position = { x, y };
-	cpBodySetPosition(this->body, position);
-	cpBodySetAngle(this->body, angle * PI / 180.0);
-	cpSpaceAddBody(this->space, this->body);
-	cpSpaceAddShape(this->space, this->shape);
-}
-
 void
 CKLBCollisionManager::execute(u32 deltaT)
 {
@@ -376,4 +361,19 @@ CKLBCollisionManager::execute(u32 deltaT)
 void
 CKLBCollisionManager::die()
 {
+}
+
+int
+CKLBCollisionManager::commandScript(CLuaState& lua)
+{
+	klb_assertNull(lua.numArgs() >= 2, "Invalid Arguments");
+	s32 command = lua.getInt(2);
+	klb_assertNull((u32)command < 4, "Invalid Arguments");
+	return (this->*m_commands[command])(lua);
+}
+
+u32
+CKLBCollisionManager::getClassID()
+{
+	return 135 | CLS_KLBUSERTASK;
 }

@@ -39,7 +39,6 @@ public:
 	}
 
 	void push   ();
-	void pop    ();
 	void remove ();
 
 private:

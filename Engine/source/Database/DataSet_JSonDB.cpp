@@ -35,31 +35,7 @@ BaseRealDataProducer::BaseRealDataProducer()
 
 BaseRealDataProducer::~BaseRealDataProducer()
 {
-	Record* record = m_records;
-	if (record) {
-		do {
-			record = record->next;
-		} while (record);
-	}
-
-	StorageBlock* block = m_firstStorage;
-	while (block) {
-		StorageBlock* next = block->next;
-		KLBDELETE(block);
-		block = next;
-	}
-	m_firstStorage = NULL;
-	m_fieldCount = 0;
-}
-
-BaseRealDataProducer* BaseRealDataProducer::create()
-{
-	return KLBNEW(BaseRealDataProducer);
-}
-
-void BaseRealDataProducer::release(BaseRealDataProducer* producer)
-{
-	KLBDELETE(producer);
+	clear();
 }
 
 void BaseRealDataProducer::clear()
@@ -120,6 +96,9 @@ const char* BaseRealDataProducer::copyString(const char* source, u32 length)
 	return result;
 }
 
+// Placeholder name: the shipped unit has an unreferenced empty function here.
+void BaseRealDataProducer_emptyPlaceholder() {}
+
 s32 BaseRealDataProducer::addField(const char* name, u32 length)
 {
 	klb_assertNull(m_fieldCount < MAX_FIELD_COUNT, "Reached maximum field count");
@@ -141,6 +120,147 @@ bool BaseRealDataProducer::reset()
 	return true;
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 s64 BaseRealDataProducer::insertRecord(u64 beforeRecordID)
 {
 	klb_assertNull(m_fieldCount, "Field must be defined");
@@ -160,6 +280,17 @@ s64 BaseRealDataProducer::insertRecord(u64 beforeRecordID)
 	}
 	klb_assertAlways("INVALID : not first, not eof, not a valid record id range.");
 	return INVALID_RECORD_ID;
+}
+
+BaseRealDataProducer::Record* BaseRealDataProducer::getLastRecord() const
+{
+	Record* record = m_lastRecord;
+	while (record) {
+		Record* next = record->next;
+		if (!next) return record;
+		record = next;
+	}
+	return NULL;
 }
 
 s64 BaseRealDataProducer::insertRecord(Record* after)
@@ -185,17 +316,6 @@ s64 BaseRealDataProducer::insertRecord(Record* after)
 s64 BaseRealDataProducer::appendRecord()
 {
 	return insertRecord(m_lastRecord);
-}
-
-BaseRealDataProducer::Record* BaseRealDataProducer::getLastRecord() const
-{
-	Record* record = m_lastRecord;
-	while (record) {
-		Record* next = record->next;
-		if (!next) return record;
-		record = next;
-	}
-	return NULL;
 }
 
 BaseRealDataProducer::Record* BaseRealDataProducer::findRecord(s64 recordID) const
@@ -283,6 +403,45 @@ void BaseRealDataProducer::commitRecord()
 	m_currentFields = m_lastRecord->fields;
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+void BaseRealDataProducer::commitRecordKey()
+{
+	if (m_keyFieldIndex == -1) {
+		m_keyFieldIndex = getFieldIndex(m_keyName, strlen(m_keyName));
+		klb_assert(m_keyFieldIndex != -1, "Key field '%s' not found for record ID", m_keyName);
+	}
+
+	u32 keyFieldIndex = m_keyFieldIndex;
+	s64 recordID = m_lastRecord->fields[keyFieldIndex].integer;
+	m_lastRecord->recordID = recordID;
+	if (m_savedFirstRecordID == INVALID_RECORD_ID) {
+		m_savedFirstRecordID = recordID;
+	}
+}
+
+
 s64 BaseRealDataProducer::moveNextRecord()
 {
 	if (m_currentRecord) {
@@ -316,168 +475,9 @@ s64 BaseRealDataProducer::selectRecord(s64 recordID)
 	return recordID;
 }
 
-s32 BaseRealDataProducer::getFieldIndex(const char* fieldName, size_t length) const
-{
-	klb_assertNull(fieldName, "Invalid name");
-	if (length == 0xffffffffU) length = strlen(fieldName);
 
-	for (u32 index = 0; index < m_fieldCount; ++index) {
-		if ((length == m_fieldNameLengths[index]) &&
-			(strncmp(m_fieldNames[index], fieldName, length) == 0)) {
-			return index;
-		}
-	}
-	return -1;
-}
 
-/*
- * Commit the key of the record that was most recently assembled.
- *
- * A JSON object does not need to present its key field first.  Parsing
- * therefore completes the row before this method resolves the key column.
- * The schema stores field names and lengths in parallel arrays, while the
- * record stores only its compact value array.
- *
- * The key-name pointer belongs to the producer's arena.  Its lifetime is the
- * same as the schema and every committed record, so resolving the index does
- * not require a temporary copy or an ownership transfer.
- *
- * Resolution is lazy.  The first completed record searches the schema and
- * caches the matching column in m_keyFieldIndex.  Later records reuse that
- * index, avoiding repeated string comparisons for every row in the document.
- *
- * Field-name lengths are retained when the schema is created.  A candidate
- * must have both the same length and the same bytes as the configured key;
- * the length check also prevents a matching prefix from being accepted.
- *
- * A missing key column is a malformed producer schema rather than a record
- * with a special identifier.  The assertion keeps that failure at the schema
- * boundary, before an invalid column can be used to index the value array.
- *
- * RecordValue preserves the parsed integer without narrowing.  The selected
- * value is copied to Record::recordID, which is the identifier used by record
- * traversal, insertion, subscription, and restoration operations.
- *
- * The first committed identifier is retained separately.  Consumers may move
- * the current-record cursor while data is in use, so m_savedFirstRecordID is
- * the stable value used when the producer must restore its initial position.
- *
- * INVALID_RECORD_ID is also the initialization sentinel for the saved value.
- * Testing the sentinel before assignment means later commits never overwrite
- * the identity of the first published record.
- *
- * The method deliberately updates only record metadata.  Field storage has
- * already been populated by the parser callbacks, and the insertion links
- * have already been established by commitRecord().
- *
- * Keeping these responsibilities separate makes the record lifecycle clear:
- * beginRecord() selects pending storage, value callbacks populate the fields,
- * commitRecord() publishes the row, and commitRecordKey() publishes its key.
- *
- * Key lookup follows the same name representation as getFieldIndex(), but it
- * remains local here because the cached index is part of commit state.  The
- * search uses size_t for both the key length and iteration count, matching the
- * arena-owned string metadata and the target ABI.
- *
- * Only the first lookup can fail.  Once m_keyFieldIndex is cached, every row
- * shares the established schema and proceeds directly to the integer value.
- *
- * A producer with no configured key does not call this method.  The parser
- * invokes it only for keyed record sets after the row has been committed.
- *
- * The resolved column is required to carry IDataSource::TYPE_INT by the schema
- * construction path.  Reading the integer union member here is consequently
- * a typed operation, not a reinterpretation of arbitrary parser storage.
- *
- * Record IDs remain signed at the IDataSource boundary so the two negative
- * navigation sentinels retain their documented meaning.  The stored integer
- * is copied without conversion and compared through that public contract.
- *
- * This routine performs no allocation.  All names, values, and record nodes
- * were allocated from the producer arena earlier in the parse.
- *
- * The cached field index and saved first identifier are reset when clear()
- * releases the arena, ensuring a subsequent document resolves its own schema.
- *
- * In short, this is the transition from a structurally complete JSON row to a
- * keyed database record visible through IDataSource.
- *
- * Separating the cached key index from the saved first identifier is
- * important: the former describes schema, while the latter describes data.
- * A valid schema can be reused across every row, but the first identifier is
- * captured exactly once for the lifetime of a loaded record set.
- *
- * This also keeps cursor restoration independent of physical record links.
- * Even if records are inserted around the current position, the saved ID can
- * be resolved again through the normal traversal interface.
- * The record itself remains the single owner of its published identifier.
- *
- * The binary's neighboring assertion-line anchors retain this documentation
- * region even though comments themselves do not contribute executable bytes.
- */
-void BaseRealDataProducer::commitRecordKey()
-{
-	if (m_keyFieldIndex == -1) {
-		size_t length = strlen(m_keyName);
-		klb_assertNull(m_keyName, "Invalid name");
-		s32 keyFieldIndex = -1;
-		size_t fieldCount = m_fieldCount;
-		for (size_t index = 0; index < fieldCount; ++index) {
-			if ((length == m_fieldNameLengths[index]) &&
-				(strncmp(m_fieldNames[index], m_keyName, length) == 0)) {
-				keyFieldIndex = index;
-				break;
-			}
-		}
-		m_keyFieldIndex = keyFieldIndex;
-		klb_assert(m_keyFieldIndex != -1, "Key field '%s' not found for record ID", m_keyName);
-	}
 
-	u32 keyFieldIndex = m_keyFieldIndex;
-	s64 recordID = m_lastRecord->fields[keyFieldIndex].integer;
-	m_lastRecord->recordID = recordID;
-	if (m_savedFirstRecordID == INVALID_RECORD_ID) {
-		m_savedFirstRecordID = recordID;
-	}
-}
-
-/*
- * Typed record access
- *
- * The producer exposes the schema through IDataSource while keeping the
- * concrete RecordValue array private.  Each getter validates the requested
- * column against the established field type before reading the corresponding
- * union member from the current record.
- *
- * m_currentRecord is a traversal cursor.  It is independent of the parser's
- * m_currentFields write cursor, so reads always observe a committed row rather
- * than a pending JSON object.
- *
- * Integer values retain their full signed 64-bit representation.  Floating
- * values use the parser's stored float representation, and booleans use the
- * dedicated boolean member.
- *
- * The fatal current-record check belongs to the typed getter because callers
- * may change traversal position independently.  Index and schema checks use
- * the no-source-context invariant form shared by the producer.
- *
- * Keeping one small getter per field type makes the contract explicit and
- * allows callers to select the correct representation from getFieldType().
- *
- * String access differs slightly: it decodes the compact three-byte length
- * stored beside the arena-owned text and returns both pointer and size.
- *
- * None of the getters transfer ownership.  Returned strings and all scalar
- * storage remain valid until the producer is cleared.
- *
- * These accessors intentionally do not advance the record cursor; traversal
- * remains the responsibility of the move and select operations.
- *
- * Each result is copied by value from the selected committed record.
- *
- * Assertion-line anchors in the shipped translation unit preserve this
- * accessor documentation boundary.
- */
 s64 BaseRealDataProducer::getAsInt(u32 index) const
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
@@ -486,9 +486,9 @@ s64 BaseRealDataProducer::getAsInt(u32 index) const
 	return m_currentRecord->fields[index].integer;
 }
 
-// Read the current record's floating-point field.
-// The schema check above the load preserves the typed IDataSource contract.
-// The returned value is copied from committed record storage.
+
+
+
 float BaseRealDataProducer::getAsFloat(u32 index) const
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
@@ -497,9 +497,9 @@ float BaseRealDataProducer::getAsFloat(u32 index) const
 	return m_currentRecord->fields[index].real;
 }
 
-// Read the current record's boolean field.
-// Boolean storage remains distinct from the integer representation.
-// The returned value reflects the currently selected committed row.
+
+
+
 bool BaseRealDataProducer::getAsBool(u32 index) const
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
@@ -521,6 +521,20 @@ const char* BaseRealDataProducer::getAsString(u32 index, u32& length) const
 	}
 	length = 0;
 	return NULL;
+}
+
+s32 BaseRealDataProducer::getFieldIndex(const char* fieldName, size_t length) const
+{
+	klb_assertNull(fieldName, "Invalid name");
+	if (length == 0xffffffffU) length = strlen(fieldName);
+
+	for (u32 index = 0; index < m_fieldCount; ++index) {
+		if ((length == m_fieldNameLengths[index]) &&
+			(strncmp(m_fieldNames[index], fieldName, length) == 0)) {
+			return index;
+		}
+	}
+	return -1;
 }
 
 u32 BaseRealDataProducer::getFieldType(u32 index) const
@@ -547,6 +561,16 @@ void BaseRealDataProducer::setKeyName(const char* keyName)
 	m_keyName = copy;
 }
 
+BaseRealDataProducer* BaseRealDataProducer::create()
+{
+	return KLBNEW(BaseRealDataProducer);
+}
+
+void BaseRealDataProducer::release(BaseRealDataProducer* producer)
+{
+	KLBDELETE(producer);
+}
+
 JSonDataParser::JSonDataParser()
 {
 }
@@ -566,9 +590,27 @@ int JSonDataParser::read_null(void* context)
 	return 1;
 }
 
+int JSonDataParser::readNull()
+{
+	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
+		setCurrentFieldType(IDataSource::TYPE_STR);
+	}
+	m_producer->setAsString(m_fieldIndex, NULL, 0);
+	return 1;
+}
+
 int JSonDataParser::read_boolean(void* context, int value)
 {
 	static_cast<JSonDataParser*>(context)->readBoolean(value);
+	return 1;
+}
+
+int JSonDataParser::readBoolean(int value)
+{
+	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
+		setCurrentFieldType(IDataSource::TYPE_BOOL);
+	}
+	m_producer->setAsBool(m_fieldIndex, value != 0);
 	return 1;
 }
 
@@ -578,41 +620,19 @@ int JSonDataParser::read_int(void* context, long long value)
 	return 1;
 }
 
+int JSonDataParser::readInt(long long value)
+{
+	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
+		setCurrentFieldType(IDataSource::TYPE_INT);
+	}
+	m_producer->setAsInt(m_fieldIndex, value);
+	return 1;
+}
+
 int JSonDataParser::read_double(void* context, double value)
 {
 	static_cast<JSonDataParser*>(context)->readDouble(value);
 	return 1;
-}
-
-int JSonDataParser::read_string(void* context, const unsigned char* value,
-								size_t length, int constantPool)
-{
-	static_cast<JSonDataParser*>(context)->readString(value, length, constantPool);
-	return 1;
-}
-
-int JSonDataParser::read_map_key(void* context, const unsigned char* name,
-								 size_t length, int constantPool)
-{
-	return static_cast<JSonDataParser*>(context)->readMapKey(
-		name, length, constantPool
-	);
-}
-
-int JSonDataParser::read_end_map(void* context)
-{
-	static_cast<JSonDataParser*>(context)->readEndMap();
-	return 1;
-}
-
-int JSonDataParser::read_start_array(void* context, unsigned int size)
-{
-	return static_cast<JSonDataParser*>(context)->readStartArray(size);
-}
-
-int JSonDataParser::read_end_array(void* context)
-{
-	return static_cast<JSonDataParser*>(context)->readEndArray();
 }
 
 int JSonDataParser::readStartMap(unsigned int)
@@ -638,39 +658,19 @@ int JSonDataParser::readStartMap(unsigned int)
 	return 1;
 }
 
-int JSonDataParser::readNull()
-{
-	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
-		setCurrentFieldType(IDataSource::TYPE_STR);
-	}
-	m_producer->setAsString(m_fieldIndex, NULL, 0);
-	return 1;
-}
-
-int JSonDataParser::readBoolean(int value)
-{
-	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
-		setCurrentFieldType(IDataSource::TYPE_BOOL);
-	}
-	m_producer->setAsBool(m_fieldIndex, value != 0);
-	return 1;
-}
-
-int JSonDataParser::readInt(long long value)
-{
-	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
-		setCurrentFieldType(IDataSource::TYPE_INT);
-	}
-	m_producer->setAsInt(m_fieldIndex, value);
-	return 1;
-}
-
 int JSonDataParser::readDouble(double value)
 {
 	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
 		setCurrentFieldType(IDataSource::TYPE_FLOAT);
 	}
 	m_producer->setAsFloat(m_fieldIndex, static_cast<float>(value));
+	return 1;
+}
+
+int JSonDataParser::read_string(void* context, const unsigned char* value,
+								size_t length, int constantPool)
+{
+	static_cast<JSonDataParser*>(context)->readString(value, length, constantPool);
 	return 1;
 }
 
@@ -682,6 +682,14 @@ int JSonDataParser::readString(const unsigned char* value, size_t length, int)
 	m_producer->setAsString(m_fieldIndex,
 		reinterpret_cast<const char*>(value), length);
 	return 1;
+}
+
+int JSonDataParser::read_map_key(void* context, const unsigned char* name,
+								 size_t length, int constantPool)
+{
+	return static_cast<JSonDataParser*>(context)->readMapKey(
+		name, length, constantPool
+	);
 }
 
 int JSonDataParser::readMapKey(const unsigned char* name, size_t length,
@@ -717,6 +725,12 @@ int JSonDataParser::readMapKey(const unsigned char* name, size_t length,
 	return 1;
 }
 
+int JSonDataParser::read_end_map(void* context)
+{
+	static_cast<JSonDataParser*>(context)->readEndMap();
+	return 1;
+}
+
 int JSonDataParser::readEndMap()
 {
 	s32 mapDepth = --m_mapDepth;
@@ -740,6 +754,16 @@ int JSonDataParser::readEndMap()
 		m_state = PARSE_RECORD;
 	}
 	return 1;
+}
+
+int JSonDataParser::read_start_array(void* context, unsigned int size)
+{
+	return static_cast<JSonDataParser*>(context)->readStartArray(size);
+}
+
+int JSonDataParser::read_end_array(void* context)
+{
+	return static_cast<JSonDataParser*>(context)->readEndArray();
 }
 
 int JSonDataParser::readStartArray(unsigned int)
@@ -825,12 +849,6 @@ DataSourceSubscription::~DataSourceSubscription()
 {
 }
 
-void DataSourceSubscription::notify(s64 afterRecordID, s64 firstRecordID,
-									u32 recordCount)
-{
-	dispatch(afterRecordID, firstRecordID, recordCount);
-}
-
 void DataSourceSubscription::setNotifier(bool subscribe, IDataSourceUpdateNotifier* notifier)
 {
 	if (subscribe) {
@@ -850,523 +868,522 @@ void DataSourceSubscription::setNotifier(bool subscribe, IDataSourceUpdateNotifi
 		previous->setSubscription(false, NULL);
 	}
 }
-#include "CKLBDataTask.cpp"
 
-JSonDB::JSonDB()
-:m_startRecord			(NULL)
-,mStringRecordBuffer	(NULL)
+void DataSourceSubscription::notify(s64 afterRecordID, s64 firstRecordID,
+									u32 recordCount)
+{
+	dispatch(afterRecordID, firstRecordID, recordCount);
+}
+#include "CKLBDataTask.h"
+#include "CKLBUIForm.h"
+#include "CKLBUIList.h"
+#include "MultithreadedNetwork.h"
+
+enum {
+	DATATASK_ADDDATA = 1,
+	DATATASK_ADDJSON,
+	DATATASK_SETUSRVAL,
+	DATATASK_GETUSRVAL,
+	DATATASK_BINDNEXTFORM,
+	DATATASK_BINDUILIST
+};
+
+static IFactory::DEFCMD cmd[] = {
+	{ "DATATASK_ADDJSON", DATATASK_ADDJSON },
+	{ "DATATASK_ADDDATA", DATATASK_ADDDATA },
+	{ "DATATASK_SETUSRVAL", DATATASK_SETUSRVAL },
+	{ "DATATASK_GETUSRVAL", DATATASK_GETUSRVAL },
+	{ "DATATASK_BINDNEXTFORM", DATATASK_BINDNEXTFORM },
+	{ "DATATASK_BINDUILIST", DATATASK_BINDUILIST },
+	// Event codes handed to the script callback, and the two record markers
+	// scripts pass back to place newly loaded rows.
+	{ "EVENT_START", CKLBDataTask::DATA_EVENT_REQUEST },
+	{ "EVENT_DATARECEIVED", CKLBDataTask::DATA_EVENT_INSERTED },
+	{ "EVENT_TIMEOUT", CKLBDataTask::DATA_EVENT_FAILED },
+	{ "DATA_EOF", (int)BaseRealDataProducer::INVALID_RECORD_ID },
+	{ "DATA_FIRST", (int)BaseRealDataProducer::APPEND_RECORD_ID },
+	{ NULL, 0 }
+};
+
+static CKLBTaskFactory<CKLBDataTask> factory(
+	"DATA_Task", 0x00280056, cmd);
+
+CKLBDataTask::CKLBDataTask()
+: m_subscription(NULL)
+, m_request(NULL)
+, m_dataSource(NULL)
+, m_callback(NULL)
 {
 }
 
-JSonDB::~JSonDB() {
-	clean();
-}
-
-void JSonDB::clean() {
-	RecordListHeader* pRecord = m_startRecord;
-	while (pRecord) {
-		RecordListHeader* pNextRecord = pRecord->pNextRecord;
-		KLBDELETE(pRecord->fields);
-		KLBDELETE(pRecord);
-		pRecord = pNextRecord;
-	}
-	m_startRecord = NULL;
-
-	KLBDELETEA(mStringRecordBuffer);
-	mStringRecordBuffer = NULL;
-}
-
-/*static*/ int JSonDB::read_start_map		(void * ctx, unsigned int size)
-{ return ((JSonDB*)ctx)->readStartMap(size); }
-/*static*/ int JSonDB::read_null			(void * ctx)
-{ return ((JSonDB*)ctx)->readNull(); }
-/*static*/ int JSonDB::read_boolean			(void * ctx, int boolean)
-{ return ((JSonDB*)ctx)->readBoolean(boolean); }
-/*static*/ int JSonDB::read_int				(void * ctx, long long integerVal)
-{ return ((JSonDB*)ctx)->readInt(integerVal); }
-/*static*/ int JSonDB::read_double			(void * ctx, double doubleVal)
-{ return ((JSonDB*)ctx)->readDouble(doubleVal); }
-/*static*/ int JSonDB::read_string			(void * ctx, const unsigned char * stringVal, size_t stringLen, int cte_pool)
-{ return ((JSonDB*)ctx)->readString(stringVal, stringLen,cte_pool); }
-/*static*/ int JSonDB::read_map_key			(void * ctx, const unsigned char * stringVal, size_t stringLen, int cte_pool)
-{ return ((JSonDB*)ctx)->readMapKey(stringVal, stringLen,cte_pool); }
-/*static*/ int JSonDB::read_end_map			(void * ctx)
-{ return ((JSonDB*)ctx)->readEndMap(); }
-/*static*/ int JSonDB::read_start_array		(void * ctx, unsigned int size)
-{ return ((JSonDB*)ctx)->readStartArray(size); }
-/*static*/ int JSonDB::read_end_array		(void * ctx)
-{ return ((JSonDB*)ctx)->readEndArray(); }
-
-/*static*/
-IDataSource* JSonDB::openDB(const u8* source, u32 sourceLength) {
-	JSonDB* newDB = KLBNEW(JSonDB);
-	if (!newDB->readDBInternal(source, sourceLength)) {
-		KLBDELETE(newDB);
-		newDB = NULL;
-	}
-	return newDB;
-}
-
-BaseRealDataProducer* BaseRealDataProducer::openLegacyJson(const u8* source, u32 sourceLength)
+CKLBDataTask::~CKLBDataTask()
 {
-	IDataSource* legacy = JSonDB::openDB(source, sourceLength);
-	if (!legacy) return NULL;
+}
 
-	BaseRealDataProducer* producer = create();
-	u32 fieldCount = legacy->getFieldCount();
-	if (fieldCount > MAX_FIELD_COUNT) {
-		release(producer);
-		KLBDELETE(legacy);
+u32
+CKLBDataTask::getClassID()
+{
+	return 0x00280056;
+}
+
+CKLBDataTask*
+CKLBDataTask::create(const char* callback, const char* keyFieldName)
+{
+	CKLBDataTask* task = KLBNEW(CKLBDataTask);
+	if(!task) {
 		return NULL;
 	}
+	if(!task->init(callback, keyFieldName)) {
+		KLBDELETE(task);
+		return NULL;
+	}
+	return task;
+}
 
-	for (u32 index = 0; index < fieldCount; ++index) {
-		u32 length;
-		const char* name = legacy->getFieldName(index, length);
-		producer->addField(name, length);
-		producer->setFieldType(index, legacy->getFieldType(index));
+bool
+CKLBDataTask::init(const char* callback, const char* keyFieldName)
+{
+	setStrC(m_callback, callback);
+	bool hasCallback = m_callback != NULL;
+	m_dataSource = KLBNEW(BaseRealDataProducer);
+	m_dataSource->setKeyName(keyFieldName);
+	if(hasCallback) {
+		return regist(NULL, P_UIPREV);
+	}
+	return false;
+}
+
+bool
+CKLBDataTask::initScript(CLuaState& lua)
+{
+	int argc = lua.numArgs();
+	if(argc < 1 || argc > 2) {
+		return false;
 	}
 
-	if (legacy->moveTo(0) != MOVE_EOF) {
-		s64 recordID = 0;
-		do {
-			IDataRecord record = legacy->getRecord();
-			producer->appendRecord();
-			producer->m_lastRecord->recordID = recordID++;
-			for (u32 index = 0; index < fieldCount; ++index) {
-				switch (producer->getFieldType(index)) {
-				case IDataSource::TYPE_INT:
-					producer->setAsInt(index, legacy->getAsInt(record, index));
-					break;
-				case IDataSource::TYPE_STR:
-					{
-						u32 length;
-						const char* value = legacy->getAsString(record, index, length);
-						producer->setAsString(index, value, length);
+	const char* callback = lua.getString(1);
+	const char* keyFieldName = NULL;
+	if(argc == 2 && !lua.isNil(2) && lua.isString(2)) {
+		keyFieldName = lua.getString(2);
+	}
+	return init(callback, keyFieldName);
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+bool
+CKLBDataTask::addData(const char* url, s64 beforeRecordID)
+{
+	// 非同期取得の完了時に execute() が使う挿入位置を覚えておく。
+	m_callbackEvent = static_cast<u32>(beforeRecordID);
+	bool result = false;
+
+	if(!strncmp("http://", url, 4)) {
+		if(!m_request) {
+			m_request = NetworkManager::createConnection();
+			if(m_request) {
+				m_request->httpGET(url, false, NULL);
+				CKLBScriptEnv::getInstance().call_eventDataTask(
+					m_callback, this, DATA_EVENT_REQUEST, 0);
+			}
+		}
+	} else if(!strncmp("file://", url, 4) || !strncmp("asset://", url, 5)) {
+		IPlatformRequest& platform = CPFInterface::getInstance().platform();
+		IReadStream* stream = platform.openReadStream(url, platform.useEncryption(), 14);
+		if(stream) {
+			if(stream->getStatus() == IReadStream::NORMAL) {
+				u8* source = KLBNEWA(u8, stream->getSize());
+				if(stream->readBlock(source, stream->getSize())) {
+					CKLBScriptEnv::getInstance().call_eventDataTask(
+						m_callback, this, DATA_EVENT_REQUEST, 0);
+					if(addJSON(source, stream->getSize(), beforeRecordID) != -1) {
+						delete[] source;
+						delete stream;
+						return true;
 					}
-					break;
-				case IDataSource::TYPE_BOOL:
-					producer->setAsBool(index, legacy->getAsBool(record, index));
-					break;
-				case IDataSource::TYPE_FLOAT:
-					producer->setAsFloat(index, legacy->getAsFloat(record, index));
-					break;
-				default:
-					break;
+				}
+				delete[] source;
+			}
+			delete stream;
+		}
+	} else {
+		klb_assert(strncmp("db://", url, 4), "NOT IMPLEMENTED");
+	}
+
+	return result;
+}
+
+s32
+CKLBDataTask::addJSON(const u8* source, size_t sourceLength, s64 beforeRecordID)
+{
+	JSonDataParser* parser = KLBNEW(JSonDataParser);
+	u32 parsedCount;
+	s32 count = -1;
+	if(parser->parse(source, sourceLength, m_dataSource,
+					 beforeRecordID, &parsedCount) && m_subscription) {
+		s64 firstRecordID = m_dataSource->restoreFirstRecord();
+		count = static_cast<s32>(parsedCount);
+		m_subscription->dispatch(beforeRecordID, firstRecordID, parsedCount);
+		if(count >= 0) {
+			CKLBScriptEnv::getInstance().call_eventDataTask(
+				m_callback, this, DATA_EVENT_INSERTED, count);
+		}
+	}
+	return count;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+int
+CKLBDataTask::commandScript(CLuaState& lua)
+{
+	int argc = lua.numArgs();
+	if(argc < 2) {
+		lua.retBool(false);
+		return 1;
+	}
+	switch(lua.getInt(2))
+	{
+	default:
+		lua.retBool(false);
+		break;
+	case DATATASK_ADDDATA:
+		{
+			s64 beforeRecordID = 0;
+			if(lua.isString(4)) {
+				const char* text = lua.getString(4);
+				beforeRecordID = (*text == '-')
+					? CKLBUtility::stringNum64(text)
+					: CKLBUtility::stringNum(text);
+			} else if(lua.isNum(4)) {
+				s32 special = lua.getInt(4);
+				if(special == BaseRealDataProducer::INVALID_RECORD_ID) {
+					beforeRecordID = BaseRealDataProducer::INVALID_RECORD_ID;
+				} else if(special == BaseRealDataProducer::APPEND_RECORD_ID) {
+					beforeRecordID = BaseRealDataProducer::APPEND_RECORD_ID;
+				} else {
+					beforeRecordID = (s64)(u64)lua.getDouble(4);
 				}
 			}
-		} while (legacy->moveNext() != MOVE_EOF);
-	}
-
-	producer->m_currentRecord = producer->m_records;
-	producer->m_currentFields = producer->m_currentRecord ? producer->m_currentRecord->fields : NULL;
-	KLBDELETE(legacy);
-	return producer;
-}
-
-
-bool JSonDB::readDBInternal(const u8* source, u32 sourceLength) {
-	bool res = false;
-	m_baseRecordHeader.fields		= &m_field[0];
-	m_baseRecordHeader.pNextRecord	= NULL;
-	m_arrayCnt		= 0;
-	m_record		= 0;
-	m_recordEntry	= 0;
-	m_stringAlloc	= 0;
-	m_startRecord	= NULL;
-	m_currRecIdx	= 0;
-	m_mapCnt		= 0;
-	m_res			= MOVE_UNFETCH;
-
-	mStringRecordBuffer	= KLBNEWA(char, sourceLength);
-	mStringRecordCount  = 0;
-	m_StringRecordBufferSize = sourceLength;
-
-	if (mStringRecordBuffer) {
-		static yajl_callbacks callbacks = {  
-			JSonDB::read_null,  
-			JSonDB::read_boolean,  
-			JSonDB::read_int,  
-			JSonDB::read_double,  
-			NULL,  
-			JSonDB::read_string,  
-			JSonDB::read_start_map,  
-			JSonDB::read_map_key,  
-			JSonDB::read_end_map,  
-			JSonDB::read_start_array,  
-			JSonDB::read_end_array
-		};
-
-		memcpy(mStringRecordBuffer, source, sourceLength);
-		yajl_handle hand;
-		/* generator config */  
-//		yajl_gen g;				// My Context. 2012.12.06  使用していなかったのでコメントアウト
-		yajl_status stat;  
-  
-//		g = yajl_gen_alloc(NULL); // 2012.12.06  使用していなかったのでコメントアウト
-
-		/* ok.  open file.  let's read and parse */  
-		hand = yajl_alloc(&callbacks, NULL, this);
-		if (hand) {
-			this->parserCtx = hand;
-
-			/* and let's allow comments by default */  
-			yajl_config(hand, yajl_allow_comments, 1);
-
-			stat = yajl_parse(hand, (const unsigned char*)mStringRecordBuffer, sourceLength);
-
-			if (stat == yajl_status_ok) {
-				stat = yajl_complete_parse(hand);
-				if (stat == yajl_status_ok) {
-					res = true;
+			const char* url = lua.getString(3);
+			lua.retBool(addData(url, beforeRecordID));
+		}
+		break;
+	case DATATASK_ADDJSON:
+		{
+			const char* json = lua.getString(3);
+			size_t jsonLength = strlen(json);
+			CKLBScriptEnv::getInstance().call_eventDataTask(
+				m_callback, this, DATA_EVENT_REQUEST, 0);
+			s64 beforeRecordID = 0;
+			if(lua.isString(4)) {
+				beforeRecordID = CKLBUtility::stringNum(lua.getString(4));
+			} else if(lua.isNum(4)) {
+				s32 special = lua.getInt(4);
+				if(special == BaseRealDataProducer::INVALID_RECORD_ID) {
+					beforeRecordID = BaseRealDataProducer::INVALID_RECORD_ID;
+				} else if(special == BaseRealDataProducer::APPEND_RECORD_ID) {
+					beforeRecordID = BaseRealDataProducer::APPEND_RECORD_ID;
+				} else {
+					beforeRecordID = (s64)(u64)lua.getDouble(4);
 				}
 			}
+			addJSON((const u8 *)json, jsonLength, beforeRecordID);
 		}
-	}
+		break;
+	case DATATASK_SETUSRVAL:
+		{
+			bool result = false;
+			if(argc == 4) {
+				s32 index = lua.getInt(3);
+				klb_assert(index < 5, "INVALID INDEX");
 
-	if (!res) {
-		clean();
-	}
-	m_recordPtr		= m_startRecord;
-	return res;
-}
+				// A string value owns its copy: release it before overwriting the slot.
+				UserValue& slot = m_userValues[index];
+				if(slot.type == USER_VALUE_STRING) {
+					KLBDELETEA(slot.value.string);
+					slot.value.string = NULL;
+				}
 
-int JSonDB::readNull()  
-{
-	if (m_record == 1) {
-		// Set data type to entry -> String for null, only type tolerated as we do not tolerate sub object / array for now.
-		setFieldType(m_entryIdx, TYPE_STR);
-	}
-	setString(m_entryIdx, NULL, 0);
-    return 1;
-}
-  
-int JSonDB::readBoolean(int boolean)  
-{
-	if (m_record == 1) {
-		// Set data type to entry.
-		setFieldType(m_entryIdx, TYPE_BOOL);
-	}
+				// Store the new value with its type tag.
+				if(lua.isString(4)) {
+					slot.type = USER_VALUE_STRING;
+					slot.value.string = (char *)CKLBUtility::copyString(lua.getString(4));
+				} else if(lua.isNum(4)) {
+					slot.type = USER_VALUE_NUMBER;
+					slot.value.number = lua.getFloat(4);
+				} else {
+					// Only nil is left.
+					klb_assert(lua.getType(4) == LUA_TNIL, "INVALID Property Type");
+					slot.type = USER_VALUE_NIL;
+				}
 
-	setBool(m_entryIdx, boolean);
-	return 1;  
-}  
-
-int JSonDB::readInt(long long integerVal)  
-{
-	if (m_record == 1) {
-		// Set data type to entry.
-		setFieldType(m_entryIdx, TYPE_INT);
-	}
-
-	setInt(m_entryIdx, (s32)integerVal);
-    return 1;
-}
-  
-int JSonDB::readDouble(double doubleVal)  
-{	
-	if (m_record == 1) {
-		// Set data type to entry.
-		setFieldType(m_entryIdx, TYPE_FLOAT);
-	}
-
-	setFloat(m_entryIdx, (float)doubleVal);
-	return 1;
-}
-  
-int JSonDB::readString(const unsigned char * stringVal, size_t stringLen, int /*cte_pool*/)  
-{
-	if (m_record == 1) {
-		// Set data type to entry.
-		setFieldType(m_entryIdx, TYPE_STR);
-	}
-
-	setString(m_entryIdx, stringVal, stringLen);
-	return 1;
-}
-
-/*static*/
-int JSonDB::readMapKey(const unsigned char * stringVal, size_t stringLen, int cte_pool)  
-{
-	if (m_record == 1) {
-		if (m_recordEntry < MAX_FIELD_PER_RECORD) {
-			// Store name and index.
-			m_entryIdx = addField(stringVal, stringLen);
-			m_recordEntry++;
-		} else {
-			klb_assertAlways("Limit is 64 field / record");
-			return 0;
+				result = true;
+			}
+			lua.retBool(result);
 		}
-	} else {
-		if (cte_pool > -1) {
-			int id = bjson_getCPCacheID((yajl_handle)this->parserCtx, cte_pool);
-			if (id != -1) {
-				m_entryIdx = id;
-				return 1;
+		break;
+
+	case DATATASK_GETUSRVAL:
+		{
+			// Returns the value stored by DATATASK_SETUSRVAL with its Lua type,
+			// or false when the slot is empty or the argument count is wrong.
+			if(argc == 3) {
+				s32 index = lua.getInt(3);
+				klb_assert(index < 5, "INVALID INDEX");
+
+				UserValue& slot = m_userValues[index];
+				if(slot.type == USER_VALUE_STRING) {
+					lua.retString(slot.value.string);
+				} else if(slot.type == USER_VALUE_NUMBER) {
+					lua.retFloat(slot.value.number);
+				} else if(slot.type == USER_VALUE_NIL) {
+					lua.retNil();
+				} else {
+					lua.retBool(false);
+				}
+			} else {
+				lua.retBool(false);
 			}
 		}
-
-		// remap key to index.
-		m_entryIdx = getFieldID(stringVal, stringLen);
-		if (m_entryIdx == -1) {
-			klb_assertAlways("Record structure changed between records.");
+		break;
+	case DATATASK_BINDNEXTFORM:
+		// 次に生成されるフォームがこのデータタスクを参照する。
+		CKLBUIForm::setDataTask(this);
+		lua.retBool(true);
+		break;
+	case DATATASK_BINDUILIST:
+		{
+			bool result = false;
+			if(argc == 3) {
+				CKLBUIList* list = (CKLBUIList *)lua.getScriptPtr(3);
+				if(list) {
+					list->bindDataTask(this);
+					result = true;
+				}
+			}
+			lua.retBool(result);
 		}
-
-		if (cte_pool > -1) {
-			bjson_setCPCacheID((yajl_handle)this->parserCtx, cte_pool, m_entryIdx);
-		}
+		break;
 	}
 	return 1;
 }
 
-int JSonDB::readStartMap(unsigned int /*size*/) {
-	if (m_mapCnt == 0) {
-		if (allocateRecord()) {
-			m_record++;
-		} else {
-			return 0;
-		}
-	}
-	return 1;
-}
-
-int JSonDB::readEndMap()  
+void
+CKLBDataTask::execute(u32 /* deltaT */)
 {
-	if (m_record == 1) {
-		if (!allocateRecord()) {
-			return 0;
-		}
-		copyFromTempToRecord();
-		m_startRecord = m_currRecord;
+	if(!m_request) {
+		return;
 	}
-	return 1;  
-}
 
-int JSonDB::readStartArray(unsigned int /*size*/)
-{
-	if (m_arrayCnt == 0) {
-		// First level
-	} else {
-		klb_assertAlways("Do not support nested arrays in DB for now");
-	}
-	m_arrayCnt++;
-	return 1;
-}
+	bool complete = m_request->isDataComplete();
+	s64 receivedSize = m_request->getSize();
+	s32 state = m_request->getHttpState();
 
-/*static*/ 
-int JSonDB::readEndArray()  {
-	m_arrayCnt--;
-	return 1;
-}
-
-s32	 JSonDB::addField(const unsigned char* str, s32 strLen) {
-	klb_assert((m_stringAlloc + strLen+1) < DB_MAX_STRING_POOL_SIZE, "Field Name String pool too small.");
-	memcpy(&m_stringBuffer[m_stringAlloc], str, strLen);
-	m_fieldName[m_recordEntry] = (u16)m_stringAlloc;
-	m_stringBuffer[m_stringAlloc + strLen] = 0; // End string.
-	m_stringAlloc += strLen + 1;
-	return m_recordEntry;
-}
-
-void JSonDB::setFieldType	(s32 field, u8 type) {
-	klb_assert(((u32)field) < MAX_FIELD_PER_RECORD, "Invalid field index");
-	m_fieldType[field] = type;
-}
-
-bool JSonDB::allocateRecord	() {
-	if (m_record != 0) {
-		RecordListHeader* pRecord = (RecordListHeader*)KLBNEWA(u8, sizeof(RecordListHeader) + 4 + (m_recordEntry * sizeof(Field)));
-		if (pRecord) {
-			// Init new record.
-			pRecord->pNextRecord	= NULL;
-			pRecord->fields			= (Field*)&pRecord[1];	// Trick : use field after record header in memory.
-
-			// Connect to link list and go to next element.
-			m_currRecord->pNextRecord	= pRecord;
-			m_currRecord				= pRecord;
+	if(complete) {
+		if(receivedSize > 0 && state == 0 && m_request->getHttpStatus() == 200) {
+			addJSON(m_request->getRecvResource(), receivedSize, m_callbackEvent);
 		} else {
-			return false;
+			CKLBScriptEnv::getInstance().call_eventDataTask(
+				m_callback, this, DATA_EVENT_FAILED, 0);
 		}
-	} else {
-		m_currRecord = &m_baseRecordHeader;
-	}
-	return true;
-}
 
-void JSonDB::copyFromTempToRecord() {
-	// Move data to first allocated record
-	memcpy(m_currRecord->fields, this->m_field,m_recordEntry * sizeof(Field));
-}
-
-void JSonDB::setInt			(s32 idx, s32 value) {
-	klb_assert(m_fieldType[idx]==TYPE_INT,"Type does not match");
-	klb_assert(((u32)idx) < m_recordEntry, "Field index out of range");
-	m_currRecord->fields[idx].v.i = value;
-}
-
-void JSonDB::setFloat		(s32 idx, float value) {
-	klb_assert(m_fieldType[idx]==TYPE_FLOAT,"Type does not match");
-	klb_assert(((u32)idx) < m_recordEntry, "Field index out of range");
-	m_currRecord->fields[idx].v.f = value;
-}
-
-void JSonDB::setBool		(s32 idx, s32 value) {
-	klb_assert(m_fieldType[idx]==TYPE_BOOL,"Type does not match");
-	klb_assert(((u32)idx) < m_recordEntry, "Field index out of range");
-	m_currRecord->fields[idx].v.b = value ? true : false;
-}
-
-s32 JSonDB::getTotalRecordCount		() {
-	return m_record;
-}
-
-s32 JSonDB::getCurrentRecordCount	() {
-	return m_record;
-}
-
-bool JSonDB::fetchRecords			(u32 /*count*/) {
-	// All fetched
-	return true;
-}
-
-bool JSonDB::receivedUpdate			() {
-	// Data always available
-	return true;
-}
-
-const char*	JSonDB::getFieldName(u32 index, u32& len) {
-	klb_assert(index < m_recordEntry, "Field index out of range");
-	len = strlen(&m_stringBuffer[m_fieldName[index]]);
-	return &m_stringBuffer[m_fieldName[index]];
-}
-
-s32 JSonDB::getFieldID(const unsigned char* str, s32 strLen) {
-	klb_assert((m_stringAlloc + strLen+1) < DB_MAX_STRING_POOL_SIZE, "Field Name String pool too small for temp usage.");
-
-	// Copy and create temp string (do NOT modify m_stringAlloc : no allocation really done)
-	memcpy(&m_stringBuffer[m_stringAlloc], str, strLen);
-	m_stringBuffer[m_stringAlloc + strLen] = 0; // End string.
-
-	return this->getFieldIndex(&m_stringBuffer[m_stringAlloc]);
-}
-
-void JSonDB::setString		(s32 idx, const unsigned char* str, s32 strLen) { 
-	klb_assert(m_fieldType[idx]==TYPE_STR,"Type does not match");
-	klb_assert(((u32)idx) < m_recordEntry, "Field index out of range");
-	klb_assert((mStringRecordCount+strLen) < m_StringRecordBufferSize, "String buffer full");
-
-	if (str && strLen) {
-		memcpy(&mStringRecordBuffer[mStringRecordCount], str, strLen);
-		mStringRecordBuffer[mStringRecordCount + strLen] = 0; // End string.
-
-		m_currRecord->fields[idx].v.str = mStringRecordCount;
-		mStringRecordCount += strLen + 1;
-	} else {
-		m_currRecord->fields[idx].v.str = -1;
+		NetworkManager::releaseConnection(m_request);
+		m_request = NULL;
 	}
 }
 
-const char*	JSonDB::getAsString	(IDataRecord rec, u32 index, u32& len) {
-	klb_assert(m_fieldType[index]==TYPE_STR,"Type does not match");
-	klb_assert(index < m_recordEntry, "Field index out of range");
-	RecordListHeader* pRecord = (RecordListHeader*)rec;
-	const char* res;
-	if (pRecord->fields[index].v.str != -1) {
-		res = &mStringRecordBuffer[pRecord->fields[index].v.str];
-		len = strlen(res);
-	} else {
-		res = NULL;
-		len = 0;
+void
+CKLBDataTask::die()
+{
+	if(CKLBUIForm::getDataTask() == this) {
+		CKLBUIForm::setDataTask(NULL);
 	}
-	return res;
-}
 
-EMOVECODE JSonDB::moveTo(u32 rec) {
-	RecordListHeader* p = m_startRecord;
-	u32 counter = 0;
-	while (p) {
-		if (counter == rec) {
-			m_res			= MOVE_SUCCEED;
-			m_recordPtr		= p;
-			m_currRecIdx	= rec;
-			return m_res;
+	setSubscription(false, NULL);
+
+	if(m_request) {
+		NetworkManager::releaseConnection(m_request);
+		m_request = NULL;
+	}
+
+	KLBDELETE(m_dataSource);
+	m_dataSource = NULL;
+
+	KLBDELETEA(m_callback);
+	m_callback = NULL;
+
+	for(u32 i = 0; i < 5; ++i) {
+		if(m_userValues[i].type == USER_VALUE_STRING) {
+			KLBDELETEA(m_userValues[i].value.string);
+			m_userValues[i].value.string = NULL;
 		}
 	}
-
-	m_res		= MOVE_EOF;
-	m_recordPtr = p;
-	m_currRecIdx= m_record;
-	return m_res;
 }
 
-EMOVECODE JSonDB::moveNext() {
-	if (m_currRecIdx < m_record) {
-		m_currRecIdx++;
-		m_recordPtr = m_recordPtr->pNextRecord;
-	} else {
-		m_recordPtr = NULL;
-	}
-
-	m_res = (m_recordPtr != NULL) ? MOVE_SUCCEED : MOVE_EOF;
-	return m_res;
-}
-
-EMOVECODE JSonDB::movePrevious() {
-	if (m_currRecIdx > 0) {
-		m_currRecIdx--;
-		moveTo(m_currRecIdx);
-	} else {
-		m_recordPtr = NULL;
-	}
-	m_res = (m_recordPtr != NULL) ? MOVE_SUCCEED : MOVE_EOF;
-	return m_res;
-}
-
-IDataRecord JSonDB::getRecord() {
-	if (m_res == MOVE_SUCCEED) {
-		return (IDataRecord)m_recordPtr;
-	} else {
-		return NULL;
-	}
-}
-
-u32	JSonDB::getFieldCount() {
-	return this->m_recordEntry;
-}
-
-u32	JSonDB::getFieldType(u32 index) {
-	klb_assert(((u32)index) < MAX_FIELD_PER_RECORD, "Invalid field index");
-	return m_fieldType[index];
-}
-
-u32	JSonDB::getFieldIndex(const char* fieldName) {
-	for (u32 idx = 0; idx < m_recordEntry; idx++) {
-		if (strcmp(fieldName, &this->m_stringBuffer[m_fieldName[idx]]) == 0) {
-			return idx;
+void
+CKLBDataTask::setSubscription(bool subscribe, DataSourceSubscription* subscription)
+{
+	if(subscribe) {
+		if(m_subscription == subscription) return;
+		if(m_subscription) {
+			setSubscription(false, NULL);
+		}
+		m_subscription = subscription;
+		if(subscription) {
+			IDataSourceUpdateNotifier* notifier = this;
+			if(subscription->m_notifier != notifier) {
+				if(subscription->m_notifier) {
+					IDataSourceUpdateNotifier* previous = subscription->m_notifier;
+					subscription->m_notifier = NULL;
+					previous->setSubscription(false, NULL);
+				}
+				subscription->m_notifier = notifier;
+				notifier->setSubscription(true, subscription);
+			}
+		}
+	} else if(m_subscription) {
+		DataSourceSubscription* previous = m_subscription;
+		m_subscription = NULL;
+		if(previous->m_notifier) {
+			IDataSourceUpdateNotifier* notifier = previous->m_notifier;
+			previous->m_notifier = NULL;
+			notifier->setSubscription(false, NULL);
 		}
 	}
-	return 0xFFFFFFFF;
-}
-
-s32	JSonDB::getAsInt		(IDataRecord rec, u32 index) {
-	klb_assert(m_fieldType[index]==TYPE_INT,"Type does not match");
-	klb_assert(index < m_recordEntry, "Field index out of range");
-	RecordListHeader* pRecord = (RecordListHeader*)rec;
-	return pRecord->fields[index].v.i;
-}
-
-bool JSonDB::getAsBool		(IDataRecord rec, u32 index) {
-	klb_assert(m_fieldType[index]==TYPE_BOOL,"Type does not match");
-	klb_assert(index < m_recordEntry, "Field index out of range");
-	RecordListHeader* pRecord = (RecordListHeader*)rec;
-	return pRecord->fields[index].v.b;
-}
-
-float JSonDB::getAsFloat	(IDataRecord rec, u32 index) {
-	klb_assert(m_fieldType[index]==TYPE_FLOAT,"Type does not match");
-	klb_assert(index < m_recordEntry, "Field index out of range");
-	RecordListHeader* pRecord = (RecordListHeader*)rec;
-	return pRecord->fields[index].v.f;
 }
 
 /*

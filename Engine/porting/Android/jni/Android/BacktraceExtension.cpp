@@ -28,10 +28,6 @@ BacktraceExtension::BacktraceExtension()
 	m_javaClass = CAndroidRequest::getInstance()->getJavaClass(s_javaClassName, true);
 }
 
-BacktraceExtension::~BacktraceExtension()
-{
-}
-
 BacktraceExtension&
 BacktraceExtension::getInstance()
 {
@@ -39,11 +35,6 @@ BacktraceExtension::getInstance()
 		s_backtraceExtension = new BacktraceExtension();
 	}
 	return *s_backtraceExtension;
-}
-
-void
-BacktraceExtension::registerPlatformCallbacks()
-{
 }
 
 void

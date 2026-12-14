@@ -17,8 +17,9 @@
 #define BacktraceExtension_h
 
 #include <jni.h>
+#include "KLBPlaygroundExtension.h"
 
-class BacktraceExtension
+class BacktraceExtension : public KLBPlaygroundExtension_Extension
 {
 public:
 	static BacktraceExtension& getInstance();
@@ -30,17 +31,11 @@ public:
 
 private:
 	BacktraceExtension();
-	virtual ~BacktraceExtension();
 
-public:
-	virtual void registerPlatformCallbacks();
-
-private:
 	BacktraceExtension(const BacktraceExtension&);
 	BacktraceExtension& operator=(const BacktraceExtension&);
 
 	static const char* s_javaClassName;
-	jclass m_javaClass;
 };
 
 #endif // BacktraceExtension_h

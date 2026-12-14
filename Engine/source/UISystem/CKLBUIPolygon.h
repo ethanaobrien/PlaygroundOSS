@@ -36,11 +36,11 @@ public:
 	};
 
 	static CKLBUIPolygon* create(CKLBUITask* parent, CKLBNode* node, u32 order);
-	virtual u32 getClassID() { return CLASS_ID; }
+	virtual u32 getClassID();
 
 protected:
-	virtual void execute(u32 /* deltaT */) {}
-	virtual void dieUI() { releaseResources(true); }
+	virtual void execute(u32 deltaT);
+	virtual void dieUI();
 
 private:
 	static PROP_V2 ms_propItems[];
@@ -62,15 +62,7 @@ private:
 	u32 appendVertex(float x, float y, u32 color);
 	bool bindTexture(const char* assetName, float scale);
 	void updateTextureCoordinates();
-	bool initUI(CLuaState& lua) {
-		int argc = lua.numArgs();
-		if(argc != 2) {
-			return false;
-		}
-
-		u32 order = lua.getInt(2);
-		return initCore(order);
-	}
+	bool initUI(CLuaState& lua);
 	int commandUI(CLuaState& lua, int argc, int cmd);
 	void releaseResources(bool releaseTexture);
 

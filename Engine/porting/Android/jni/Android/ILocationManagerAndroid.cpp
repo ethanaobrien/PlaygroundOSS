@@ -16,6 +16,17 @@
 #include "ILocationManagerAndroid.h"
 #include "CAndroidRequest.h"
 
+// The platform half of the location singleton.  Core declares create() in
+// CKLBLocationManager.h and calls it from CKLBLocationManager::initScript;
+// without this definition the engine does not link.
+ILocationManager*
+ILocationManager::create(CKLBLocationManager* owner)
+{
+	klb_assertNull(!s_instance, "Only one LocationManager is allowed !");
+	s_instance = KLBNEWC(ILocationManagerAndroid, (owner));
+	return s_instance;
+}
+
 void
 ILocationManagerAndroid::requireLocation()
 {
@@ -48,15 +59,4 @@ ILocationManagerAndroid::requirePermission()
     jvalue result;
     CAndroidRequest::getInstance()->callJavaMethod(
         NULL, result, "requirePermission", 'V', "I", 1);
-}
-
-// The platform half of the location singleton.  Core declares create() in
-// CKLBLocationManager.h and calls it from CKLBLocationManager::initScript;
-// without this definition the engine does not link.
-ILocationManager*
-ILocationManager::create(CKLBLocationManager* owner)
-{
-	klb_assertNull(!s_instance, "Only one LocationManager is allowed !");
-	s_instance = KLBNEWC(ILocationManagerAndroid, (owner));
-	return s_instance;
 }

@@ -27,8 +27,8 @@
 CKLBTask*               CKLBTask::s_taskSlots[CKLBTask::TASK_TRACK_CAPACITY];
 CKLBTask::TaskTrackInfo CKLBTask::s_taskInfo[CKLBTask::TASK_TRACK_CAPACITY];
 u16                     CKLBTask::s_freeSlots[CKLBTask::TASK_TRACK_CAPACITY];
-u16                     CKLBTask::s_allocCursor;
-u16                     CKLBTask::s_freeCursor;
+u16                     CKLBTask::s_freeCursor  = 0xFFFF;
+u16                     CKLBTask::s_allocCursor = 0xFFFF;
 
 
 CKLBRegistedTaskList::CKLBRegistedTaskList()
@@ -136,11 +136,6 @@ CKLBTask::TASKTYPE
 CKLBTask::getTaskType()
 {
     return TASK_SIMPLE;
-}
-
-void
-CKLBTask::notifyAssetUpdate(const char* /*assetName*/, CKLBAsset* /*asset*/)
-{
 }
 
 u32
@@ -602,6 +597,11 @@ CKLBTask::interposeTimer(CKLBTask* pTimer) {
 	}
 }
 
+
+
+
+
+
 void
 CKLBTask::unregisterTask(size_t value)
 {
@@ -641,10 +641,7 @@ size_t CKLBTask::registerTask(CKLBTask* task) {
         CKLBTaskMgr::getInstance().getFrameID(),
         s_freeCursor,
         s_allocCursor);
-    klb_assertNull(
-        task,
-        "TRY TO REGISTER NULL TASK"
-    );
+    klb_assertNull(task, "TRY TO REGISTER NULL TASK");
 
     s_taskSlots[handle] = task;
     s_taskInfo[handle].createFrame = CKLBTaskMgr::getInstance().getFrameID();
@@ -652,13 +649,18 @@ size_t CKLBTask::registerTask(CKLBTask* task) {
     return handle;
 }
 
+void
+CKLBTask::refreshTaskTrackClassID()
+{
+    u16 handle = static_cast<u16>(m_taskTrackHandle);
+    s_taskInfo[handle].classID = getClassID();
+}
+
 size_t
 CKLBTask::getTaskTrackHandle()
 {
     if(!this) { return 0; }
-
-    u16 handle = static_cast<u16>(m_taskTrackHandle);
-    s_taskInfo[handle].classID = getClassID();
+    refreshTaskTrackClassID();
     return m_taskTrackHandle;
 }
 
@@ -667,9 +669,7 @@ CKLBTask::getFromScriptHandle(size_t value)
 {
     u16 handle = static_cast<u16>(value);
     if(!handle) { return NULL; }
-
-    CKLBTask* task = s_taskSlots[handle];
-    klb_assert(task,
+    klb_assert(s_taskSlots[handle],
         "TASK PROBLEM, TRY TO USE POINTER ALREADY FREED : ClassID : %i Create Frame : %i Die Frame : %i (Current Frame : %i), freeStack : %d, usedStack : %d \n",
         s_taskInfo[handle].classID,
         s_taskInfo[handle].createFrame,
@@ -677,7 +677,7 @@ CKLBTask::getFromScriptHandle(size_t value)
         CKLBTaskMgr::getInstance().getFrameID(),
         s_freeCursor,
         s_allocCursor);
-    return task;
+    return s_taskSlots[handle];
 }
 
 CKLBTask*
@@ -686,11 +686,4 @@ CKLBTask::findFromScriptHandle(size_t value)
     u16 handle = static_cast<u16>(value);
     if(!handle) { return NULL; }
     return s_taskSlots[handle];
-}
-
-void
-CKLBTask::refreshTaskTrackClassID()
-{
-    u16 handle = static_cast<u16>(m_taskTrackHandle);
-    s_taskInfo[handle].classID = getClassID();
 }

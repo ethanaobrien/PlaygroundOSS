@@ -21,6 +21,7 @@
 
 namespace NMAsset {
 	extern s32 g_nmAssetKeyLength;
+	extern s32 g_assetEID;
 	extern const char* g_assetFilterCallback;
 }
 
@@ -51,7 +52,6 @@ public:
 	u8		m_format;
 	u8		m_useNew;
 private:
-	void		decrypt(void* ptr, u32 length);
 	void		decryptNone(void* ptr, u32 length);
 	void		decryptReservedA(void* ptr, u32 length);
 	void		decryptReservedB(void* ptr, u32 length);
@@ -74,6 +74,7 @@ private:
 	void		gotoOffsetLehmer(u32 offset);
 public:
 	CDecryptBaseClass(u32 allowedFormats = 0);
+	void init(u32 allowedFormats);
 	void		decryptBlck(void* ptr, u32 length);
 
 	void		encryptSetup(const u8* ptr, u8* hdr, u32* headerSize);

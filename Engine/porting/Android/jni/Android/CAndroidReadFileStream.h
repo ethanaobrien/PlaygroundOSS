@@ -44,7 +44,7 @@ private:
 public:
     // delete はできる。
     virtual ~CAndroidReadFileStream();
-    bool isUserEncrypted() { return m_decrypter.isUserEncrypted(); }
+    bool isUserEncrypted();
 
     // 指定されたパスで CAndroidReadStream インスタンスを作り、そのポインタを返す。
     static CAndroidReadFileStream * openStream(const char * path, const char * home, u32 allowedFormats = 0);

@@ -1,19 +1,4 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include <stdlib.h>
+﻿#include <stdlib.h>
 #include <string.h>
 #include "CompositeManagement.h"
 #include "mem.h"
@@ -80,9 +65,9 @@ SCompositeLayoutRecord::clearCoordinates()
 }
 
 SCompositeLayoutRecord g_layoutRecords[200];
-static SCompositeLayoutRecord s_designRects[20];
-static const char* s_designRectNames[20];
-static CKLBNode* s_designRectNodes[20];
+SCompositeLayoutRecord s_designRects[20];
+const char* s_designRectNames[20];
+CKLBNode* s_designRectNodes[20];
 s32 g_layoutRecordCount = 0;
 
 /*
@@ -409,87 +394,7 @@ CKLBCompositeAssetPlugin::~CKLBCompositeAssetPlugin() {
 #define STANDARD_PARSER_MODE	(0)
 #define GENERIC_MODE			(1)
 
-static float s_deviceScale;
-
-float CKLBInnerDef::getLayoutValue(LAYOUT_VALUE value, float parentSize) const {
-	u32 mode = (layoutInfo >> (value * 2)) & 3;
-	float result;
-	switch (value) {
-	case LAYOUT_X:
-	case LAYOUT_Y:
-		result = position[value];
-		break;
-	case LAYOUT_WIDTH:
-		result = (classID == LIST_CLASSID) ? clipw : width;
-		break;
-	case LAYOUT_HEIGHT:
-		result = (classID == LIST_CLASSID) ? cliph : height;
-		break;
-	case LAYOUT_CLIP_X:
-		result = clipx;
-		break;
-	case LAYOUT_CLIP_Y:
-		result = clipy;
-		break;
-	case LAYOUT_CLIP_WIDTH:
-		result = clipw;
-		break;
-	case LAYOUT_CLIP_HEIGHT:
-		result = cliph;
-		break;
-	}
-
-	switch (mode) {
-	case 0:
-		return result;
-	case 1:
-		return result * s_deviceScale;
-	case 2:
-		return (result * parentSize) / 100.0f;
-	default:
-		return 0.0f;
-	}
-}
-
-float CKLBInnerDef::getLayoutValue(LAYOUT_VALUE value) const {
-	u32 mode = (layoutInfo >> (value * 2)) & 3;
-	float result;
-	switch (value) {
-	case LAYOUT_X:
-	case LAYOUT_Y:
-		result = position[value];
-		break;
-	case LAYOUT_WIDTH:
-		result = (classID == LIST_CLASSID) ? clipw : width;
-		break;
-	case LAYOUT_HEIGHT:
-		result = (classID == LIST_CLASSID) ? cliph : height;
-		break;
-	case LAYOUT_CLIP_X:
-		result = clipx;
-		break;
-	case LAYOUT_CLIP_Y:
-		result = clipy;
-		break;
-	case LAYOUT_CLIP_WIDTH:
-		result = clipw;
-		break;
-	case LAYOUT_CLIP_HEIGHT:
-		result = cliph;
-		break;
-	}
-
-	switch (mode) {
-	case 0:
-		return result;
-	case 1:
-		return result * s_deviceScale;
-	case 2:
-		klb_assertAlways("Should never enter here");
-	default:
-		return 0.0f;
-	}
-}
+float s_deviceScale;
 
 CKLBCompositeAsset::CKLBCompositeAsset()
 :parserCtx			(NULL)
@@ -556,23 +461,30 @@ void CKLBCompositeAsset::replaceAsset(const char* name, CKLBAbstractAsset* asset
 	while (entry) {
 		CKLBAsset* cachedAsset = entry->assetCache;
 		if (cachedAsset && cachedAsset->getFileSource() && strcmp(cachedAsset->getFileSource(), name) == 0) {
-			if (entry->assetCache->getAssetType() != ASSET_IMAGE) {
-				entry->assetCache->decrementRefCount();
-			} else {
-				((CKLBImageAsset*)entry->assetCache)->getTexture()->decrementRefCount();
-			}
-
+			entry->decrementRefCount();
 			entry->assetCache = (CKLBAsset*)asset;
-			if (entry->assetCache) {
-				if (entry->assetCache->getAssetType() != ASSET_IMAGE) {
-					entry->assetCache->incrementRefCount();
-				} else {
-					((CKLBImageAsset*)entry->assetCache)->getTexture()->incrementRefCount();
-				}
-			}
+			entry->incrementRefCount();
 		}
 		entry = entry->next;
 	}
+}
+
+void
+CKLBCompositeAsset::getDesignRect(u32 index, const char*& name, CKLBNode*& node,
+	float& x, float& y, float& width, float& height) const
+{
+	name   = s_designRectNames[index];
+	node   = s_designRectNodes[index];
+	x      = s_designRects[index].x;
+	y      = s_designRects[index].y;
+	width  = s_designRects[index].width;
+	height = s_designRects[index].height;
+}
+
+u32
+CKLBCompositeAsset::getDesignRectCount() const
+{
+	return m_designRectCount;
 }
 
 bool CKLBCompositeAsset::init() {
@@ -1512,6 +1424,58 @@ static const int keyWordCount[9] = {
 	sizeof(keywordsOther) / sizeof(key_name_value),
 };
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 static u32 bin_search(const key_name_value* searchArray, const unsigned char *key, u32 start, u32 finish)
 {
 	if (start >= finish) {
@@ -1554,8 +1518,7 @@ static u32 Composite_keySearch(const char* buff, u32 stringLen) {
 	return bin_search(keywords,(const unsigned char*)buff,0,num_keywords);
 }
 
-/*static*/
-int CKLBCompositeAsset::readMapKey(const unsigned char * stringVal, size_t stringLen, int cte_pool)  
+/*static*/ int CKLBCompositeAsset::readMapKey(const unsigned char * stringVal, size_t stringLen, int cte_pool)  
 {
 	if (mode == GENERIC_MODE) {
 		m_parserField	= GENERIC_FIELD;
@@ -1681,6 +1644,14 @@ int CKLBCompositeAsset::readEndMap()
 	return 1;  
 }
 
+
+
+
+
+
+
+
+
 int CKLBCompositeAsset::readStartArray(unsigned int /*size*/)
 {	// 0 always null
 	// 1 has ptr
@@ -1726,10 +1697,20 @@ int CKLBCompositeAsset::readEndArray()  {
 	return 1;
 }
 
+
+
+
 /*virtual*/
 CKLBNode* CKLBCompositeAsset::createSubTree(u32 /*priorityBase*/) {
 	klb_assertAlways("[DEPRECATED] Generate method for tree creation is not available anymore");
 	return NULL;
+}
+
+void
+CKLBCompositeAsset::setFormSize(u32 width, u32 height)
+{
+	m_formWidth  = width;
+	m_formHeight = height;
 }
 
 
@@ -1773,6 +1754,101 @@ CKLBAnimInfo* CKLBInnerDef::findAnimation(const char* animName) {
 		pInfo = pInfo->m_next;
 	}
 	return NULL;
+}
+
+static inline u32 layoutMode(const CKLBInnerDef* def, CKLBInnerDef::LAYOUT_VALUE value) {
+	return (def->layoutInfo >> (value * 2)) & 3;
+}
+
+float CKLBInnerDef::getLayoutValue(LAYOUT_VALUE value, float parentSize) const {
+	u32 mode = layoutMode(this, value);
+	float result;
+	switch (value) {
+	case LAYOUT_X:
+	case LAYOUT_Y:
+		result = position[value];
+		break;
+	case LAYOUT_WIDTH:
+		result = (classID != LIST_CLASSID) ? width : clipw;
+		break;
+	case LAYOUT_HEIGHT:
+		result = (classID != LIST_CLASSID) ? height : cliph;
+		break;
+	case LAYOUT_CLIP_X:
+		result = clipx;
+		break;
+	case LAYOUT_CLIP_Y:
+		result = clipy;
+		break;
+	case LAYOUT_CLIP_WIDTH:
+		result = clipw;
+		break;
+	case LAYOUT_CLIP_HEIGHT:
+		result = cliph;
+		break;
+	}
+
+	switch (mode) {
+	case 0:
+		return result;
+	case 1:
+		return result * s_deviceScale;
+	case 2:
+		return (result * parentSize) / 100.0f;
+	default:
+		return 0.0f;
+	}
+}
+
+
+
+
+
+
+
+
+
+
+
+
+float CKLBInnerDef::getLayoutValue(LAYOUT_VALUE value) const {
+	u32 mode = layoutMode(this, value);
+	float result;
+	switch (value) {
+	case LAYOUT_X:
+	case LAYOUT_Y:
+		result = position[value];
+		break;
+	case LAYOUT_WIDTH:
+		result = (classID != LIST_CLASSID) ? width : clipw;
+		break;
+	case LAYOUT_HEIGHT:
+		result = (classID != LIST_CLASSID) ? height : cliph;
+		break;
+	case LAYOUT_CLIP_X:
+		result = clipx;
+		break;
+	case LAYOUT_CLIP_Y:
+		result = clipy;
+		break;
+	case LAYOUT_CLIP_WIDTH:
+		result = clipw;
+		break;
+	case LAYOUT_CLIP_HEIGHT:
+		result = cliph;
+		break;
+	}
+
+	switch (mode) {
+	case 0:
+		return result;
+	case 1:
+		return result * s_deviceScale;
+	case 2:
+		klb_assertAlways("Should never enter here");
+	default:
+		return 0.0f;
+	}
 }
 
 void CKLBSplineNode::setCounter(u32* refCounterPtr) {
@@ -1968,16 +2044,14 @@ const char* CKLBCompositeAsset::addAssetPrefix(const char* prefixLessAsset) {
 const char* CKLBCompositeAsset::formatI(s32 i) {
 	const char* pRes = ptrBuff;
 	sprintf(ptrBuff,"%i",i);
-	size_t len = strlen(ptrBuff);
-	ptrBuff += len + 1;
+	ptrBuff += strlen(ptrBuff) + 1;
 	return pRes;
 }
 
 const char* CKLBCompositeAsset::formatLL(s64 i) {
 	const char* pRes = ptrBuff;
 	sprintf(ptrBuff, "%lld", i);
-	size_t len = strlen(ptrBuff);
-	ptrBuff += len + 1;
+	ptrBuff += strlen(ptrBuff) + 1;
 	return pRes;
 }
 
@@ -1992,8 +2066,7 @@ const char* CKLBCompositeAsset::formatB(bool b) {
 const char* CKLBCompositeAsset::formatF(float f) {
 	const char* pRes = ptrBuff;
 	sprintf(ptrBuff,"%f",f);
-	size_t len = strlen(ptrBuff);
-	ptrBuff += len + 1;
+	ptrBuff += strlen(ptrBuff) + 1;
 	return pRes;
 }
 
@@ -2014,42 +2087,19 @@ s32 CKLBCompositeAsset::filterDBInt(CKLBCompositeAsset::STRINGENTRY* input, s32 
 		}
 		if (prefix == '$') {
 			s32 index = m_pSource->getFieldIndex(input->string + 1);
-			if (index < 0) {
-				klb_assertAlways("DB Field Name %s not found.", input);
-			} else if (m_pSource->getFieldType(index) != IDataSource::TYPE_INT) {
-				klb_assertAlways("Invalid Record Field Type.");
-			} else {
+			if (index >= 0) {
+				if (m_pSource->getFieldType(index) != IDataSource::TYPE_INT)
+					klb_assertAlways("Invalid Record Field Type.");
 				result = m_pSource->getAsInt(index);
+			} else {
+				klb_assertAlways("DB Field Name %s not found.", input);
 			}
 		}
 	}
 	return result;
 }
 
-void
-CKLBCompositeAsset::getDesignRect(u32 index, const char*& name, CKLBNode*& node,
-	float& x, float& y, float& width, float& height) const
-{
-	name   = s_designRectNames[index];
-	node   = s_designRectNodes[index];
-	x      = s_designRects[index].x;
-	y      = s_designRects[index].y;
-	width  = s_designRects[index].width;
-	height = s_designRects[index].height;
-}
 
-void
-CKLBCompositeAsset::setFormSize(u32 width, u32 height)
-{
-	m_formWidth  = width;
-	m_formHeight = height;
-}
-
-u32
-CKLBCompositeAsset::getDesignRectCount() const
-{
-	return m_designRectCount;
-}
 
 float CKLBCompositeAsset::filterDBFloat(CKLBCompositeAsset::STRINGENTRY* input, float original) {
 	float result = original;
@@ -2060,17 +2110,18 @@ float CKLBCompositeAsset::filterDBFloat(CKLBCompositeAsset::STRINGENTRY* input, 
 		}
 		if (prefix == '$') {
 			s32 index = m_pSource->getFieldIndex(input->string + 1);
-			if (index < 0) {
-				klb_assertAlways("DB Field Name %s not found.", input);
-			} else if (m_pSource->getFieldType(index) != IDataSource::TYPE_FLOAT) {
-				klb_assertAlways("Invalid Record Field Type.");
-			} else {
+			if (index >= 0) {
+				if (m_pSource->getFieldType(index) != IDataSource::TYPE_FLOAT)
+					klb_assertAlways("Invalid Record Field Type.");
 				result = m_pSource->getAsFloat(index);
+			} else {
+				klb_assertAlways("DB Field Name %s not found.", input);
 			}
 		}
 	}
 	return result;
 }
+
 
 const char* CKLBCompositeAsset::filterDB(const char* input, bool* filtered) {
 	if (!input) {
@@ -2084,13 +2135,7 @@ const char* CKLBCompositeAsset::filterDB(const char* input, bool* filtered) {
 		s32 index = m_pSource->getFieldIndex(input);
 		switch (m_pSource->getFieldType(index)) {
 		case IDataSource::TYPE_INT:
-			{
-				s64 value = m_pSource->getAsInt(index);
-				const char* result = ptrBuff;
-				sprintf(ptrBuff, "%lld", value);
-				ptrBuff += strlen(ptrBuff) + 1;
-				return result;
-			}
+			return formatLL(m_pSource->getAsInt(index));
 		case IDataSource::TYPE_STR:
 			{
 				u32 length;
@@ -2155,6 +2200,21 @@ void CKLBCompositeAsset::setupNode(CKLBInnerDef* templateDef, CKLBNode* node) {
 		}
 	}
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParentTask, CKLBNode* parent, CKLBInnerDef* templateDef, u32 priorityOffset) {
 	bool res					= true; // Success by default.
@@ -2246,32 +2306,32 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 
 	const u32 childSlotBase = m_slotBase;
 	CKLBInnerDef* child = templateDef->sub;
-	s32 flowItemCount = 0;
+	u32 childSlot = childSlotBase;
 	float dockedWidth = 0.0f;
 	float dockedHeight = 0.0f;
+	s32 flowItemCount = 0;
 	float contentWidth = 0.0f;
 	float contentHeight = 0.0f;
-	u32 childSlot = childSlotBase;
 
 	while (child) {
+		const bool isRect = child->classID == FORMAT_RECT_CLASSID;
 		SCompositeLayoutRecord& childLayout = g_layoutRecords[childSlot++];
-		childLayout.isRect = child->classID == FORMAT_RECT_CLASSID;
+		childLayout.isRect = isRect;
 
 		float childWidth = 0.0f;
 		float childHeight = 0.0f;
-		bool isFlowItem = false;
 
-		if (childLayout.isRect) {
+		if (isRect) {
 			switch (child->flag[2]) {
 			case DOCK_LEFT:
 			case DOCK_RIGHT:
-				if (((child->layoutInfo >> 4) & 3) != 2) {
+				if (layoutMode(child, CKLBInnerDef::LAYOUT_WIDTH) != 2) {
 					dockedWidth += child->getLayoutValue(CKLBInnerDef::LAYOUT_WIDTH);
 				}
 				break;
 			case DOCK_TOP:
 			case DOCK_BOTTOM:
-				if (((child->layoutInfo >> 6) & 3) != 2) {
+				if (layoutMode(child, CKLBInnerDef::LAYOUT_HEIGHT) != 2) {
 					dockedHeight += child->getLayoutValue(CKLBInnerDef::LAYOUT_HEIGHT);
 				}
 				break;
@@ -2293,7 +2353,9 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 					childY = layout.height - (childY + childHeight);
 				}
 				childLayout.y = childBaseY + childY;
-				isFlowItem = true;
+				flowItemCount++;
+				contentWidth += childWidth;
+				contentHeight += childHeight;
 				break;
 			}
 		} else {
@@ -2301,16 +2363,34 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 			childLayout.width = childWidth;
 			childHeight = child->getLayoutValue(CKLBInnerDef::LAYOUT_HEIGHT, layout.height);
 			childLayout.height = childHeight;
-			isFlowItem = true;
-		}
-
-		if (isFlowItem) {
 			flowItemCount++;
 			contentWidth += childWidth;
 			contentHeight += childHeight;
 		}
 		child = child->next;
 	}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+	child = templateDef->sub;
+	float runLeft = layout.x;
+	float runRight = layout.x + layout.width;
+	float runTop = layout.y;
+	float runBottom = layout.y + layout.height;
+	const float availableWidth = runRight - dockedWidth;
+	const float availableHeight = runBottom - dockedHeight;
 
 	float flowAlignment = 0.5f;
 	switch (templateDef->layoutDir) {
@@ -2328,37 +2408,56 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 		break;
 	}
 	const float inverseFlowCount = flowItemCount ? (1.0f / flowItemCount) : 0.0f;
+	const float horizontalGap = (layout.width - contentWidth) * inverseFlowCount;
+	const float verticalGap = (layout.height - contentHeight) * inverseFlowCount;
+	float flowY = flowAlignment * verticalGap;
+	float flowX = flowAlignment * horizontalGap;
+
+
+
+
+
+
+
+
+
+
+
+
 
 	const float borderX = CKLBDrawResource::getInstance().borderX();
 	const float borderY = CKLBDrawResource::getInstance().borderY();
 	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
 
-	child = templateDef->sub;
+
+
+
+
+
+
+
+
+
+
+
+
 	childSlot = childSlotBase;
 	if (child) {
-		float runTop = layout.y;
-		float runBottom = layout.y + layout.height;
-		float runLeft = layout.x;
-		float runRight = layout.x + layout.width;
-		const float availableHeight = runBottom - dockedHeight;
-		const float availableWidth = runRight - dockedWidth;
-		const float horizontalGap = (layout.width - contentWidth) * inverseFlowCount;
-		const float verticalGap = (layout.height - contentHeight) * inverseFlowCount;
-		float flowX = flowAlignment * horizontalGap;
-		float flowY = flowAlignment * verticalGap;
 		SCompositeLayoutRecord* fillLayout = NULL;
 
 		while (child) {
+			const bool isRect = child->classID == FORMAT_RECT_CLASSID;
 			SCompositeLayoutRecord& childLayout = g_layoutRecords[childSlot++];
-			bool docked = (child->classID == FORMAT_RECT_CLASSID);
+			bool docked = false;
 
-			if (docked) {
+			if (isRect) {
+				docked = true;
 				switch (child->flag[2]) {
 				case DOCK_LEFT:
 				case DOCK_RIGHT:
 					childLayout.width = child->getLayoutValue(CKLBInnerDef::LAYOUT_WIDTH, availableWidth);
-					childLayout.height = runBottom - layout.y;
-					childLayout.y = layout.y;
+					childLayout.height = runBottom - runTop;
+					childLayout.y = runTop;
 					if (child->flag[2] == DOCK_LEFT) {
 						childLayout.x = runLeft;
 						runLeft += childLayout.width;
@@ -2410,30 +2509,36 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 					childLayout.width = layout.width;
 					childLayout.height = layout.height;
 				} else {
-					childLayout.x = child->getLayoutValue(CKLBInnerDef::LAYOUT_X);
+					float childX = child->getLayoutValue(CKLBInnerDef::LAYOUT_X);
 					float childY = child->getLayoutValue(CKLBInnerDef::LAYOUT_Y);
 
-					float lowInsetX = (child->anchor & 8) ? borderX : 0.0f;
-					float highInsetX = lowInsetX;
+					float lowInsetX = 0.0f;
+					float highInsetX = 0.0f;
+					if (child->anchor & 8) {
+						lowInsetX = borderX;
+						highInsetX = borderX;
+					}
 					if (child->anchor & 0x20) {
 						lowInsetX = draw.unsafeArea(0) + borderX;
 						highInsetX = draw.unsafeArea(1) + borderX;
 					}
 
-					float lowInsetY = (child->anchor & 0x10) ? borderY : 0.0f;
-					float highInsetY = lowInsetY;
+					float lowInsetY = 0.0f;
+					float highInsetY = 0.0f;
+					if (child->anchor & 0x10) {
+						lowInsetY = borderY;
+						highInsetY = borderY;
+					}
 					if (child->anchor & 0x40) {
 						lowInsetY = draw.unsafeArea(2) + borderY;
 						highInsetY = draw.unsafeArea(3) + borderY;
 					}
 
-					if (child->anchor & 1) {
-						childLayout.x = highInsetX + layout.width - (childLayout.x + childLayout.width);
-					} else {
-						childLayout.x -= lowInsetX;
-					}
+					childLayout.x = (child->anchor & 1)
+						? highInsetX + (layout.width - (childX + childLayout.width))
+						: childX - lowInsetX;
 					if (child->anchor & 2) {
-						childY = highInsetY + layout.height - (childY + childLayout.height);
+						childY = highInsetY + (layout.height - (childY + childLayout.height));
 					} else {
 						childY -= lowInsetY;
 					}
@@ -2513,6 +2618,19 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 			fillLayout->y = runTop;
 		}
 	}
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 	const u32 newPrio = templatePriority + priorityOffset;
 	klb_assert(
@@ -2723,6 +2841,26 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 				res	  = (tsk != NULL);
 			}
 			break;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 		case CANVAS_CLASSID:
 		case TILEDCANVAS_CLASSID:
 			{
@@ -2984,8 +3122,8 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 		case LABEL_CLASSID:
 			{
 				const char * fontname  = (templateDef->fontName) ? templateDef->fontName->string : 0; // "default";
-				const char * labelText = (templateDef->text)     ? templateDef->text->string		: "";
-				const char * filteredLabelText = filterDB(labelText);
+				const char * labelText = (templateDef->text)     ? filterDB(templateDef->text->string)	: "";
+
 				u32 color = filterDBInt(templateDef->dbField[DB_VAL_COLOR], templateDef->color);
 				CKLBUILabel* tsk = CKLBUILabel::create(
 					pParentTask,
@@ -2999,12 +3137,12 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 					color & 0xFFFFFF,
 					fontname,
 					templateDef->fontSize,
-					filteredLabelText,
+					labelText,
 					templateDef->flag[0],
-					templateDef->shadowBlur,
 					templateDef->shadowColor,
 					static_cast<s8>(templateDef->shadowDX),
 					static_cast<s8>(templateDef->shadowDY),
+					templateDef->shadowBlur,
 					(templateDef->shadowBlur >= 3.0f) ? 2 : 1,
 					templateDef->flag[1]
 				);
@@ -3066,8 +3204,8 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 						scale9Button->setTextAlign(templateDef->flag[0]);
 						scale9Button->setClickLeft(0);
 						scale9Button->setClickTop(0);
-						scale9Button->setClickWidth((s32)layout.width);
-						scale9Button->setClickHeight((s32)layout.height);
+						scale9Button->setClickWidth((u32)layout.width);
+						scale9Button->setClickHeight((u32)layout.height);
 
 						const char* fontName = templateDef->fontName
 							? templateDef->fontName->string
@@ -3104,6 +3242,26 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 				}
 			}
 			break;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 		case CONTAINER_CLASSID:
 			{
 				CKLBUIContainer* pCont = KLBNEW(CKLBUIContainer);
@@ -3276,7 +3434,7 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 
 				if (parent) {
 					CKLBRenderBufferTask* task = CKLBRenderBufferTask::create(
-						pParentTask, assetName, newPrio, templateDef->value);
+						pParentTask, assetName, newPrio, templateDef->color);
 					createTaskNode(templateDef, parent,
 						reinterpret_cast<CKLBUITask*>(task), pNode);
 					res = task != NULL;
@@ -3298,10 +3456,9 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 			pNode = KLBNEW(CKLBNode);
 		}
 
-		pNode->resetAsInternalNode();
-
 		// Recursively create the composite.
 		if (pNode) {
+			pNode->resetAsInternalNode();
 			pNode->setTranslate(layout.x, layout.y);
 			pNode->setScaleRotation(templateDef->xscale, templateDef->yscale,templateDef->rotation);
 			parent->addNode(pNode);
@@ -3321,8 +3478,8 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 	}
 
 	if (res && pNode) {
-		m_slotBase = childSlot;
 		CKLBInnerDef* subList = templateDef->sub;
+		m_slotBase = childSlot;
 		u32 currentChildSlot = childSlotBase;
 		while (subList) {
 			m_slotCurrent = currentChildSlot++;

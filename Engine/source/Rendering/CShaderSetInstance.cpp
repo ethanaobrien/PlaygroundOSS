@@ -1,19 +1,4 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "RenderingFramework.h"
+﻿#include "RenderingFramework.h"
 #include "mem.h"
 
 // TODO Would need later a CController only.
@@ -30,21 +15,6 @@ CShaderInstance::~CShaderInstance() {
 //
 // ShaderSetInstance
 //
-
-/** TODO RP : Shader System with controller implementation.
-void CShaderInstance::updateByController(CController* pSrc) {
-	for (s32 n=0; n < pSrc->m_componentCount; n++) {
-		s32 select	= (pSrc->m_targetProperties>>5) & 0x1F;
-		SHADER type = select & 0x10 ? PIXEL_SHADER : VERTEX_SHADER;
-		if (pSrc->m_asFloat & (1<<n)) {
-			setUniformF(type, select & 0xF, (GLfloat*)&pSrc->result[n]);
-			n += (type-1);	// Skip vector size.
-		} else {
-			setUniformI(type, select & 0xF, (GLint*)&pSrc->result[n]);
-		}
-	}
-}*/
-
 void CShaderInstance::setUniformTexture(SHADER type, s32 uniformID, CTextureUsage*	pTextureUsage) {
 	SInternalParam* pArray;
 
@@ -72,7 +42,6 @@ void CShaderInstance::setUniformTexture(SHADER type, s32 uniformID, CTextureUsag
 
 void CShaderInstance::setUniformI(SHADER type, s32 uniformID, GLint* values  ) {
 	SInternalParam* pArray;
-
 	klb_assertNull(uniformID != 0xFFFF, "Uniform name not found.");
 
 	if (type == VERTEX_SHADER) {
@@ -93,6 +62,8 @@ void CShaderInstance::setUniformI(SHADER type, s32 uniformID, GLint* values  ) {
 			"Try to setup a shader uniform parameter not found after shader linking.(See log for shader)");
 		pArray->values[0].i = *values;
 		break;
+
+
 	default:
 		klb_assertAlways("Wrong Uniform type setup");
 		break;

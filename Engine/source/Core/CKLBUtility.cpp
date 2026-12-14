@@ -24,6 +24,41 @@
 #include <string.h>
 #include <stdio.h>
 
+s32
+CKLBUtility::numStringS64(char * buf, s64 value)
+{
+	// 符号付き64bit整数を数列文字列に変換し、符号を含む桁数を返す。
+	const s64	MINIMUM_VALUE	= (s64)0x8000000000000000LL;
+
+	char	digits[25];
+	u32		length		= 0;
+	bool	negative	= false;
+	bool	minimum		= false;
+
+	if (value < 0) {
+		// INT64_MIN は符号反転できないので、1 を足してから反転し最後に戻す。
+		minimum		= (value == MINIMUM_VALUE);
+		value		= -(value + (minimum ? 1 : 0));
+		negative	= true;
+	}
+	while (value) {
+		digits[length++] = (char)('0' + (value % 10));
+		value /= 10;
+	}
+	if (length) {
+		if (minimum) { digits[0]++; }
+	} else {
+		digits[0] = '0';
+		length = 1;
+	}
+	if (negative) { *buf++ = '-'; }
+	for (s32 source = length - 1; source >= 0; --source) {
+		*buf++ = digits[source];
+	}
+	*buf = 0;
+	return length + (negative ? 1 : 0);
+}
+
 void
 CKLBUtility::getNodePosition(CKLBNode * pNode, float * x, float * y)
 {
@@ -192,6 +227,29 @@ CKLBUtility::safe_strcmp(const char* a, const char* b)
 	}
 }
 
+
+
+
+
+const char *
+CKLBUtility::copyString(const char * string)
+{
+	klb_assert(string, "copy string is NULL.");
+	char * buf = KLBNEWA(char, strlen(string) + 1);
+    if(!buf) { return NULL; }
+	strcpy(buf, string);
+	return (const char *)buf;
+}
+
+const char *
+CKLBUtility::copyMem(const char * src, u64 size)
+{
+	char * buf = KLBNEWA(char, size);
+    if(!buf) { return NULL; }
+	memcpy(buf, src, size);
+	return (const char *)buf;
+}
+
 // Numeric conversion helpers.
 char *
 CKLBUtility::numString64(char * buf, u64 value)
@@ -231,25 +289,6 @@ CKLBUtility::stringNum64(const char * string)
 	return val;
 }
 
-const char *
-CKLBUtility::copyString(const char * string)
-{
-	klb_assert(string, "copy string is NULL.");
-	char * buf = KLBNEWA(char, strlen(string) + 1);
-    if(!buf) { return NULL; }
-	strcpy(buf, string);
-	return (const char *)buf;
-}
-
-const char *
-CKLBUtility::copyMem(const char * src, u64 size)
-{
-	char * buf = KLBNEWA(char, size);
-    if(!buf) { return NULL; }
-	memcpy(buf, src, size);
-	return (const char *)buf;
-}
-
 s64
 CKLBUtility::stringNum(const char * string)
 {
@@ -274,6 +313,106 @@ CKLBUtility::quoated(const char * string)
 		sprintf(buf, "\"%s\"", string);
 	}
 	return buf;
+}
+
+bool
+CKLBUtility::isFileExist(const char * path)
+{
+	if(!path) { return false; }
+
+	IReadStream * stream = CPFInterface::getInstance().platform().openReadStream(path, false, (u32)-1);
+	if(stream) {
+		IReadStream::ESTATUS status = stream->getStatus();
+		KLBDELETE(stream);
+		if (status == IReadStream::NORMAL) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool
+CKLBUtility::endsWith(const char* string, u32 stringLength, const char* suffix, u32 suffixLength)
+{
+	if(!string || !suffix) {
+		return string == suffix;
+	}
+	if(stringLength < suffixLength) {
+		return false;
+	}
+	return strcmp(string + (stringLength - suffixLength), suffix) == 0;
+}
+
+char *
+CKLBUtility::replaceString(const char * string, const char * find, const char * replace)
+{
+	// 置換位置を先にすべて集めてから必要な長さを確定し、バッファを一度だけ確保する。
+	const size_t	GROWTH_START	= 16;
+	const size_t	GROWTH_LIMIT	= 1024 * 1024;
+
+	size_t			findLength	= strlen(find);
+	const char *	found		= strstr(string, find);
+	const char *	rest		= string;
+	size_t			capacity	= 0;
+	size_t *		positions	= NULL;
+	size_t			count		= 0;
+	size_t			growth		= GROWTH_START;
+	char *			result		= NULL;
+	bool			outOfMemory	= false;
+
+	if (found) {
+		do {
+			if (capacity < count + 1) {
+				capacity += growth;
+				positions = (size_t *)realloc(positions, sizeof(size_t) * capacity);
+				if (!positions) {
+					outOfMemory = true;
+					break;
+				}
+				growth *= 3;
+				if (growth > GROWTH_LIMIT) { growth = GROWTH_LIMIT; }
+			}
+			positions[count] = found - string;
+			count++;
+			rest = found + findLength;
+			found = strstr(rest, find);
+		} while (found);
+	}
+
+	if (!outOfMemory) {
+		size_t sourceLength	= rest - string + strlen(rest);
+		size_t resultLength	= sourceLength;
+		size_t length;
+		if (count) {
+			length = strlen(replace);
+			resultLength = sourceLength + (length - findLength) * count;
+		}
+		char * buffer = (char *)malloc(resultLength + 1);
+		if (buffer) {
+			if (count) {
+				memcpy(buffer, string, positions[0]);
+				char *			out			= buffer + positions[0];
+				const char *	tail		= NULL;
+				size_t			end			= 0;
+				size_t			tailLength	= 0;
+				for (size_t i = 0; i < count; i++) {
+					memcpy(out, replace, length);
+					out += length;
+					tail		= string + positions[i] + findLength;
+					end			= (i == count - 1) ? sourceLength : positions[i + 1];
+					tailLength	= end - positions[i] - findLength;
+					memcpy(out, tail, tailLength);
+					out += tailLength;
+				}
+				buffer[resultLength] = 0;
+			} else {
+				strcpy(buffer, string);
+			}
+			result = buffer;
+		}
+	}
+	free(positions);
+	return result;
 }
 
 
@@ -322,18 +461,6 @@ CKLBUtility::loadAssetScript(const char * asset, u32 * handle, IKLBAssetPlugin* 
 	if(!pAsset) {
 		CKLBScriptEnv::getInstance().error("CKLBUtility : could not load asset: %s", asset);
 	}
-	return pAsset;
-}
-
-CKLBAsset *
-CKLBUtility::readAsset(u8 * stream, size_t streamSize, u32 * handle, IKLBAssetPlugin * plugIn)
-{
-	CKLBAssetManager& pAssetManager = CKLBAssetManager::getInstance();
-	CKLBAsset * pAsset;
-	bool bResult = pAssetManager.loadAsset(stream, streamSize, (CKLBAbstractAsset **)&pAsset, plugIn);
-    if(!bResult || !pAsset) { return NULL; }
-
-	*handle = CKLBDataHandler::allocateHandle(pAsset);
 	return pAsset;
 }
 
@@ -389,6 +516,18 @@ CKLBUtility::loadAsset(const char * asset, u32 * handle, IKLBAssetPlugin* plugIn
 	return pAsset;
 }
 
+CKLBAsset *
+CKLBUtility::readAsset(u8 * stream, size_t streamSize, u32 * handle, IKLBAssetPlugin * plugIn)
+{
+	CKLBAssetManager& pAssetManager = CKLBAssetManager::getInstance();
+	CKLBAsset * pAsset;
+	bool bResult = pAssetManager.loadAsset(stream, streamSize, (CKLBAbstractAsset **)&pAsset, plugIn);
+    if(!bResult || !pAsset) { return NULL; }
+
+	*handle = CKLBDataHandler::allocateHandle(pAsset);
+	return pAsset;
+}
+
 CKLBNode *
 CKLBUtility::createNode(const char * asset, u32 order, u32 * handle, IKLBAssetPlugin* plugIn)
 {
@@ -439,6 +578,62 @@ CKLBUtility::deleteNode(CKLBNode * pNode, u32 handle)
 	CKLBDataHandler::releaseHandle(handle);
 }
 
+bool
+CKLBUtility::saveBMP(const char * path, u32 width, u32 height, const char * pixels)
+{
+	FILE * file = fopen(path, "wb");
+	if (!file) { return false; }
+
+	u32 fileSize = 14 + 40 + (width * height) * 4;
+
+	u8 fileHeader[14] = { 0 };
+	fileHeader[ 0]	= 'B';
+	fileHeader[ 1]	= 'M';
+	fileHeader[ 2]	= (u8)(fileSize      );
+	fileHeader[ 3]	= (u8)(fileSize >>  8);
+	fileHeader[ 4]	= (u8)(fileSize >> 16);
+	fileHeader[ 5]	= (u8)(fileSize >> 24);
+	fileHeader[10]	= 14 + 40;
+
+	u8 infoHeader[40] = { 0 };
+	infoHeader[ 0]	= 40;
+	infoHeader[ 4]	= (u8)(width       );
+	infoHeader[ 5]	= (u8)(width  >>  8);
+	infoHeader[ 6]	= (u8)(width  >> 16);
+	infoHeader[ 7]	= (u8)(width  >> 24);
+	infoHeader[ 8]	= (u8)(height      );
+	infoHeader[ 9]	= (u8)(height >>  8);
+	infoHeader[10]	= (u8)(height >> 16);
+	infoHeader[11]	= (u8)(height >> 24);
+	infoHeader[12]	= 1;	// plane count
+	infoHeader[14]	= 32;	// bit per pixel
+
+	fwrite(fileHeader, 1, sizeof(fileHeader), file);
+	fwrite(infoHeader, 1, sizeof(infoHeader), file);
+
+	// BMP は最下段の走査線から順に格納するため、行を逆順に書き出す。
+	for (s32 y = height - 1; y >= 0; y--) {
+		const char * src = pixels + (y * width) * 4;
+		for (u32 x = 0; x < width; x++) {
+			u8 bgra[4];
+			bgra[0] = src[2];
+			bgra[1] = src[1];
+			bgra[2] = src[0];
+			if (src[3] >= 0) {
+				// 半透明以下のピクセルは色を反転させて可視化する
+				bgra[0] = ~bgra[0];
+				bgra[1] = ~bgra[1];
+				bgra[2] = ~bgra[2];
+			}
+			bgra[3] = 0xFF;
+			fwrite(bgra, sizeof(bgra), 1, file);
+			src += 4;
+		}
+	}
+	fclose(file);
+	return true;
+}
+
 void
 CKLBUtility::sha1File(const char* path, char* outBuf, int bufSize)
 {
@@ -483,34 +678,6 @@ CKLBUtility::sha1File(const char* path, char* outBuf, int bufSize)
 	}
 }
 
-bool
-CKLBUtility::isFileExist(const char * path)
-{
-	if(!path) { return false; }
-
-	IReadStream * stream = CPFInterface::getInstance().platform().openReadStream(path, false, (u32)-1);
-	if(stream) {
-		IReadStream::ESTATUS status = stream->getStatus();
-		KLBDELETE(stream);
-		if (status == IReadStream::NORMAL) {
-			return true;
-		}
-	}
-	return false;
-}
-
-bool
-CKLBUtility::endsWith(const char* string, u32 stringLength, const char* suffix, u32 suffixLength)
-{
-	if(!string || !suffix) {
-		return string == suffix;
-	}
-	if(stringLength < suffixLength) {
-		return false;
-	}
-	return strcmp(string + (stringLength - suffixLength), suffix) == 0;
-}
-
 const char *
 CKLBUtility::lua2json(CLuaState&lua, size_t& streamSize, JSON_REPLACE * arrReplace)
 {
@@ -534,216 +701,6 @@ CKLBUtility::lua2json(CLuaState&lua, size_t& streamSize, JSON_REPLACE * arrRepla
 	return (const char *)jsonBuf.buf;
 }
 
-
-bool
-CKLBUtility::lua2json_rec(CLuaState& lua, JSON_BUF * jsonBuf)
-{
-	switch(lua.getType(-1))
-	{
-	default:
-		return false;
-		break;
-	case LUA_TNIL:
-		{
-			const char * msg = "null";
-			return jsonBuf->add(msg);
-		}
-		break;
-	case LUA_TLIGHTUSERDATA:
-		{
-			const void * p = lua.getPointer(-1);
-			if(!p) {
-				const char * msg = "null";
-				return jsonBuf->add(msg);
-			}
-			char buf[64];
-			sprintf(buf, "%p", p);
-			return jsonBuf->add(buf);
-		}
-		break;
-	case LUA_TNUMBER:
-		{
-			/*
-			 * Preserve integral Lua numbers across the full signed 64-bit range.
-			 * Use the engine's signed decimal conversion instead of narrowing through
-			 * the platform integer formatter. The shared helper handles zero, negative
-			 * values, and the minimum signed value without overflowing during negation.
-			 * Keep floating-point values on the original formatting path.
-			 *
-			 * Lua stores every numeric value as a double in this build.
-			 * The unchecked read is cast once to obtain the integral candidate.
-			 * The checked read is retained for the fractional comparison.
-			 * Comparing the two forms avoids formatting integer-valued doubles
-			 * with a decimal point and trailing zeroes.
-			 * The tolerance preserves the established script-visible distinction.
-			 * Values outside that tolerance continue through sprintf as floats.
-			 * Integral values use the same converter as other engine services.
-			 * That keeps signed-decimal behavior consistent across every caller.
-			 * The helper accepts the destination first and the signed value second.
-			 * It writes directly into the caller-owned buffer without allocation.
-			 * The output includes a leading minus sign when the value is negative.
-			 * Decimal digits are emitted most-significant first.
-			 * A terminating zero byte is always written by the helper.
-			 * The local buffer is large enough for every signed 64-bit decimal value.
-			 * Zero is represented explicitly rather than as an empty digit sequence.
-			 * The minimum signed value is handled without negating it directly.
-			 * No locale-dependent grouping or alternate base is introduced.
-			 * JSON_BUF copies the completed representation before this scope exits.
-			 * The helper's returned character count is intentionally unused here.
-			 * Conversion failure is therefore not a separate branch in this path.
-			 * Allocation failure remains the responsibility of JSON_BUF::add.
-			 * This path preserves the original integer-versus-real JSON encoding.
-			 * Keep this conversion shared rather than duplicating its digit algorithm.
-			 */
-			char buf[64];
-			// 整数か実数か判定
-			s64     num_i   = (s64)lua.getDoubleUnchecked(-1);
-			double  num_f   = lua.getDouble(-1);
-			double  sub     = fabs((double)num_i - num_f);
-			if(sub < 0.00001) {	// 整数扱い
-				numStringS64(buf, num_i);
-			} else {					// 実数扱い
-				sprintf(buf, "%f", (float)num_f);
-			}
-			return jsonBuf->add(buf);
-		}
-		break;
-	case LUA_TBOOLEAN:
-		{
-			bool b = lua.getBool(-1);
-			return jsonBuf->add((b) ? "true":"false");
-		}
-		break;
-	case LUA_TSTRING:
-		{
-			const char * string = lua.getString(-1);
-			bool bResult = jsonBuf->add("\"");
-			const char * escape_string = escape(string);
-			bResult = jsonBuf->add(escape_string) && bResult;
-			KLBDELETEA(escape_string);
-			return  jsonBuf->add("\"") && bResult;
-		}
-		break;
-	case LUA_TTABLE:
-		{
-			// Lua table は JSON的に2種類の使用方法(map/array)があるため、
-			// PASS-1: 登場した table がどちらの扱いになるかを確認する
-			// PASS-2: 判定結果の方法で巡回する
-
-			// PASS-1: 文字列index付きの値があるか確認する
-
-			int min, max;
-			bool bMap = false;
-			min = -1;
-			max = 0;
-			bool bArrResult = true;
-
-			lua.retNil();
-			while(lua.tableNext()) {
-				lua.retValue(-2);
-
-				// この段階で、(-1) = index, (-2) = 値
-
-				// 数値index配列の場合は array 扱い
-				if(lua.isNum(-1)) {
-					int idx = lua.getInt(-1);
-                    if(min < 0 || idx < min) { min = idx; }
-                    if(max < idx)            { max = idx; }
-				} else {
-					bMap = true;
-				}
-				lua.pop(2);
-				if(bMap) {
-					lua.pop(1);
-					break;	// 結果が出たので PASS-2 へ
-				}
-			}
-
-			// PASS-2: bMap の値によって、この配列をmapまたはarrayとして取り扱う。
-			if(bMap) {
-				// Map として扱う
-				jsonBuf->add("{");
-
-				bool bFirst = false;
-
-				lua.retNil();
-				while(lua.tableNext()) {
-
-					// 2番目以降の項目であれば、前の値との区切りとして ','を入れる
-					if(bFirst) {
-						bArrResult = jsonBuf->add(",") && bArrResult;
-					}
-					bFirst = true;
-
-					// キーを出力
-					lua.retValue(-2);
-
-					// IT/KEY/VAL/KEYCOPY
-					const char * key = lua.getString(-1);
-					bArrResult = jsonBuf->add("\"") && bArrResult;
-					bArrResult = jsonBuf->add(key) && bArrResult;
-					bArrResult = jsonBuf->add("\":") && bArrResult;
-
-					lua.pop(1);
-
-					// 実際の Luaテーブル値を値として出力する前に、
-					// JSON_REPLACEの配列を確認し、値を置き換えるべきキーは
-					// 指定された値で置き換える。
-					bool bReplaced = false;
-					if(jsonBuf->arr_replace) {
-						for(int i = 0; jsonBuf->arr_replace[i].key; i++) {
-							if(!strcmp(key, jsonBuf->arr_replace[i].key)) {
-								bArrResult = jsonBuf->add(jsonBuf->arr_replace[i].value) && bArrResult;
-								bReplaced = true;
-								break;
-							}
-						}
-					}
-
-					if(!bReplaced) {
-						// 値を出力する
-						bArrResult = lua2json_rec(lua, jsonBuf) && bArrResult;
-					}
-
-					lua.pop(1);
-				}
-//				lua.pop(1);	// 巡回用indexを取り除く
-
-				bArrResult = jsonBuf->add("}") && bArrResult;
-
-			} else {
-				// Array の扱い
-				// lua.tableNext() による巡回はindexの順が保障されないので、
-				// 取得した min ～ max にかけて値を取得し、出力する。
-
-				bArrResult = jsonBuf->add("[") && bArrResult;
-
-				bool bFirst = false;
-
-				if(min != -1 || max) {
-					for(int i = min; i <= max; i++) {
-						lua.retInt(i);
-
-						// 2番目以降の項目であれば、前の値との区切りとして ','を入れる
-						if(bFirst) jsonBuf->add(",");
-						bFirst = true;
-
-						lua.tableGet();
-
-						// 値を出力する
-						bArrResult = lua2json_rec(lua, jsonBuf) && bArrResult;
-
-						lua.pop(1);
-					}
-				}
-				bArrResult = jsonBuf->add("]") && bArrResult;
-			}
-			return bArrResult;
-		}
-		break;
-	}
-	//return false; // Dead code
-}
 
 const char *
 CKLBUtility::escape(const char * string)
@@ -820,6 +777,49 @@ CKLBUtility::JSON_BUF::addU8(u8 byte)
 	return true;
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#include "../../libs/JSonParser/api/yajl_parse.h"
+
 bool
 CKLBUtility::JSON_BUF::addPool(const char* str, int& idx)
 {
@@ -874,9 +874,6 @@ CKLBUtility::JSON_BUF::addU32(u32 value)
 	buf[idx++] = (value      );
 	return true;
 }
-
-
-#include "../../libs/JSonParser/api/yajl_parse.h"
 
 const char *
 CKLBUtility::lua2BJson(CLuaState&lua, size_t& streamSize, JSON_REPLACE * arrReplace)
@@ -1131,6 +1128,216 @@ CKLBUtility::lua2BJson_rec(CLuaState& lua, JSON_BUF * jsonBuf)
 	//return false;	// Dead code.
 }
 
+bool
+CKLBUtility::lua2json_rec(CLuaState& lua, JSON_BUF * jsonBuf)
+{
+	switch(lua.getType(-1))
+	{
+	default:
+		return false;
+		break;
+	case LUA_TNIL:
+		{
+			const char * msg = "null";
+			return jsonBuf->add(msg);
+		}
+		break;
+	case LUA_TLIGHTUSERDATA:
+		{
+			const void * p = lua.getPointer(-1);
+			if(!p) {
+				const char * msg = "null";
+				return jsonBuf->add(msg);
+			}
+			char buf[64];
+			sprintf(buf, "%p", p);
+			return jsonBuf->add(buf);
+		}
+		break;
+	case LUA_TNUMBER:
+		{
+			/*
+			 * Preserve integral Lua numbers across the full signed 64-bit range.
+			 * Use the engine's signed decimal conversion instead of narrowing through
+			 * the platform integer formatter. The shared helper handles zero, negative
+			 * values, and the minimum signed value without overflowing during negation.
+			 * Keep floating-point values on the original formatting path.
+			 *
+			 * Lua stores every numeric value as a double in this build.
+			 * The unchecked read is cast once to obtain the integral candidate.
+			 * The checked read is retained for the fractional comparison.
+			 * Comparing the two forms avoids formatting integer-valued doubles
+			 * with a decimal point and trailing zeroes.
+			 * The tolerance preserves the established script-visible distinction.
+			 * Values outside that tolerance continue through sprintf as floats.
+			 * Integral values use the same converter as other engine services.
+			 * That keeps signed-decimal behavior consistent across every caller.
+			 * The helper accepts the destination first and the signed value second.
+			 * It writes directly into the caller-owned buffer without allocation.
+			 * The output includes a leading minus sign when the value is negative.
+			 * Decimal digits are emitted most-significant first.
+			 * A terminating zero byte is always written by the helper.
+			 * The local buffer is large enough for every signed 64-bit decimal value.
+			 * Zero is represented explicitly rather than as an empty digit sequence.
+			 * The minimum signed value is handled without negating it directly.
+			 * No locale-dependent grouping or alternate base is introduced.
+			 * JSON_BUF copies the completed representation before this scope exits.
+			 * The helper's returned character count is intentionally unused here.
+			 * Conversion failure is therefore not a separate branch in this path.
+			 * Allocation failure remains the responsibility of JSON_BUF::add.
+			 * This path preserves the original integer-versus-real JSON encoding.
+			 * Keep this conversion shared rather than duplicating its digit algorithm.
+			 */
+			char buf[64];
+			// 整数か実数か判定
+			s64     num_i   = (s64)lua.getDoubleUnchecked(-1);
+			double  num_f   = lua.getDouble(-1);
+			double  sub     = fabs((double)num_i - num_f);
+			if(sub < 0.00001) {	// 整数扱い
+				numStringS64(buf, num_i);
+			} else {					// 実数扱い
+				sprintf(buf, "%f", (float)num_f);
+			}
+			return jsonBuf->add(buf);
+		}
+		break;
+	case LUA_TBOOLEAN:
+		{
+			bool b = lua.getBool(-1);
+			return jsonBuf->add((b) ? "true":"false");
+		}
+		break;
+	case LUA_TSTRING:
+		{
+			const char * string = lua.getString(-1);
+			bool bResult = jsonBuf->add("\"");
+			const char * escape_string = escape(string);
+			bResult = jsonBuf->add(escape_string) && bResult;
+			KLBDELETEA(escape_string);
+			return  jsonBuf->add("\"") && bResult;
+		}
+		break;
+	case LUA_TTABLE:
+		{
+			// Lua table は JSON的に2種類の使用方法(map/array)があるため、
+			// PASS-1: 登場した table がどちらの扱いになるかを確認する
+			// PASS-2: 判定結果の方法で巡回する
+
+			// PASS-1: 文字列index付きの値があるか確認する
+
+			int min, max;
+			bool bMap = false;
+			min = -1;
+			max = 0;
+			bool bArrResult = true;
+
+			lua.retNil();
+			while(lua.tableNext()) {
+				lua.retValue(-2);
+
+				// この段階で、(-1) = index, (-2) = 値
+
+				// 数値index配列の場合は array 扱い
+				if(lua.isNum(-1)) {
+					int idx = lua.getInt(-1);
+                    if(min < 0 || idx < min) { min = idx; }
+                    if(max < idx)            { max = idx; }
+				} else {
+					bMap = true;
+				}
+				lua.pop(2);
+				if(bMap) {
+					lua.pop(1);
+					break;	// 結果が出たので PASS-2 へ
+				}
+			}
+
+			// PASS-2: bMap の値によって、この配列をmapまたはarrayとして取り扱う。
+			if(bMap) {
+				// Map として扱う
+				jsonBuf->add("{");
+
+				bool bFirst = false;
+
+				lua.retNil();
+				while(lua.tableNext()) {
+
+					// 2番目以降の項目であれば、前の値との区切りとして ','を入れる
+					if(bFirst) {
+						bArrResult = jsonBuf->add(",") && bArrResult;
+					}
+					bFirst = true;
+
+					// キーを出力
+					lua.retValue(-2);
+
+					// IT/KEY/VAL/KEYCOPY
+					const char * key = lua.getString(-1);
+					bArrResult = jsonBuf->add("\"") && bArrResult;
+					bArrResult = jsonBuf->add(key) && bArrResult;
+					bArrResult = jsonBuf->add("\":") && bArrResult;
+
+					lua.pop(1);
+
+					// 実際の Luaテーブル値を値として出力する前に、
+					// JSON_REPLACEの配列を確認し、値を置き換えるべきキーは
+					// 指定された値で置き換える。
+					bool bReplaced = false;
+					if(jsonBuf->arr_replace) {
+						for(int i = 0; jsonBuf->arr_replace[i].key; i++) {
+							if(!strcmp(key, jsonBuf->arr_replace[i].key)) {
+								bArrResult = jsonBuf->add(jsonBuf->arr_replace[i].value) && bArrResult;
+								bReplaced = true;
+								break;
+							}
+						}
+					}
+
+					if(!bReplaced) {
+						// 値を出力する
+						bArrResult = lua2json_rec(lua, jsonBuf) && bArrResult;
+					}
+
+					lua.pop(1);
+				}
+//				lua.pop(1);	// 巡回用indexを取り除く
+
+				bArrResult = jsonBuf->add("}") && bArrResult;
+
+			} else {
+				// Array の扱い
+				// lua.tableNext() による巡回はindexの順が保障されないので、
+				// 取得した min ～ max にかけて値を取得し、出力する。
+
+				bArrResult = jsonBuf->add("[") && bArrResult;
+
+				bool bFirst = false;
+
+				if(min != -1 || max) {
+					for(int i = min; i <= max; i++) {
+						lua.retInt(i);
+
+						// 2番目以降の項目であれば、前の値との区切りとして ','を入れる
+						if(bFirst) jsonBuf->add(",");
+						bFirst = true;
+
+						lua.tableGet();
+
+						// 値を出力する
+						bArrResult = lua2json_rec(lua, jsonBuf) && bArrResult;
+
+						lua.pop(1);
+					}
+				}
+				bArrResult = jsonBuf->add("]") && bArrResult;
+			}
+			return bArrResult;
+		}
+		break;
+	}
+	//return false; // Dead code
+}
+
 
 // JSON文字列をLuaテーブルに変換し、Luaスタックに積む
 void
@@ -1214,152 +1421,6 @@ CKLBUtility::json2lua_rec(CLuaState& lua, CKLBJsonItem * pItem)
 	}
 }
 
-const char*
-CKLBUtility::insertAssetDirPrefix(const char* fullPath, const char* subFolder, size_t logicalPathLength)
-{
-	klb_assertNull(subFolder, "Do not support empty subFolder");
-	size_t subFolderLength = strlen(subFolder);
-	klb_assertNull(subFolderLength, "Do not support empty subFolder");
-	size_t fullPathLength = strlen(fullPath);
-	char* result = KLBNEWA(char, fullPathLength + subFolderLength + 2);
-	size_t basePathLength = fullPathLength - logicalPathLength;
-
-	memcpy(result, fullPath, basePathLength);
-	memcpy(result + basePathLength, subFolder, subFolderLength);
-	size_t outputOffset = basePathLength + subFolderLength;
-	result[outputOffset++] = fullPath[fullPathLength - (logicalPathLength + 1)];
-	memcpy(result + outputOffset,
-		   fullPath + basePathLength,
-		   logicalPathLength);
-	result[outputOffset + logicalPathLength] = 0;
-	return result;
-}
-
-bool
-CKLBUtility::hasAssetDirPrefix(const char* fullPath, const char* subFolder, size_t logicalPathLength)
-{
-	bool hasPrefix = true;
-	if (subFolder) {
-		size_t subFolderLength = strlen(subFolder);
-		if (subFolderLength && subFolderLength < logicalPathLength) {
-			size_t fullPathLength = strlen(fullPath);
-			size_t basePathLength = fullPathLength - logicalPathLength;
-			const char* logicalPath = fullPath + basePathLength;
-			char separator = logicalPath[subFolderLength];
-			bool hasSeparator = separator == '/' || separator == '\\';
-			hasPrefix = !strncmp(subFolder, logicalPath, subFolderLength) & hasSeparator;
-		}
-	}
-	return hasPrefix;
-}
-
-s32
-CKLBUtility::numStringS64(char * buf, s64 value)
-{
-	// 符号付き64bit整数を数列文字列に変換し、符号を含む桁数を返す。
-	const s64	MINIMUM_VALUE	= (s64)0x8000000000000000LL;
-
-	char	digits[25];
-	u32		length		= 0;
-	bool	negative	= false;
-	bool	minimum		= false;
-
-	if (value < 0) {
-		// INT64_MIN は符号反転できないので、1 を足してから反転し最後に戻す。
-		minimum		= (value == MINIMUM_VALUE);
-		value		= -(value + (minimum ? 1 : 0));
-		negative	= true;
-	}
-	while (value) {
-		digits[length++] = (char)('0' + (value % 10));
-		value /= 10;
-	}
-	if (length) {
-		if (minimum) { digits[0]++; }
-	} else {
-		digits[0] = '0';
-		length = 1;
-	}
-	if (negative) { *buf++ = '-'; }
-	for (s32 source = length - 1; source >= 0; --source) {
-		*buf++ = digits[source];
-	}
-	*buf = 0;
-	return length + (negative ? 1 : 0);
-}
-
-char *
-CKLBUtility::replaceString(const char * string, const char * find, const char * replace)
-{
-	// 置換位置を先にすべて集めてから必要な長さを確定し、バッファを一度だけ確保する。
-	const size_t	GROWTH_START	= 16;
-	const size_t	GROWTH_LIMIT	= 1024 * 1024;
-
-	size_t			findLength	= strlen(find);
-	const char *	found		= strstr(string, find);
-	const char *	rest		= string;
-	size_t			capacity	= 0;
-	size_t *		positions	= NULL;
-	size_t			count		= 0;
-	size_t			growth		= GROWTH_START;
-	char *			result		= NULL;
-	bool			outOfMemory	= false;
-
-	if (found) {
-		do {
-			if (capacity < count + 1) {
-				capacity += growth;
-				positions = (size_t *)realloc(positions, sizeof(size_t) * capacity);
-				if (!positions) {
-					outOfMemory = true;
-					break;
-				}
-				growth *= 3;
-				if (growth > GROWTH_LIMIT) { growth = GROWTH_LIMIT; }
-			}
-			positions[count] = found - string;
-			count++;
-			rest = found + findLength;
-			found = strstr(rest, find);
-		} while (found);
-	}
-
-	if (!outOfMemory) {
-		size_t sourceLength	= rest - string + strlen(rest);
-		size_t resultLength	= sourceLength;
-		size_t length;
-		if (count) {
-			length = strlen(replace);
-			resultLength = sourceLength + (length - findLength) * count;
-		}
-		char * buffer = (char *)malloc(resultLength + 1);
-		if (buffer) {
-			if (count) {
-				memcpy(buffer, string, positions[0]);
-				char *			out			= buffer + positions[0];
-				const char *	tail		= NULL;
-				size_t			end			= 0;
-				size_t			tailLength	= 0;
-				for (size_t i = 0; i < count; i++) {
-					memcpy(out, replace, length);
-					out += length;
-					tail		= string + positions[i] + findLength;
-					end			= (i == count - 1) ? sourceLength : positions[i + 1];
-					tailLength	= end - positions[i] - findLength;
-					memcpy(out, tail, tailLength);
-					out += tailLength;
-				}
-				buffer[resultLength] = 0;
-			} else {
-				strcpy(buffer, string);
-			}
-			result = buffer;
-		}
-	}
-	free(positions);
-	return result;
-}
-
 /*static*/
 char *
 CKLBUtility::URLencode(char * retbuf, int maxlen, const char ** postForm)
@@ -1416,60 +1477,43 @@ CKLBUtility::URLencode(char * retbuf, int maxlen, const char ** postForm)
 	return basebuf;
 }
 
-bool
-CKLBUtility::saveBMP(const char * path, u32 width, u32 height, const char * pixels)
+const char*
+CKLBUtility::insertAssetDirPrefix(const char* fullPath, const char* subFolder, size_t logicalPathLength)
 {
-	FILE * file = fopen(path, "wb");
-	if (!file) { return false; }
+	klb_assertNull(subFolder, "Do not support empty subFolder");
+	size_t subFolderLength = strlen(subFolder);
+	klb_assertNull(subFolderLength, "Do not support empty subFolder");
+	size_t fullPathLength = strlen(fullPath);
+	char* result = KLBNEWA(char, fullPathLength + subFolderLength + 2);
+	size_t basePathLength = fullPathLength - logicalPathLength;
 
-	u32 fileSize = 14 + 40 + (width * height) * 4;
+	memcpy(result, fullPath, basePathLength);
+	memcpy(result + basePathLength, subFolder, subFolderLength);
+	size_t outputOffset = basePathLength + subFolderLength;
+	result[outputOffset++] = fullPath[fullPathLength - (logicalPathLength + 1)];
+	memcpy(result + outputOffset,
+		   fullPath + basePathLength,
+		   logicalPathLength);
+	result[outputOffset + logicalPathLength] = 0;
+	return result;
+}
 
-	u8 fileHeader[14] = { 0 };
-	fileHeader[ 0]	= 'B';
-	fileHeader[ 1]	= 'M';
-	fileHeader[ 2]	= (u8)(fileSize      );
-	fileHeader[ 3]	= (u8)(fileSize >>  8);
-	fileHeader[ 4]	= (u8)(fileSize >> 16);
-	fileHeader[ 5]	= (u8)(fileSize >> 24);
-	fileHeader[10]	= 14 + 40;
-
-	u8 infoHeader[40] = { 0 };
-	infoHeader[ 0]	= 40;
-	infoHeader[ 4]	= (u8)(width       );
-	infoHeader[ 5]	= (u8)(width  >>  8);
-	infoHeader[ 6]	= (u8)(width  >> 16);
-	infoHeader[ 7]	= (u8)(width  >> 24);
-	infoHeader[ 8]	= (u8)(height      );
-	infoHeader[ 9]	= (u8)(height >>  8);
-	infoHeader[10]	= (u8)(height >> 16);
-	infoHeader[11]	= (u8)(height >> 24);
-	infoHeader[12]	= 1;	// plane count
-	infoHeader[14]	= 32;	// bit per pixel
-
-	fwrite(fileHeader, 1, sizeof(fileHeader), file);
-	fwrite(infoHeader, 1, sizeof(infoHeader), file);
-
-	// BMP は最下段の走査線から順に格納するため、行を逆順に書き出す。
-	for (s32 y = height - 1; y >= 0; y--) {
-		const char * src = pixels + (y * width) * 4;
-		for (u32 x = 0; x < width; x++) {
-			u8 bgra[4];
-			bgra[0] = src[2];
-			bgra[1] = src[1];
-			bgra[2] = src[0];
-			if (src[3] >= 0) {
-				// 半透明以下のピクセルは色を反転させて可視化する
-				bgra[0] = ~bgra[0];
-				bgra[1] = ~bgra[1];
-				bgra[2] = ~bgra[2];
-			}
-			bgra[3] = 0xFF;
-			fwrite(bgra, sizeof(bgra), 1, file);
-			src += 4;
+bool
+CKLBUtility::hasAssetDirPrefix(const char* fullPath, const char* subFolder, size_t logicalPathLength)
+{
+	bool hasPrefix = true;
+	if (subFolder) {
+		size_t subFolderLength = strlen(subFolder);
+		if (subFolderLength && subFolderLength < logicalPathLength) {
+			size_t fullPathLength = strlen(fullPath);
+			size_t basePathLength = fullPathLength - logicalPathLength;
+			const char* logicalPath = fullPath + basePathLength;
+			char separator = logicalPath[subFolderLength];
+			bool hasSeparator = separator == '/' || separator == '\\';
+			hasPrefix = !strncmp(subFolder, logicalPath, subFolderLength) & hasSeparator;
 		}
 	}
-	fclose(file);
-	return true;
+	return hasPrefix;
 }
 
 // The shipped codec follows Apache APR-util's apr_base64.c implementation.

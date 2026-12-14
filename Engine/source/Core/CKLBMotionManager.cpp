@@ -41,16 +41,6 @@ CKLBMotionManager::CKLBMotionManager()
 	m_motionManager = IMotionManager::getInstance();
 }
 
-CKLBMotionManager::~CKLBMotionManager()
-{
-}
-
-u32
-CKLBMotionManager::getClassID()
-{
-	return CLASS_ID;
-}
-
 int
 CKLBMotionManager::cmdStart(CLuaState& /*lua*/)
 {
@@ -65,10 +55,30 @@ CKLBMotionManager::cmdStop(CLuaState& /*lua*/)
 	return 0;
 }
 
+CKLBMotionManager::~CKLBMotionManager()
+{
+}
+
+u32
+CKLBMotionManager::getClassID()
+{
+	return CLASS_ID;
+}
+
 bool
 CKLBMotionManager::initScript(CLuaState& /*lua*/)
 {
 	return regist(NULL, P_NORMAL);
+}
+
+void
+CKLBMotionManager::die()
+{
+}
+
+void
+CKLBMotionManager::execute(u32 /*deltaT*/)
+{
 }
 
 int
@@ -80,14 +90,4 @@ CKLBMotionManager::commandScript(CLuaState& lua)
 	int command = lua.getInt(2);
 	klb_assertNull((u32)command < 2, "Invalid Arguments");
 	return (this->*m_commands[command])(lua);
-}
-
-void
-CKLBMotionManager::execute(u32 /*deltaT*/)
-{
-}
-
-void
-CKLBMotionManager::die()
-{
 }

@@ -113,7 +113,7 @@ public:
     } TASKTYPE;
 
     virtual TASKTYPE getTaskType();
-    virtual void notifyAssetUpdate(const char* assetName, CKLBAsset* asset);
+    virtual void notifyAssetUpdate(const char* /*assetName*/, CKLBAsset* /*asset*/) {}
 
 
     //! タスク登録フェーズ値定義

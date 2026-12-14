@@ -1,19 +1,4 @@
-﻿/*
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "CKLBUIClippedMap.h"
+﻿#include "CKLBUIClippedMap.h"
 #include "CKLBScriptEnv.h"
 #include "CKLBUtility.h"
 #include "CKLBUISystem.h"
@@ -56,6 +41,23 @@ CKLBLuaPropTask::PROP_V2 CKLBUIClippedMap::ms_propItems[] = {
 	UI_BASE_PROP
 };
 
+enum {
+	ARG_PARENT = 1,
+
+	ARG_ORDER,
+	ARG_MAXODR,
+
+	ARG_X,
+	ARG_Y,
+	ARG_WIDTH,
+	ARG_HEIGHT,
+
+	ARG_VERTICAL,
+
+	ARG_REQUIRE = ARG_HEIGHT,
+	ARG_NUMS    = ARG_VERTICAL
+};
+
 CKLBUIClippedMap::CKLBUIClippedMap()
 : CKLBUITask(P_MENU)
 , m_dragActive(false)
@@ -84,6 +86,12 @@ CKLBUIClippedMap::~CKLBUIClippedMap()
 	m_limitCallback = NULL;
 	KLBDELETEA(m_focusCallback);
 	m_focusCallback = NULL;
+}
+
+u32
+CKLBUIClippedMap::getClassID()
+{
+	return 0x0008005a;
 }
 
 CKLBUIClippedMap*
@@ -117,42 +125,26 @@ CKLBUIClippedMap::init(CKLBUITask* parent, CKLBNode* node,
 	return result;
 }
 
-/*
- * Clipped-map setup establishes the view before touch processing is enabled.
- *
- * The base and maximum priorities delimit the pair of render-state commands
- * used to enter and leave the scissor range. They must remain ordered and
- * non-negative because other UI commands can occupy priorities around them.
- *
- * Requested view dimensions are clamped to one pixel. This keeps coordinate
- * conversion and zoom-bound calculations defined even while a layout is being
- * assembled from incomplete script data.
- *
- * Focus starts at the map origin with a unit zoom and unrestricted bounds.
- * The four-bit limit mask enables every edge until content dimensions provide
- * tighter limits. Existing touch slots are reset before the node is published.
- *
- * m_mapNode is the transform root for map content. The task's UI node owns it,
- * while m_pRootNode exposes the same typed node to inherited UI operations.
- *
- * setupClip installs two render-state commands on the UI node. The first
- * enables scissoring at the base priority and the second disables it at the
- * maximum priority, so descendants remain clipped without leaking state to
- * later rendering commands.
- *
- * The modal stack orientation follows the requested scrolling direction.
- * Pushing it only after clip setup ensures input cannot target a half-created
- * view. A failed clip range is reported through both the script environment
- * and the engine's fatal assertion contract.
- *
- * This helper is shared by native construction and initUI. Keeping all default
- * focus, zoom, touch, node, clip, and modal state here guarantees both entry
- * points publish the same initialized object.
- *
- * setup belongs beside init because it completes construction before any of
- * the gesture and coordinate helpers can observe the task.
- * Successful return therefore means rendering and input state are both live.
- */
+bool
+CKLBUIClippedMap::initUI(CLuaState& lua)
+{
+	int argc = lua.numArgs();
+	if(argc < ARG_REQUIRE || argc > ARG_NUMS) {
+		return false;
+	}
+
+	s32 baseOrder = lua.getInt(ARG_ORDER);
+	s32 maxOrder = lua.getInt(ARG_MAXODR);
+
+	s32 x = static_cast<s32>(lua.getFloat(ARG_X));
+	s32 y = static_cast<s32>(lua.getFloat(ARG_Y));
+	s32 viewWidth = static_cast<s32>(lua.getFloat(ARG_WIDTH));
+	s32 viewHeight = static_cast<s32>(lua.getFloat(ARG_HEIGHT));
+	bool vertical = argc >= ARG_VERTICAL ? lua.getBoolean(ARG_VERTICAL) : false;
+
+	return setup(baseOrder, maxOrder, x, y, viewWidth, viewHeight, vertical);
+}
+
 bool
 CKLBUIClippedMap::setup(s32 baseOrder, s32 maxOrder, s32 x, s32 y,
 						s32 viewWidth, s32 viewHeight, bool vertical)
@@ -165,8 +157,10 @@ CKLBUIClippedMap::setup(s32 baseOrder, s32 maxOrder, s32 x, s32 y,
 
 	m_basePriority = baseOrder;
 	m_endPriority = maxOrder;
+
 	m_mapOffsetX = static_cast<float>(x);
 	m_mapOffsetY = static_cast<float>(y);
+
 	if(viewWidth <= 0) {
 		viewWidth = 1;
 	}
@@ -175,17 +169,21 @@ CKLBUIClippedMap::setup(s32 baseOrder, s32 maxOrder, s32 x, s32 y,
 	}
 	m_viewWidth = viewWidth;
 	m_viewHeight = viewHeight;
+
 	m_minZoom = 1.0f;
 	m_maxZoom = 1.0f;
+
 	m_focusX = 0.0f;
 	m_focusY = 0.0f;
 	m_minFocusX = 0.0f;
 	m_maxFocusX = 0.0f;
 	m_minFocusY = 0.0f;
 	m_maxFocusY = 0.0f;
+
 	m_limitMask = 15;
 	m_zoom = 1.0f;
 	m_locked = false;
+
 	resetTouches();
 
 	m_mapNode = KLBNEW(CKLBNode);
@@ -203,8 +201,10 @@ CKLBUIClippedMap::setup(s32 baseOrder, s32 maxOrder, s32 x, s32 y,
 		static_cast<s16>(viewWidth),
 		static_cast<s16>(viewHeight)
 	);
+
 	m_modal.setModal(vertical);
 	m_modal.push();
+
 	if(!result) {
 		const char* message = "Overlapping clipping range or Reached max UI clipping stack.";
 		CKLBScriptEnv::getInstance().error(message);
@@ -222,6 +222,36 @@ CKLBUIClippedMap::resetTouches()
 	m_pinchActive = false;
 }
 
+bool
+CKLBUIClippedMap::setupClip(u32 baseOrder, u32 maxOrder,
+						   s16 x, s16 y, s16 width, s16 height)
+{
+	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
+	CKLBRenderState* clipStart = renderingManager.allocateCommandState();
+	CKLBRenderState* clipEnd = renderingManager.allocateCommandState();
+	CKLBNode* node = m_pUINode;
+	if(node->setRenderSlotCount(2) && clipStart && clipEnd) {
+		clipStart->changeOrder(renderingManager, baseOrder);
+		clipEnd->changeOrder(renderingManager, maxOrder);
+		clipStart->setUse(true, false, NULL);
+		clipEnd->setUse(true, false, NULL);
+		clipStart->setScissor(true, x, y, width, height);
+		clipEnd->setScissor(false);
+		node->setRender(clipStart, 0);
+		node->setRender(clipEnd, 1);
+		m_touchSurface = CKLBUISystem::registerClip(clipStart, clipEnd);
+		return m_touchSurface != NULL;
+	}
+
+	if(clipEnd) {
+		renderingManager.releaseCommand(clipEnd);
+	}
+	if(clipStart) {
+		renderingManager.releaseCommand(clipStart);
+	}
+	return false;
+}
+
 void
 CKLBUIClippedMap::setLocked(bool locked)
 {
@@ -234,65 +264,17 @@ CKLBUIClippedMap::setLocked(bool locked)
 }
 
 void
-CKLBUIClippedMap::releaseTouch(s32 fingerID)
+CKLBUIClippedMap::updateView(u32 changes)
 {
-	if(m_touches[0].fingerID == fingerID) {
-		m_touches[0].fingerID = -1;
+	updateFocus();
+	if(changes & 2) {
+		m_mapNode->setScale(m_zoom, m_zoom);
 	}
-	if(m_touches[1].fingerID == fingerID) {
-		m_touches[1].fingerID = -1;
-	}
-}
-
-CKLBUIClippedMap::TouchPoint*
-CKLBUIClippedMap::getTouch(s32 fingerID, u8 create)
-{
-	create ^= true;
-	for(u32 i = 0; i < 2; ++i) {
-		TouchPoint* touch = &m_touches[i];
-		if(touch->fingerID == fingerID) {
-			return touch;
-		}
-		u8 unavailable = create;
-		unavailable |= touch->fingerID != -1;
-		if(unavailable) {
-			continue;
-		}
-		touch->fingerID = fingerID;
-		return touch;
-	}
-	return NULL;
-}
-
-void
-CKLBUIClippedMap::screenToMap(float x, float y, float* mapX, float* mapY)
-{
-	*mapX = (x - m_focusX) / m_zoom;
-	*mapY = (y - m_focusY) / m_zoom;
-}
-
-void
-CKLBUIClippedMap::mapToScreen(float x, float y, float* screenX, float* screenY)
-{
-	*screenX = (x * m_zoom) + m_focusX;
-	*screenY = (y * m_zoom) + m_focusY;
-}
-
-void
-CKLBUIClippedMap::updateZoomBounds()
-{
-	float maxX = ceilf(-((m_mapWidth * m_zoom) - m_viewWidth));
-	m_minFocusX = maxX;
-	if(maxX > 0.0f) {
-		m_minFocusX = 0.0f;
-		m_zoom = m_minZoom;
-	}
-
-	float maxY = ceilf(-((m_mapHeight * m_zoom) - m_viewHeight));
-	m_minFocusY = maxY;
-	if(maxY > 0.0f) {
-		m_minFocusY = 0.0f;
-		m_zoom = m_minZoom;
+	if(changes & 1) {
+		m_mapNode->setTranslate(
+			m_focusX + m_mapOffsetX,
+			m_focusY + m_mapOffsetY
+		);
 	}
 }
 
@@ -350,70 +332,6 @@ CKLBUIClippedMap::updateFocus()
 }
 
 void
-CKLBUIClippedMap::updateView(u32 changes)
-{
-	updateFocus();
-	if(changes & 2) {
-		m_mapNode->setScale(m_zoom, m_zoom);
-	}
-	if(changes & 1) {
-		m_mapNode->setTranslate(
-			m_focusX + m_mapOffsetX,
-			m_focusY + m_mapOffsetY
-		);
-	}
-}
-
-void
-CKLBUIClippedMap::setCoord(
-	float mapX, float mapY,
-	float screenX, float screenY,
-	float zoom)
-{
-	m_focusX = screenX - (mapX * zoom);
-	m_focusY = screenY - (mapY * zoom);
-
-	u32 changes = 1;
-	if(m_zoom != zoom) {
-		m_zoom = zoom;
-		updateZoomBounds();
-		changes |= 2;
-	}
-	updateView(changes);
-}
-
-void
-CKLBUIClippedMap::setFocus(
-	float mapX, float mapY,
-	float duration, bool animate)
-{
-	float focusX = ((float)m_viewWidth * 0.5f) - (mapX * m_zoom);
-	float focusY = ((float)m_viewHeight * 0.5f) - (mapY * m_zoom);
-	if(focusX > m_maxFocusX) {
-		focusX = m_maxFocusX;
-	} else if(focusX < m_minFocusX) {
-		focusX = m_minFocusX;
-	}
-	if(focusY > m_maxFocusY) {
-		focusY = m_maxFocusY;
-	} else if(focusY < m_minFocusY) {
-		focusY = m_minFocusY;
-	}
-
-	if(animate) {
-		m_animationTargetX = KLBNEWC(float, (focusX));
-		m_animationTargetY = KLBNEWC(float, (focusY));
-		m_animationStep = KLBNEWC(float, (duration));
-		m_focusAnimation = true;
-		setLocked(true);
-	} else {
-		m_focusX = focusX;
-		m_focusY = focusY;
-		updateView(1);
-	}
-}
-
-void
 CKLBUIClippedMap::execute(u32)
 {
 	if(m_focusAnimation) {
@@ -461,6 +379,133 @@ CKLBUIClippedMap::executeFocusAnimation()
 		m_focusX + m_mapOffsetX,
 		m_focusY + m_mapOffsetY
 	);
+}
+
+CKLBUIClippedMap::TouchPoint*
+CKLBUIClippedMap::getTouch(s32 fingerID, u8 create)
+{
+	create ^= true;
+	for(u32 i = 0; i < 2; ++i) {
+		TouchPoint* touch = &m_touches[i];
+		if(touch->fingerID == fingerID) {
+			return touch;
+		}
+		u8 unavailable = create;
+		unavailable |= touch->fingerID != -1;
+		if(unavailable) {
+			continue;
+		}
+		touch->fingerID = fingerID;
+		return touch;
+	}
+	return NULL;
+}
+
+void
+CKLBUIClippedMap::releaseTouch(s32 fingerID)
+{
+	if(m_touches[0].fingerID == fingerID) {
+		m_touches[0].fingerID = -1;
+	}
+	if(m_touches[1].fingerID == fingerID) {
+		m_touches[1].fingerID = -1;
+	}
+}
+
+u32
+CKLBUIClippedMap::updateGesture()
+{
+	s32 firstFingerID = m_touches[0].fingerID;
+	s32 secondFingerID = m_touches[1].fingerID;
+	bool hasSecondTouch = secondFingerID != -1;
+	if(firstFingerID == -1) {
+		if(hasSecondTouch) {
+			m_pinchActive = false;
+		} else {
+			m_pinchActive = false;
+			m_dragActive = false;
+			m_touchMoved = false;
+			return 0;
+		}
+	} else if(!hasSecondTouch) {
+		m_pinchActive = false;
+	} else {
+		m_touchMoved = true;
+		m_dragActive = false;
+		if(m_pinchActive) {
+			s32 baseDeltaX = m_touches[0].startX - m_touches[1].startX;
+			s32 baseDeltaY = m_touches[0].startY - m_touches[1].startY;
+			s32 currentDeltaX = m_touches[0].currentX - m_touches[1].currentX;
+			s32 currentDeltaY = m_touches[0].currentY - m_touches[1].currentY;
+			float baseDistance = sqrtf(
+				static_cast<float>(
+					(baseDeltaX * baseDeltaX) + (baseDeltaY * baseDeltaY)
+				)
+			);
+			float currentDistance = sqrtf(
+				static_cast<float>(
+					(currentDeltaX * currentDeltaX) +
+					(currentDeltaY * currentDeltaY)
+				)
+			);
+
+			float zoom = (
+				currentDistance / (baseDistance < 1.0f ? 1.0f : baseDistance)
+			) * m_gestureScale;
+			zoom = zoom < m_minZoom ? m_minZoom : zoom;
+			zoom = zoom > m_maxZoom ? m_maxZoom : zoom;
+			setCoord(
+				m_pinchMapX,
+				m_pinchMapY,
+				static_cast<float>(m_pinchCenterX),
+				static_cast<float>(m_pinchCenterY),
+				zoom
+			);
+			return 0;
+		}
+
+		m_pinchActive = true;
+		m_gestureScale = m_zoom;
+		m_gestureBaseZoom = 1.0f;
+		m_pinchCenterX = static_cast<s32>(
+			static_cast<float>(
+				(m_touches[0].startX + m_touches[1].startX) >> 1
+			) - m_mapOffsetX
+		);
+		m_pinchCenterY = static_cast<s32>(
+			static_cast<float>(
+				(m_touches[0].startY + m_touches[1].startY) >> 1
+			) - m_mapOffsetY
+		);
+		screenToMap(
+			static_cast<float>(m_pinchCenterX),
+			static_cast<float>(m_pinchCenterY),
+			&m_pinchMapX,
+			&m_pinchMapY
+		);
+		return 0;
+	}
+
+	if(m_touchMoved) {
+		return 0;
+	}
+
+	if(!m_dragActive) {
+		m_dragActive = true;
+		m_dragVelocityX = m_focusX;
+		m_dragVelocityY = m_focusY;
+		return 0;
+	}
+
+	TouchPoint& touch = m_touches[firstFingerID == -1 ? 1 : 0];
+	s32 deltaX = touch.currentX - touch.startX;
+	s32 deltaY = touch.currentY - touch.startY;
+	if(abs(deltaX) <= 4 && abs(deltaY) <= 4) {
+		return 1;
+	}
+	m_focusX = m_dragVelocityX + static_cast<float>(deltaX);
+	m_focusY = m_dragVelocityY + static_cast<float>(deltaY);
+	return 1;
 }
 
 bool
@@ -567,154 +612,72 @@ CKLBUIClippedMap::processTouches()
 	return changed;
 }
 
-u32
-CKLBUIClippedMap::updateGesture()
+void
+CKLBUIClippedMap::dieUI()
 {
-	s32 firstFingerID = m_touches[0].fingerID;
-	s32 secondFingerID = m_touches[1].fingerID;
-	bool hasSecondTouch = secondFingerID != -1;
-	if(firstFingerID == -1) {
-		if(hasSecondTouch) {
-			m_pinchActive = false;
-		} else {
-			m_pinchActive = false;
-			m_dragActive = false;
-			m_touchMoved = false;
-			return 0;
-		}
-	} else if(!hasSecondTouch) {
-		m_pinchActive = false;
-	} else {
-		m_touchMoved = true;
-		m_dragActive = false;
-		if(m_pinchActive) {
-			s32 baseDeltaX = m_touches[0].startX - m_touches[1].startX;
-			s32 baseDeltaY = m_touches[0].startY - m_touches[1].startY;
-			s32 currentDeltaX = m_touches[0].currentX - m_touches[1].currentX;
-			s32 currentDeltaY = m_touches[0].currentY - m_touches[1].currentY;
-			float baseDistance = sqrtf(
-				static_cast<float>(
-					(baseDeltaX * baseDeltaX) + (baseDeltaY * baseDeltaY)
-				)
-			);
-			float currentDistance = sqrtf(
-				static_cast<float>(
-					(currentDeltaX * currentDeltaX) +
-					(currentDeltaY * currentDeltaY)
-				)
-			);
-
-			float zoom = (
-				currentDistance / (baseDistance < 1.0f ? 1.0f : baseDistance)
-			) * m_gestureScale;
-			zoom = zoom < m_minZoom ? m_minZoom : zoom;
-			zoom = zoom > m_maxZoom ? m_maxZoom : zoom;
-			setCoord(
-				m_pinchMapX,
-				m_pinchMapY,
-				static_cast<float>(m_pinchCenterX),
-				static_cast<float>(m_pinchCenterY),
-				zoom
-			);
-			return 0;
-		}
-
-		m_pinchActive = true;
-		m_gestureScale = m_zoom;
-		m_gestureBaseZoom = 1.0f;
-		m_pinchCenterX = static_cast<s32>(
-			static_cast<float>(
-				(m_touches[0].startX + m_touches[1].startX) >> 1
-			) - m_mapOffsetX
-		);
-		m_pinchCenterY = static_cast<s32>(
-			static_cast<float>(
-				(m_touches[0].startY + m_touches[1].startY) >> 1
-			) - m_mapOffsetY
-		);
-		screenToMap(
-			static_cast<float>(m_pinchCenterX),
-			static_cast<float>(m_pinchCenterY),
-			&m_pinchMapX,
-			&m_pinchMapY
-		);
-		return 0;
+	if(m_touchSurface) {
+		CKLBUISystem::unregisterClip(m_touchSurface);
 	}
-
-	if(m_touchMoved) {
-		return 0;
-	}
-
-	if(!m_dragActive) {
-		m_dragActive = true;
-		m_dragVelocityX = m_focusX;
-		m_dragVelocityY = m_focusY;
-		return 0;
-	}
-
-	TouchPoint& touch = m_touches[firstFingerID == -1 ? 1 : 0];
-	s32 deltaX = touch.currentX - touch.startX;
-	s32 deltaY = touch.currentY - touch.startY;
-	if(abs(deltaX) <= 4 && abs(deltaY) <= 4) {
-		return 1;
-	}
-	m_focusX = m_dragVelocityX + static_cast<float>(deltaX);
-	m_focusY = m_dragVelocityY + static_cast<float>(deltaY);
-	return 1;
 }
 
-bool
-CKLBUIClippedMap::initUI(CLuaState& lua)
+void
+CKLBUIClippedMap::mapToScreen(float x, float y, float* screenX, float* screenY)
 {
-	int argc = lua.numArgs();
-	if(argc < 7 || argc > 8) {
-		return false;
-	}
-
-	s32 baseOrder = lua.getInt(2);
-	s32 maxOrder = lua.getInt(3);
-	s32 x = static_cast<s32>(lua.getFloat(4));
-	s32 y = static_cast<s32>(lua.getFloat(5));
-	s32 viewWidth = static_cast<s32>(lua.getFloat(6));
-	s32 viewHeight = static_cast<s32>(lua.getFloat(7));
-	bool vertical = argc >= 8 ? lua.getBoolean(8) : false;
-	return setup(baseOrder, maxOrder, x, y, viewWidth, viewHeight, vertical);
+	*screenX = (x * m_zoom) + m_focusX;
+	*screenY = (y * m_zoom) + m_focusY;
 }
 
-bool
-CKLBUIClippedMap::setupClip(u32 baseOrder, u32 maxOrder,
-						   s16 x, s16 y, s16 width, s16 height)
+void
+CKLBUIClippedMap::updateZoomBounds()
 {
-	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
-	CKLBRenderState* clipStart = renderingManager.allocateCommandState();
-	CKLBRenderState* clipEnd = renderingManager.allocateCommandState();
-	CKLBNode* node = m_pUINode;
-	if(node->setRenderSlotCount(2) && clipStart && clipEnd) {
-		clipStart->changeOrder(renderingManager, baseOrder);
-		clipEnd->changeOrder(renderingManager, maxOrder);
-		clipStart->setUse(true, false, NULL);
-		clipEnd->setUse(true, false, NULL);
-		clipStart->setScissor(true, x, y, width, height);
-		clipEnd->setScissor(false);
-		node->setRender(clipStart, 0);
-		node->setRender(clipEnd, 1);
-		m_touchSurface = CKLBUISystem::registerClip(clipStart, clipEnd);
-		return m_touchSurface != NULL;
+	float maxX = ceilf(-((m_mapWidth * m_zoom) - m_viewWidth));
+	m_minFocusX = maxX;
+	if(maxX > 0.0f) {
+		m_minFocusX = 0.0f;
+		m_zoom = m_minZoom;
 	}
 
-	if(clipEnd) {
-		renderingManager.releaseCommand(clipEnd);
+	float maxY = ceilf(-((m_mapHeight * m_zoom) - m_viewHeight));
+	m_minFocusY = maxY;
+	if(maxY > 0.0f) {
+		m_minFocusY = 0.0f;
+		m_zoom = m_minZoom;
 	}
-	if(clipStart) {
-		renderingManager.releaseCommand(clipStart);
+}
+
+void
+CKLBUIClippedMap::setCoord(
+	float mapX, float mapY,
+	float screenX, float screenY,
+	float zoom)
+{
+	m_focusX = screenX - (mapX * zoom);
+	m_focusY = screenY - (mapY * zoom);
+
+	u32 changes = 1;
+	if(m_zoom != zoom) {
+		m_zoom = zoom;
+		updateZoomBounds();
+		changes |= 2;
 	}
-	return false;
+	updateView(changes);
+}
+
+void
+CKLBUIClippedMap::screenToMap(float x, float y, float* mapX, float* mapY)
+{
+	*mapX = (x - m_focusX) / m_zoom;
+	*mapY = (y - m_focusY) / m_zoom;
 }
 
 int
 CKLBUIClippedMap::commandUI(CLuaState& lua, int argc, int command)
 {
 	switch(command) {
+	default:
+		lua.retBoolean(false);
+		return 1;
+
 	case UI_CLMP_SET_MAX: {
 		if(argc != 8) {
 			lua.retBoolean(false);
@@ -881,17 +844,17 @@ CKLBUIClippedMap::commandUI(CLuaState& lua, int argc, int command)
 	}
 
 	case UI_CLMP_SET_LUACALL: {
-		if(argc != 4) {
-			lua.retBoolean(false);
+		if(argc == 4) {
+			m_clickCallback = lua.isString(3)
+				? CKLBUtility::copyString(lua.getString(3))
+				: NULL;
+			m_limitCallback = lua.isString(4)
+				? CKLBUtility::copyString(lua.getString(4))
+				: NULL;
+			lua.retBoolean(true);
 			return 1;
 		}
-		m_clickCallback = lua.isString(3)
-			? CKLBUtility::copyString(lua.getString(3))
-			: NULL;
-		m_limitCallback = lua.isString(4)
-			? CKLBUtility::copyString(lua.getString(4))
-			: NULL;
-		lua.retBoolean(true);
+		lua.retBoolean(false);
 		return 1;
 	}
 
@@ -938,21 +901,35 @@ CKLBUIClippedMap::commandUI(CLuaState& lua, int argc, int command)
 		return 0;
 	}
 	}
-
-	lua.retBoolean(false);
-	return 1;
-}
-
-u32
-CKLBUIClippedMap::getClassID()
-{
-	return 0x0008005a;
 }
 
 void
-CKLBUIClippedMap::dieUI()
+CKLBUIClippedMap::setFocus(
+	float mapX, float mapY,
+	float duration, bool animate)
 {
-	if(m_touchSurface) {
-		CKLBUISystem::unregisterClip(m_touchSurface);
+	float focusX = ((float)m_viewWidth * 0.5f) - (mapX * m_zoom);
+	float focusY = ((float)m_viewHeight * 0.5f) - (mapY * m_zoom);
+	if(focusX > m_maxFocusX) {
+		focusX = m_maxFocusX;
+	} else if(focusX < m_minFocusX) {
+		focusX = m_minFocusX;
+	}
+	if(focusY > m_maxFocusY) {
+		focusY = m_maxFocusY;
+	} else if(focusY < m_minFocusY) {
+		focusY = m_minFocusY;
+	}
+
+	if(animate) {
+		m_animationTargetX = KLBNEWC(float, (focusX));
+		m_animationTargetY = KLBNEWC(float, (focusY));
+		m_animationStep = KLBNEWC(float, (duration));
+		m_focusAnimation = true;
+		setLocked(true);
+	} else {
+		m_focusX = focusX;
+		m_focusY = focusY;
+		updateView(1);
 	}
 }

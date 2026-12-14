@@ -63,8 +63,100 @@ static CKLBTaskFactory<CKLBUIImage3D> factory("UI_Image3D", CKLBUIImage3D::CLASS
 
 CKLBLuaPropTask::PROP_V2 CKLBUIImage3D::ms_propItems[] = {
 	UI_BASE_PROP,
-	{ "order", R_UINTEGER, NULL, (getBoolT)&CKLBUIImage3D::getOrder, 0 }
+	{ "order", UINTEGER, (setBoolT)&CKLBUIImage3D::setOrder, (getBoolT)&CKLBUIImage3D::getOrder, 0 }
 };
+
+static void
+mulMatrix(const float* left, const float* right, float* result)
+{
+	for (int index = 0; index < 16; index++) {
+		result[index] = 0.0f;
+	}
+	result[0] = 1.0f;
+	result[5] = 1.0f;
+	result[10] = 1.0f;
+	result[15] = 1.0f;
+	CKLBUIImage3D::matMul(left, right, result);
+}
+
+void
+CKLBUIImage3D::makeMatrix(const float* rotation, float* matrix)
+{
+	float cosineX = cosf(rotation[0]);
+	float sineX = sinf(rotation[0]);
+	float cosineY = cosf(rotation[1]);
+	float sineY = sinf(rotation[1]);
+	float cosineZ = cosf(rotation[2]);
+	float sineZ = sinf(rotation[2]);
+
+	float negativeSineX = -sineX;
+	float rotateX[4][4] = {
+		{ 1.0f, 0.0f, 0.0f, 0.0f },
+		{ 0.0f, cosineX, negativeSineX, 0.0f },
+		{ 0.0f, sineX, cosineX, 0.0f },
+		{ 0.0f, 0.0f, 0.0f, 1.0f }
+	};
+	float negativeSineY = -sineY;
+	float rotateY[4][4] = {
+		{ cosineY, 0.0f, sineY, 0.0f },
+		{ 0.0f, 1.0f, 0.0f, 0.0f },
+		{ negativeSineY, 0.0f, cosineY, 0.0f },
+		{ 0.0f, 0.0f, 0.0f, 1.0f }
+	};
+	float negativeSineZ = -sineZ;
+	float rotateZ[4][4] = {
+		{ cosineZ, negativeSineZ, 0.0f, 0.0f },
+		{ sineZ, cosineZ, 0.0f, 0.0f },
+		{ 0.0f, 0.0f, 1.0f, 0.0f },
+		{ 0.0f, 0.0f, 0.0f, 1.0f }
+	};
+
+	struct MatrixElements {
+		float m00, m01, m02, m03;
+		float m10, m11, m12, m13;
+		float m20, m21, m22, m23;
+		float m30, m31, m32, m33;
+	};
+	union Matrix4 {
+		float values[16];
+		MatrixElements elements;
+	};
+	Matrix4 combined;
+	float temporary[16];
+	mulMatrix(&rotateX[0][0], &rotateY[0][0], temporary);
+	mulMatrix(temporary, &rotateZ[0][0], combined.values);
+
+	matrix[0] = combined.elements.m00;
+	matrix[1] = combined.elements.m01;
+	matrix[2] = combined.elements.m02;
+	matrix[3] = 0.0f;
+	matrix[4] = combined.elements.m10;
+	matrix[5] = combined.elements.m11;
+	matrix[6] = combined.elements.m12;
+	matrix[7] = 0.0f;
+	matrix[8] = combined.elements.m20;
+	matrix[9] = combined.elements.m21;
+	matrix[10] = combined.elements.m22;
+	matrix[11] = 0.0f;
+	matrix[12] = 0.0f;
+	matrix[13] = 0.0f;
+	matrix[14] = 0.0f;
+	matrix[15] = 1.0f;
+}
+
+void
+CKLBUIImage3D::projectPoint(float* projectedX, float* projectedY,
+	const float* matrix, float x, float y, float distance)
+{
+	float numeratorX = matrix[0] * x + matrix[1] * y;
+	float numeratorY = matrix[4] * x + matrix[5] * y;
+	float depth = matrix[8] * x + matrix[9] * y;
+	float denominator = distance - depth;
+	float resultX = (numeratorX * distance) / denominator;
+	float resultY = (numeratorY * distance) / denominator;
+	*projectedX = resultX;
+	*projectedY = resultY;
+}
 
 CKLBUIImage3D::CKLBUIImage3D()
 : CKLBUITask(P_UIAFTER)
@@ -106,22 +198,13 @@ CKLBUIImage3D::getClassID()
 CKLBUIImage3D*
 CKLBUIImage3D::create(CKLBUITask* parent, CKLBNode* node, u32 order, float x, float y)
 {
-	CKLBUIImage3D* task = KLBNEW(CKLBUIImage3D);
-	if (!task) {
+	CKLBUIImage3D* pTask = KLBNEW(CKLBUIImage3D);
+	if (!pTask) { return NULL; }
+	if (!pTask->init(parent, node, order, x, y)) {
+		KLBDELETE(pTask);
 		return NULL;
 	}
-	if (task->setupNode()) {
-		bool result = task->registUI(parent, task->setup(static_cast<s32>(order), x, y));
-		if (node) {
-			parent->getNode()->removeNode(task->getNode());
-			node->addNode(task->getNode());
-		}
-		if (result) {
-			return task;
-		}
-	}
-	KLBDELETE(task);
-	return NULL;
+	return pTask;
 }
 
 bool
@@ -139,43 +222,87 @@ CKLBUIImage3D::init(CKLBUITask* parent, CKLBNode* node, s32 order, float x, floa
 	return result;
 }
 
-u32
-CKLBUIImage3D::getOrder()
-{
-	return m_order;
-}
 
-void
-CKLBUIImage3D::setOrder(u32)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+bool
+CKLBUIImage3D::setup(s32 order, float x, float y)
 {
+	if (!setupPropertyList((const char**)ms_propItems, SizeOfArray(ms_propItems))) {
+		return false;
+	}
+
 	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
-	m_dynSprite->changeOrder(renderingManager, m_order);
-}
+	(void)renderingManager;
+	setInitPos(x, y);
 
-void
-CKLBUIImage3D::execute(u32)
-{
-	executeProjection();
-	m_renderNode->markUpMatrix();
-	RESET_A;
+	klb_assert(order >= 0, "Order Problem");
+	m_order = order;
+
+	m_renderNode = KLBNEW(CKLBNode);
+	m_renderNode->setRenderSlotCount(10);
+	m_renderNode->setRenderOnDestroy(true);
+	getNode()->addNode(m_renderNode);
+	m_renderNode->setTranslate(0.0f, 0.0f);
+	m_renderNode->setPriority(order);
+	return true;
 }
 
 bool
-CKLBUIImage3D::releaseMesh()
+CKLBUIImage3D::initUI(CLuaState& lua)
 {
-	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
-	m_renderNode->setRender(NULL, 0);
-	if (m_dynSprite) {
-		renderingManager.releaseCommand(m_dynSprite);
-		m_dynSprite = NULL;
+	int argc = lua.numArgs();
+	if (argc < 4) {
+		return false;
 	}
-	if (m_vertexBuffer) {
-		delete [] m_vertexBuffer;
+	u32 order = lua.getInt(2);
+	float x = lua.getFloat(3);
+	float y = lua.getFloat(4);
+	return setup(static_cast<s32>(order), x, y);
+}
+
+void
+CKLBUIImage3D::notifyAssetUpdate(const char* sourceName, CKLBAsset* replacement)
+{
+	if (m_asset && m_asset->getTexture()->getFileSource()
+	 && !strcmp(m_asset->getTexture()->getFileSource(), sourceName)) {
+		buildMesh(m_divisionWidth, m_divisionHeight,
+			m_divisionOffsetX, m_divisionOffsetY,
+			m_divisionCountY, m_divisionCountX);
+		m_asset = static_cast<CKLBImageAsset*>(replacement);
 	}
-	m_vertexBuffer = NULL;
-	CKLBDataHandler::releaseHandle(static_cast<u16>(m_textureHandle));
-	m_textureHandle = 0;
-	return true;
 }
 
 bool
@@ -245,38 +372,20 @@ CKLBUIImage3D::createMesh(const char* assetName, float x, float y,
 }
 
 bool
-CKLBUIImage3D::initUI(CLuaState& lua)
+CKLBUIImage3D::releaseMesh()
 {
-	int argc = lua.numArgs();
-	if (argc < 4) {
-		return false;
-	}
-	u32 order = lua.getInt(2);
-	float x = lua.getFloat(3);
-	float y = lua.getFloat(4);
-	return setup(static_cast<s32>(order), x, y);
-}
-
-bool
-CKLBUIImage3D::setup(s32 order, float x, float y)
-{
-	if (!setupPropertyList((const char**)ms_propItems, SizeOfArray(ms_propItems))) {
-		return false;
-	}
-
 	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
-	(void)renderingManager;
-	setInitPos(x, y);
-
-	klb_assert(order >= 0, "Order Problem");
-	m_order = order;
-
-	m_renderNode = KLBNEW(CKLBNode);
-	m_renderNode->setRenderSlotCount(10);
-	m_renderNode->setRenderOnDestroy(true);
-	getNode()->addNode(m_renderNode);
-	m_renderNode->setTranslate(0.0f, 0.0f);
-	m_renderNode->setPriority(order);
+	m_renderNode->setRender(NULL, 0);
+	if (m_dynSprite) {
+		renderingManager.releaseCommand(m_dynSprite);
+		m_dynSprite = NULL;
+	}
+	if (m_vertexBuffer) {
+		delete [] m_vertexBuffer;
+	}
+	m_vertexBuffer = NULL;
+	CKLBDataHandler::releaseHandle(static_cast<u16>(m_textureHandle));
+	m_textureHandle = 0;
 	return true;
 }
 
@@ -427,14 +536,14 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 		CKLBTextureAsset* texture = asset->getTexture();
 		const float boundWidth = asset->m_boundWidth;
 		const float boundHeight = asset->m_boundHeight;
-		float minimumX = 9999.0f;
-		float minimumY = 9999.0f;
-		float minimumU = 9999.0f;
-		float minimumV = 9999.0f;
-		float maximumU = -9999.0f;
-		float maximumV = -9999.0f;
 		float uAtMinimumU = 9999.0f;
+		float minimumU = 9999.0f;
+		float maximumU = -9999.0f;
+		float minimumY = 9999.0f;
+		float minimumX = 9999.0f;
 		float vAtMinimumV = 9999.0f;
+		float minimumV = 9999.0f;
+		float maximumV = -9999.0f;
 
 		for (int index = 0; index < asset->getVertexCount(); ++index) {
 			const float localU = uv[index * 2];
@@ -549,7 +658,7 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 		const float imageOffsetX = static_cast<float>(offsetX);
 		const float imageOffsetY = static_cast<float>(offsetY);
 		const int rowStride = static_cast<int>(divisionHeight) + 1;
-		int vertexBase = 0;
+		int vertexIndex = 0;
 		for (int column = 0; column <= divisionWidth; ++column) {
 			if (static_cast<int>(divisionHeight) >= 0) {
 				const float imageX =
@@ -562,7 +671,6 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 					const float imageY =
 						static_cast<float>(row) * stepY
 						+ imageOffsetY;
-					const int vertexIndex = vertexBase + row;
 					SVertex& vertex = m_vertexBuffer[vertexIndex];
 					const float localY = imageY - imageOffsetY;
 					vertex.z = textureU + imageY * duDy;
@@ -571,8 +679,8 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 					vertex.v = localY + m_textureV;
 					sprite->setVertexUV(
 						vertexIndex, vertex.z, vertex.w);
+					++vertexIndex;
 				}
-				vertexBase += rowStride;
 			}
 		}
 
@@ -583,7 +691,7 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 			for (int row = 0; row < static_cast<int>(divisionHeight); ++row) {
 				const int topLeft = indexBase + row;
 				*indices++ = static_cast<u16>(topLeft);
-				const int bottomLeft = topLeft + rowStride;
+				const int bottomLeft = topLeft + static_cast<int>(divisionHeight) + 1;
 				*indices++ = static_cast<u16>(bottomLeft);
 				*indices++ = static_cast<u16>(topLeft + 1);
 				*indices++ = static_cast<u16>(bottomLeft);
@@ -597,6 +705,109 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 	sprite->mark(0x0b);
 	m_renderNode->markUpMatrix();
 	return true;
+}
+
+void
+CKLBUIImage3D::executeProjection()
+{
+	makeMatrix(m_rotation, m_projectionMatrix);
+
+	float centerX;
+	switch (m_centerModeX) {
+	case UI_IMAGE3D_ALIGN_LEFT:
+		centerX = m_centerX;
+		break;
+	case UI_IMAGE3D_ALIGN_CENTER:
+		centerX = static_cast<float>(m_divisionCountX * 0.5 + m_centerX);
+		break;
+	case UI_IMAGE3D_ALIGN_RIGHT:
+		centerX = static_cast<float>(m_divisionCountX) - m_centerX;
+		break;
+	default:
+		centerX = 0.0f;
+		break;
+	}
+
+	float centerY;
+	switch (m_centerModeY) {
+	case UI_IMAGE3D_ALIGN_LEFT:
+		centerY = m_centerY;
+		break;
+	case UI_IMAGE3D_ALIGN_CENTER:
+		centerY = static_cast<float>(m_divisionCountY * 0.5 + m_centerY);
+		break;
+	case UI_IMAGE3D_ALIGN_RIGHT:
+		centerY = static_cast<float>(m_divisionCountY) - m_centerY;
+		break;
+	default:
+		centerY = 0.0f;
+		break;
+	}
+
+	CKLBDynSprite* sprite = m_dynSprite;
+	if (!sprite) {
+		return;
+	}
+
+	for (int index = 0; index < static_cast<int>(m_vertexCount); index++) {
+		SVertex& vertex = m_vertexBuffer[index];
+		float localX = vertex.u * m_scaleX - centerX;
+		float localY = vertex.v * m_scaleY - centerY;
+		float projectedX;
+		float projectedY;
+		projectPoint(&projectedX, &projectedY, m_projectionMatrix,
+			localX, localY, m_fieldOfView);
+		vertex.x = projectedX;
+		vertex.y = projectedY;
+		sprite->setVertexXY(index, projectedX + centerX, projectedY + centerY);
+	}
+
+	sprite->mark(0x0b);
+}
+
+void
+CKLBUIImage3D::setOrder(u32)
+{
+	CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
+	m_dynSprite->changeOrder(renderingManager, m_order);
+}
+
+void
+CKLBUIImage3D::dieUI()
+{
+	releaseMesh();
+	if (m_renderNode) {
+		delete m_renderNode;
+	}
+}
+
+void
+CKLBUIImage3D::setPosition(float x, float y)
+{
+	m_centerX = x;
+	m_centerY = y;
+}
+
+void
+CKLBUIImage3D::setDistance(float distance)
+{
+	m_fieldOfView = distance;
+}
+
+void
+CKLBUIImage3D::setRotation3D(float x, float y, float z)
+{
+	m_rotation[0] = x;
+	m_rotation[1] = y;
+	m_rotation[2] = z;
+}
+
+void
+CKLBUIImage3D::execute(u32)
+{
+	executeProjection();
+	m_renderNode->markUpMatrix();
+	RESET_A;
 }
 
 int
@@ -731,118 +942,10 @@ CKLBUIImage3D::commandUI(CLuaState& lua, int argc, int cmd)
 	return 1;
 }
 
-void
-CKLBUIImage3D::dieUI()
+u32
+CKLBUIImage3D::getOrder()
 {
-	releaseMesh();
-	if (m_renderNode) {
-		delete m_renderNode;
-	}
-}
-
-void
-CKLBUIImage3D::notifyAssetUpdate(const char* sourceName, CKLBAsset* replacement)
-{
-	if (m_asset && m_asset->getTexture()->getFileSource()
-	 && !strcmp(m_asset->getTexture()->getFileSource(), sourceName)) {
-		buildMesh(m_divisionWidth, m_divisionHeight,
-			m_divisionOffsetX, m_divisionOffsetY,
-			m_divisionCountY, m_divisionCountX);
-		m_asset = static_cast<CKLBImageAsset*>(replacement);
-	}
-}
-
-void
-CKLBUIImage3D::setPosition(float x, float y)
-{
-	m_centerX = x;
-	m_centerY = y;
-}
-
-void
-CKLBUIImage3D::setRotation3D(float x, float y, float z)
-{
-	m_rotation[0] = x;
-	m_rotation[1] = y;
-	m_rotation[2] = z;
-}
-
-void
-CKLBUIImage3D::setDistance(float distance)
-{
-	m_fieldOfView = distance;
-}
-
-void
-CKLBUIImage3D::executeProjection()
-{
-	makeMatrix(m_rotation, m_projectionMatrix);
-
-	float centerX;
-	switch (m_centerModeX) {
-	case UI_IMAGE3D_ALIGN_LEFT:
-		centerX = m_centerX;
-		break;
-	case UI_IMAGE3D_ALIGN_CENTER:
-		centerX = static_cast<float>(m_divisionCountX * 0.5 + m_centerX);
-		break;
-	case UI_IMAGE3D_ALIGN_RIGHT:
-		centerX = static_cast<float>(m_divisionCountX) - m_centerX;
-		break;
-	default:
-		centerX = 0.0f;
-		break;
-	}
-
-	float centerY;
-	switch (m_centerModeY) {
-	case UI_IMAGE3D_ALIGN_LEFT:
-		centerY = m_centerY;
-		break;
-	case UI_IMAGE3D_ALIGN_CENTER:
-		centerY = static_cast<float>(m_divisionCountY * 0.5 + m_centerY);
-		break;
-	case UI_IMAGE3D_ALIGN_RIGHT:
-		centerY = static_cast<float>(m_divisionCountY) - m_centerY;
-		break;
-	default:
-		centerY = 0.0f;
-		break;
-	}
-
-	CKLBDynSprite* sprite = m_dynSprite;
-	if (!sprite) {
-		return;
-	}
-
-	for (int index = 0; index < static_cast<int>(m_vertexCount); index++) {
-		SVertex& vertex = m_vertexBuffer[index];
-		float localX = vertex.u * m_scaleX - centerX;
-		float localY = vertex.v * m_scaleY - centerY;
-		float projectedX;
-		float projectedY;
-		projectPoint(&projectedX, &projectedY, m_projectionMatrix,
-			localX, localY, m_fieldOfView);
-		vertex.x = projectedX;
-		vertex.y = projectedY;
-		sprite->setVertexXY(index, projectedX + centerX, projectedY + centerY);
-	}
-
-	sprite->mark(0x0b);
-}
-
-void
-CKLBUIImage3D::projectPoint(float* projectedX, float* projectedY,
-	const float* matrix, float x, float y, float distance)
-{
-	float numeratorX = matrix[0] * x + matrix[1] * y;
-	float numeratorY = matrix[4] * x + matrix[5] * y;
-	float depth = matrix[8] * x + matrix[9] * y;
-	float denominator = distance - depth;
-	float resultX = (numeratorX * distance) / denominator;
-	float resultY = (numeratorY * distance) / denominator;
-	*projectedX = resultX;
-	*projectedY = resultY;
+	return m_order;
 }
 
 void
@@ -883,83 +986,4 @@ CKLBUIImage3D::matMul(const float* left, const float* right, float* result)
 	result[13] = x * right[1] + y * right[5] + z * right[9]  + w * right[13];
 	result[14] = x * right[2] + y * right[6] + z * right[10] + w * right[14];
 	result[15] = x * right[3] + y * right[7] + z * right[11] + w * right[15];
-}
-
-void
-CKLBUIImage3D::makeMatrix(const float* rotation, float* matrix)
-{
-	float cosineX = cosf(rotation[0]);
-	float sineX = sinf(rotation[0]);
-	float cosineY = cosf(rotation[1]);
-	float sineY = sinf(rotation[1]);
-	float cosineZ = cosf(rotation[2]);
-	float sineZ = sinf(rotation[2]);
-
-	float negativeSineX = -sineX;
-	float rotateX[4][4] = {
-		{ 1.0f, 0.0f, 0.0f, 0.0f },
-		{ 0.0f, cosineX, negativeSineX, 0.0f },
-		{ 0.0f, sineX, cosineX, 0.0f },
-		{ 0.0f, 0.0f, 0.0f, 1.0f }
-	};
-	float negativeSineY = -sineY;
-	float rotateY[4][4] = {
-		{ cosineY, 0.0f, sineY, 0.0f },
-		{ 0.0f, 1.0f, 0.0f, 0.0f },
-		{ negativeSineY, 0.0f, cosineY, 0.0f },
-		{ 0.0f, 0.0f, 0.0f, 1.0f }
-	};
-	float negativeSineZ = -sineZ;
-	float rotateZ[4][4] = {
-		{ cosineZ, negativeSineZ, 0.0f, 0.0f },
-		{ sineZ, cosineZ, 0.0f, 0.0f },
-		{ 0.0f, 0.0f, 1.0f, 0.0f },
-		{ 0.0f, 0.0f, 0.0f, 1.0f }
-	};
-
-	struct MatrixElements {
-		float m00, m01, m02, m03;
-		float m10, m11, m12, m13;
-		float m20, m21, m22, m23;
-		float m30, m31, m32, m33;
-	};
-	union Matrix4 {
-		float values[16];
-		MatrixElements elements;
-	};
-	Matrix4 combined;
-	float temporary[16];
-	for (int index = 0; index < 15; index++) {
-		temporary[index] = 0.0f;
-	}
-	temporary[0] = 1.0f;
-	temporary[5] = 1.0f;
-	temporary[10] = 1.0f;
-	temporary[15] = 1.0f;
-	matMul(&rotateX[0][0], &rotateY[0][0], temporary);
-	for (int index = 0; index < 15; index++) {
-		combined.values[index] = 0.0f;
-	}
-	combined.values[0] = 1.0f;
-	combined.values[5] = 1.0f;
-	combined.values[10] = 1.0f;
-	combined.values[15] = 1.0f;
-	matMul(temporary, &rotateZ[0][0], combined.values);
-
-	matrix[0] = combined.elements.m00;
-	matrix[1] = combined.elements.m01;
-	matrix[2] = combined.elements.m02;
-	matrix[3] = 0.0f;
-	matrix[4] = combined.elements.m10;
-	matrix[5] = combined.elements.m11;
-	matrix[6] = combined.elements.m12;
-	matrix[7] = 0.0f;
-	matrix[8] = combined.elements.m20;
-	matrix[9] = combined.elements.m21;
-	matrix[10] = combined.elements.m22;
-	matrix[11] = 0.0f;
-	matrix[12] = 0.0f;
-	matrix[13] = 0.0f;
-	matrix[14] = 0.0f;
-	matrix[15] = 1.0f;
 }

@@ -69,12 +69,6 @@ CKLBModalStack::push()
 }
 
 void
-CKLBModalStack::pop()
-{
-	remove();
-}
-
-void
 CKLBModalStack::remove()
 {
 	// 取り除かれようとしている自分が modal であり、

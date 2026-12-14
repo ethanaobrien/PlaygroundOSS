@@ -271,7 +271,7 @@ namespace TLFX
         }
     }
 
-    void Emitter::SortAll()
+    inline void Emitter::SortAll()
     {
         _cR.Sort();
         _cG.Sort();
@@ -1699,7 +1699,7 @@ namespace TLFX
         if (_compiledSpinVariation.Compile(_cSpinVariation, _initialAttributes[InitialSpinVariation])) _constantAttributes |= 1U << 16;
         if (_compiledDirectionVariation.Compile(_cDirectionVariation, _initialAttributes[InitialDirectionVariation])) _constantAttributes |= 1U << 17;
         // Particle-lifetime attributes share one cache-friendly interleaved table.
-        float longestLife = (_cLifeVariation.GetMaxValue() + _cLife.GetMaxValue()) * _parentEffect->GetLifeMaxValue();
+        float longestLife = GetLongestLife();
 
         unsigned char compileAlpha = _compiledAlpha.PrepareOverTime(_cAlpha, _initialAttributes[InitialAlpha], (int)longestLife);
         if (!compileAlpha) _constantAttributes |= 1U << 11;
@@ -1764,7 +1764,7 @@ namespace TLFX
         AnalyseEmitter();
     }
 
-    void Emitter::CompileQuick()
+    inline void Emitter::CompileQuick()
     {
         _compiledAlpha.Resize(1);
         _compiledAlpha.SetCompiled(0, GetEmitterAlpha(0));

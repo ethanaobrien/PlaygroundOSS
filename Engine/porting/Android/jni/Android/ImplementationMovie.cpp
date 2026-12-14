@@ -27,6 +27,19 @@ ImplementationMovie::ImplementationMovie()
 {
 }
 
+ImplementationMovie::~ImplementationMovie()
+{
+	if(m_textureName) {
+		glDeleteTextures(1, &m_textureName);
+		m_textureName = 0;
+	}
+
+	jvalue result;
+	CAndroidRequest::getInstance()->callJavaMethod(
+		NULL, result, "MovieRelease", 'V', "I", m_movieID);
+	m_movieID = 0;
+}
+
 bool
 ImplementationMovie::init(const char* url, s32 width, s32 height)
 {
@@ -74,50 +87,16 @@ ImplementationMovie::init(const char* url, s32 width, s32 height)
 	return true;
 }
 
-void
-KLBPlaygroundExtension::Extension::onPause()
+bool
+ImplementationMovie::isFrameReady()
 {
-}
-
-void
-KLBPlaygroundExtension::Extension::onResume()
-{
-}
-
-void
-KLBPlaygroundExtension::Extension::onLowMemory()
-{
-}
-
-ImplementationMovie::~ImplementationMovie()
-{
-	if(m_textureName) {
-		glDeleteTextures(1, &m_textureName);
-		m_textureName = 0;
-	}
-
-	jvalue result;
-	CAndroidRequest::getInstance()->callJavaMethod(
-		NULL, result, "MovieRelease", 'V', "I", m_movieID);
-	m_movieID = 0;
-}
-
-u32
-ImplementationMovie::getTextureTarget()
-{
-	return GL_TEXTURE_EXTERNAL_OES;
+	return m_frameReady;
 }
 
 bool
 ImplementationMovie::isInfoReady()
 {
 	return m_infoReady;
-}
-
-bool
-ImplementationMovie::isFrameReady()
-{
-	return m_frameReady;
 }
 
 void
@@ -127,6 +106,12 @@ ImplementationMovie::refreshTexture(u32* textureName)
 	jvalue result;
 	CAndroidRequest::getInstance()->callJavaMethod(
 		NULL, result, "MovieRefreshTexture", 'V', "I", m_movieID);
+}
+
+u32
+ImplementationMovie::getTextureTarget()
+{
+	return GL_TEXTURE_EXTERNAL_OES;
 }
 
 u32
@@ -159,6 +144,11 @@ ImplementationMovie::update()
 }
 
 void
+ImplementationMovie::registerPlatformCallbacks()
+{
+}
+
+void
 ImplementationMovie::setPlay()
 {
 	jvalue result;
@@ -180,14 +170,4 @@ ImplementationMovie::resetLoop()
 	jvalue result;
 	CAndroidRequest::getInstance()->callJavaMethod(
 		NULL, result, "MovieResetLoop", 'V', "I", m_movieID);
-}
-
-void
-ImplementationMovie::release()
-{
-}
-
-void
-ImplementationMovie::onLowMemory()
-{
 }

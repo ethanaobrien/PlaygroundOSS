@@ -81,10 +81,11 @@ int EffectsLibrary::particlesCreated = 0;
 #endif
 
 
-float EffectsLibrary::_updateFrequency           = 30.0f;                  //  times per second
+float EffectsLibrary::_updateFrequency           = 60.0f;                  //  times per second
 float EffectsLibrary::_updateTime                = 1000.0f / EffectsLibrary::_updateFrequency;
 float EffectsLibrary::_currentUpdateTime         = EffectsLibrary::_updateFrequency;
 float EffectsLibrary::_lookupFrequency           = EffectsLibrary::_updateTime;
+float EffectsLibrary::_lookupFrequencyInverse    = 1.0f / EffectsLibrary::_lookupFrequency;
 float EffectsLibrary::_lookupFrequencyOverTime   = 1.0f;
 float EffectsLibrary::_lookupFrequencyOverTimeInverse = 1.0f;
 
@@ -97,28 +98,6 @@ EffectsLibrary::EffectsLibrary()
 EffectsLibrary::~EffectsLibrary()
 {
     ClearAll();
-}
-
-bool EffectsLibrary::Load( const char *filename, bool compile /*= true*/ )
-{
-    XMLLoader *loader = CreateLoader();
-    bool loaded = loader->Open(filename);
-    if (loaded)
-        Load(loader, compile);
-
-    delete loader;
-    return loaded;
-}
-
-bool EffectsLibrary::Load(const char *buffer, unsigned int size, bool compile)
-{
-    XMLLoader *loader = CreateLoader();
-    bool loaded = loader->Open(buffer, size);
-    if (loaded)
-        Load(loader, compile);
-
-    delete loader;
-    return loaded;
 }
 
 void EffectsLibrary::Load(XMLLoader *loader, bool compile)
@@ -158,6 +137,28 @@ void EffectsLibrary::Load(XMLLoader *loader, bool compile)
     }
 
     _name = "";
+}
+
+bool EffectsLibrary::Load(const char *buffer, unsigned int size, bool compile)
+{
+    XMLLoader *loader = CreateLoader();
+    bool loaded = loader->Open(buffer, size);
+    if (loaded)
+        Load(loader, compile);
+
+    delete loader;
+    return loaded;
+}
+
+bool EffectsLibrary::Load( const char *filename, bool compile /*= true*/ )
+{
+    XMLLoader *loader = CreateLoader();
+    bool loaded = loader->Open(filename);
+    if (loaded)
+        Load(loader, compile);
+
+    delete loader;
+    return loaded;
 }
 
 void EffectsLibrary::AddSuperEffect(Effect *effect)

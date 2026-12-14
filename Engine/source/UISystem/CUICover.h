@@ -41,7 +41,7 @@ public:
 	virtual u32 getOrder();
 	virtual void setOrder(u32 order);
 	virtual bool initUI(CLuaState& lua);
-	virtual int commandScript(CLuaState& lua, int argc, int cmd);
+	virtual int commandUI(CLuaState& lua, int argc, int cmd);
 	virtual void execute(u32 deltaT);
 	virtual void dieUI();
 

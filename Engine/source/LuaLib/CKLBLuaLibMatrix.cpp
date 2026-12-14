@@ -618,7 +618,7 @@ CKLBLuaLibMatrix::luaSqrt(lua_State * L)
 {
 	CLuaState lua(L);
 	float value = lua.getFloat(1);
-	lua.retFloat(sqrtf(value));
+	lua.retFloat((float)sqrt((double)value));
 	return 1;
 }
 

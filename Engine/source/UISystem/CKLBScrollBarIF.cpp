@@ -1,19 +1,4 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "CKLBScrollBarIF.h"
+﻿#include "CKLBScrollBarIF.h"
 #include "CKLBDataHandler.h"
 #include "CKLBUtility.h"
 #include "CKLBLuaEnv.h"
@@ -84,6 +69,31 @@ CKLBScrollMgr::loopRound(float pos)
 	return pos;
 }
 
+
+void
+CKLBScrollMgr::setScrollEnable(bool /*enable*/)
+{
+}
+
+
+void
+CKLBScrollMgr::setScrollPhysicsInit(int /*position*/)
+{
+}
+
+
+void
+CKLBScrollMgr::setScrollPhysicsTarget(int /*position*/)
+{
+}
+
+
+void
+CKLBScrollMgr::onScrollDragEnd(int /*position*/)
+{
+}
+
+
 // 2012.11.29  m_callbackの初期化漏れを修正
 CKLBScrollBarIF::CKLBScrollBarIF(CKLBLuaTask * pOwner)
 : m_pScrMgr     (NULL)
@@ -114,10 +124,12 @@ CKLBScrollBarIF::CKLBScrollBarIF(CKLBLuaTask * pOwner)
 {
 }
 
+
 CKLBScrollBarIF::~CKLBScrollBarIF()
 {
 	die();
 }
+
 
 bool
 CKLBScrollBarIF::init(
@@ -128,18 +140,6 @@ CKLBScrollBarIF::init(
 		const char * callback,
 		u32 colorNormal, u32 colorSelect, bool vert, bool active, bool hide_mode)
 {
-	/*
-	 * A scrollbar interface can be initialized again after construction.
-	 * Release any image, callback, and sprite state owned by the previous
-	 * setup while retaining the scroll manager that belongs to this object.
-	 * This keeps repeated initialization from leaking the prior resources.
-	 * The base node is handled separately because it may still be attached
-	 * to the caller's scene graph after the other resources are released.
-	 * Detach it from that graph before deletion so the parent cannot retain
-	 * a stale child link.  A successful setup below will create and attach
-	 * a replacement node for the new scrollbar resources.
-	 *
-	 */
 	die(false);
 	if(m_pBaseNode && m_pBaseNode->getParent()) {
 		m_pBaseNode->getParent()->removeNode(m_pBaseNode);

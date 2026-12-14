@@ -30,11 +30,10 @@ public:
 	virtual u32 getClassID();
 	static CKLBDataTask* create(const char* callback, const char* keyFieldName);
 	virtual bool initScript(CLuaState& lua);
-	virtual bool initScriptSecondary(CLuaState& lua);
 	virtual int commandScript(CLuaState& lua);
 	virtual void execute(u32 deltaT);
 	virtual void die();
-	virtual BaseRealDataProducer* getDataSource();
+	virtual BaseRealDataProducer* getDataSource() { return m_dataSource; }
 	virtual void setSubscription(bool subscribe, DataSourceSubscription* subscription);
 
 	// Reported to the script callback, so the values are part of the Lua API.

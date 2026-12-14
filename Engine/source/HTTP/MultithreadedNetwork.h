@@ -23,7 +23,11 @@
 // Per-request libcurl state owned by the platform HTTP service.  The
 // platform interface deliberately exposes only this handle type; engine HTTP
 // code does not need to depend on libcurl's individual data structures.
-class CurlObjectInternal {
+// The shipped typeinfo for CurlObjectInternal names a single base, CurlObject,
+// which has no data or virtual functions of its own that survive in the binary.
+class CurlObject {};
+
+class CurlObjectInternal : public CurlObject {
 public:
 	static CurlObjectInternal* create();
 	static void destroy(CurlObjectInternal* operation);

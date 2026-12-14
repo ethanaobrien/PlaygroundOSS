@@ -558,7 +558,7 @@ public:
     //! サウンドの割り込み処理をOSに依存するかどうか
 
 	virtual char* getDeviceIntegrityInfo(const char* request) = 0;
-	virtual void decompressBGM(bool decompress) = 0;
+	virtual void decompressBGM(bool decompress);
 	virtual void beginAudioFrame();
 	virtual void endAudioFrame();
     
@@ -569,7 +569,7 @@ public:
 	    virtual void * getFontSystem() = 0;
 	    
 	    //! フォントオブジェクト破棄
-	    virtual void deleteFontSystem(void * pFont) = 0;
+	    virtual void deleteFontSystem(void * pFont);
 	    virtual void * getFont(int size, const char * fontName = 0) = 0;
 	    virtual void deleteFont(void * pFont) = 0;
 
@@ -591,8 +591,8 @@ public:
 	virtual void * getGLExtension(const char * ext) = 0;
 	virtual const char* getShaderExtension(int shaderType) = 0;
 	virtual bool isSafeAreaScreen();
-	virtual bool setFrameRate(int frameRate) = 0;
-	virtual int getMaxFrameRate() = 0;
+	virtual bool setFrameRate(int frameRate);
+	virtual int getMaxFrameRate();
 	virtual void getSafeAreaInset(float* insets);
 
 	//! OS機能によるコントロール配置
@@ -754,13 +754,10 @@ public:
 	bool registerFont(const char* logicalName, const char* fallbackName);
 	bool registerFont(const char* logicalName, const char* physFile,
 					  bool defaultFont, bool useHinting = true);
-	virtual void* getFont(int size, const char* fontName, float* ascent) = 0;
-	virtual void* getFontSystem(int size, const char* fontName) = 0;
 	bool renderText(const char* utf8String, void* font, u32 color,
 	                u16 width, u16 height, u8* buffer,
 	                s16 stride, s16 baseX, s16 baseY, u32 pixelBytes = 4,
 	                float scaleX = 1.0f, float scaleY = 1.0f);
-	virtual bool getTextInfo(const char* utf8String, void* font, STextInfo* info) = 0;
 
 protected:
 	KLBAudioImplementation* m_audio;

@@ -120,7 +120,7 @@ public:
 
     virtual u32 getClassID() { return CLASS_ID; }
     virtual ASSET_TYPE getAssetType() { return static_cast<ASSET_TYPE>(14); }
-    virtual CKLBNode* createSubTree(u32 priorityBase = 0);
+    virtual CKLBNode* createSubTree(u32 /*priorityBase*/ = 0) { return 0; }
 
 private:
     friend class CKLBParticleAssetPlugin;
@@ -139,7 +139,6 @@ public:
     virtual u32 getChunkID() { return CHUNK_TAG('P', 'A', 'R', 'T'); }
     virtual const char* fileExtension() { return ".eff"; }
     virtual CKLBAbstractAsset* loadAsset(u8* stream, size_t streamSize);
-    virtual CKLBAbstractAsset* loadByFileName(const char*) { return 0; }
 
     // The particle task hands its script-supplied replacement table to the
     // plugin before requesting the effect archive; the loader consumes it while

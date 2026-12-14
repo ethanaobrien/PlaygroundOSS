@@ -851,7 +851,7 @@
     <ClCompile Include="Platform\CWin32HttpStream.cpp">
       <Filter>Platform</Filter>
     </ClCompile>
-    <ClCompile Include="..\..\libs\SQLite\sqlite3.c">
+    <ClCompile Include="..\..\libs\SQLite\sqlite3.cpp">
       <Filter>libs\SQLite</Filter>
     </ClCompile>
     <ClCompile Include="..\..\source\Database\CKLBDatabase.cpp">
@@ -1173,9 +1173,6 @@
       <Filter>Source Files\Scripting</Filter>
     </ClCompile>
     <ClCompile Include="..\..\source\Core\encryptFile.cpp">
-      <Filter>Source Files\Core</Filter>
-    </ClCompile>
-    <ClCompile Include="..\..\source\Core\encryptFileAlgorithms.cpp">
       <Filter>Source Files\Core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\libs\curl-7.29.0-minimal\src\tool_easysrc.c">

@@ -22,22 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-u32
-IAudioCodec::getCodecCount() {
-	return 1;
-}
-
-IAudioCodec*
-IAudioCodec::createCodec(u32 index) {
-	if (index == 0) {
-		return KLBNEW(OGGVorbisCodec);
-	}
-	return NULL;
-}
-
-OGGVorbisCodec::~OGGVorbisCodec() {
-}
-
 bool
 OGGVorbisCodec::initialize() {
 	return true;
@@ -47,6 +31,9 @@ void
 OGGVorbisCodec::shutdown() {
 }
 
+OGGVorbisCodec::~OGGVorbisCodec() {
+}
+
 const char*
 OGGVorbisCodec::getExtension() const {
 	return ".ogg";
@@ -54,15 +41,12 @@ OGGVorbisCodec::getExtension() const {
 
 IAudioCodecInstance*
 OGGVorbisCodec::createInstance() const {
-	return KLBNEW(OGGVorbisCodecInstance);
+	return (IAudioCodecInstance*)KLBNEW(OGGVorbisCodecInstance);
 }
 
 OGGVorbisCodecInstance::OGGVorbisCodecInstance()
 : m_file(NULL)
 , m_position(0) {
-}
-
-OGGVorbisCodecInstance::~OGGVorbisCodecInstance() {
 }
 
 size_t
@@ -159,6 +143,9 @@ OGGVorbisCodecInstance::close(AudioCodecSource*) {
 	}
 }
 
+OGGVorbisCodecInstance::~OGGVorbisCodecInstance() {
+}
+
 bool
 OGGVorbisCodecInstance::decode(s32 sampleCount, s64 sampleOffset, s16* output) {
 	int bitstream = 0;
@@ -182,4 +169,17 @@ OGGVorbisCodecInstance::decode(s32 sampleCount, s64 sampleOffset, s16* output) {
 		memset(cursor, 0, remainingBytes);
 	}
 	return true;
+}
+
+IAudioCodec*
+IAudioCodec::createCodec(u32 index) {
+	if (index == 0) {
+		return (IAudioCodec*)KLBNEW(OGGVorbisCodec);
+	}
+	return NULL;
+}
+
+u32
+IAudioCodec::getCodecCount() {
+	return 1;
 }

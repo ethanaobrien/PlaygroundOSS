@@ -20,6 +20,7 @@
 #include "Message.h"
 #include "CKLBDataHandler.h"
 #include "CKLBUtility.h"
+;
 // Command Values
 enum {
 	UI_SWF_PLAY = 0,
@@ -31,7 +32,9 @@ enum {
 	UI_SWF_SETFRAMERATE,
 	UI_SWF_SETFRAMERATE_SCALE,
 	UI_SWF_SETIMAGE,
+
 	//	UI_SWF_REPLACE_ASSETS,		// 廃止
+
 	UI_SWF_IS_ANIM,
 	UI_SWF_SETSEVOLUME,
 };
@@ -45,7 +48,9 @@ static IFactory::DEFCMD cmd[] = {
 	{"UI_SWF_SETFRAMERATE",	UI_SWF_SETFRAMERATE},
 	{"UI_SWF_SETFRAMERATE_SCALE", UI_SWF_SETFRAMERATE_SCALE },
 //	{"UI_SWF_SETIMAGE",		UI_SWF_SETIMAGE},
+
 //	{"UI_SWF_REPLACE_ASSETS", UI_SWF_REPLACE_ASSETS },
+
 	{"UI_SWF_IS_ANIM",		UI_SWF_IS_ANIM },
 	{"UI_SWF_SETSEVOLUME",	UI_SWF_SETSEVOLUME },
 	{0, 0}
@@ -59,22 +64,30 @@ CKLBLuaPropTask::PROP_V2 CKLBUISWFPlayer::ms_propItems[] = {
 	{	"order",	UINTEGER,	(setBoolT)&CKLBUISWFPlayer::setOrder,	(getBoolT)&CKLBUISWFPlayer::getOrder,		0	},
 	{	"asset",	R_STRING,	NULL,									(getBoolT)&CKLBUISWFPlayer::getAsset,		0	},
 	{	"mvname",	R_STRING,	NULL,									(getBoolT)&CKLBUISWFPlayer::getMovieName,	0	},
+
 	{	"callback",	STRING,		(setBoolT)&CKLBUISWFPlayer::setCallBack,(getBoolT)&CKLBUISWFPlayer::getCallBack,	0	},
+
 	{	"play",		BOOLEANT,	(setBoolT)&CKLBUISWFPlayer::setPlay,	(getBoolT)&CKLBUISWFPlayer::getPlay,		0	}
 };
 
 enum {
 	ARG_PARENT = 1,
+
 	ARG_ORDER,
 	ARG_X,
 	ARG_Y,
+
 	ARG_ASSET,
 	ARG_MVNAME,
 	ARG_CALLBACK,
+
 	ARG_ASSET_REPLACE,
+
 	ARG_REQUIRE = ARG_MVNAME,
 	ARG_NUMS = ARG_ASSET_REPLACE
 };
+
+
 CKLBUISWFPlayer::CKLBUISWFPlayer()
 : CKLBUITask    (P_UIAFTER)
 , m_beginLabel  (NULL)
@@ -88,6 +101,7 @@ CKLBUISWFPlayer::CKLBUISWFPlayer()
 	m_newScriptModel = true;
 }
 
+
 CKLBUISWFPlayer::~CKLBUISWFPlayer() 
 {
 	KLBDELETEA(m_callBack);
@@ -95,11 +109,13 @@ CKLBUISWFPlayer::~CKLBUISWFPlayer()
 	KLBDELETEA(m_asset);
 }
 
+
 u32
 CKLBUISWFPlayer::getClassID()
 {
 	return CLS_KLBUISWFPLAYER;
 }
+
 
 CKLBUISWFPlayer *
 CKLBUISWFPlayer::create(CKLBUITask * pParent, CKLBNode * pNode,
@@ -109,6 +125,7 @@ CKLBUISWFPlayer::create(CKLBUITask * pParent, CKLBNode * pNode,
 {
 	CKLBUISWFPlayer * pTask = KLBNEW(CKLBUISWFPlayer);
     if(!pTask) { return NULL; }
+
 	if(!pTask->init(pParent, pNode, order, x, y, asset, movie_name, complete_callback,
 					replace_list, asset_cnt)) {
 		KLBDELETE(pTask);
@@ -124,8 +141,10 @@ CKLBUISWFPlayer::init(CKLBUITask * pParent, CKLBNode * pNode,
                       const char ** replace_list, int asset_cnt)
 {
     if(!setupNode()) { return false; }
+
 	// ユーザ定義初期化を呼び、初期化に失敗したら終了。
 	bool bResult = initCore(order, x, y, asset, movie_name, complete_callback, replace_list, asset_cnt);
+
 	// 初期化処理終了後の登録。失敗時の処理も適切に行う。
 	bResult = registUI(pParent, bResult);
 	if(pNode) {
@@ -133,25 +152,6 @@ CKLBUISWFPlayer::init(CKLBUITask * pParent, CKLBNode * pNode,
 		pNode->addNode(getNode());
 	}
 
-	return bResult;
-}
-
-bool
-CKLBUISWFPlayer::initUI(CLuaState& lua)
-{
-	int argc = lua.numArgs();
-    if(argc < ARG_REQUIRE || argc > ARG_NUMS) { return false; }
-	float x     = lua.getFloat(ARG_X);
-	float y     = lua.getFloat(ARG_Y);
-	u32   order = lua.getInt(ARG_ORDER);
-	const char * asset      = lua.getString(ARG_ASSET);
-	const char * mvname     = (lua.isNil(ARG_MVNAME)) ? NULL : lua.getString(ARG_MVNAME);
-	const char * callback   = (argc >= ARG_CALLBACK)  ? lua.getString(ARG_CALLBACK) : NULL;
-
-	int asset_cnt = 0;
-	const char ** replace_list = (argc >= ARG_ASSET_REPLACE) ? replaceAssets(lua, ARG_ASSET_REPLACE, &asset_cnt) : NULL;
-	bool bResult = initCore(order, x, y, asset, mvname, callback, replace_list, asset_cnt);
-	removeReplaceList(replace_list, asset_cnt);
 	return bResult;
 }
 
@@ -213,6 +213,80 @@ CKLBUISWFPlayer::initCore(u32 order,
 
 	return true;
 }
+
+bool
+CKLBUISWFPlayer::initUI(CLuaState& lua)
+{
+	int argc = lua.numArgs();
+    if(argc < ARG_REQUIRE || argc > ARG_NUMS) { return false; }
+	float x     = lua.getFloat(ARG_X);
+	float y     = lua.getFloat(ARG_Y);
+	u32   order = lua.getInt(ARG_ORDER);
+	const char * asset      = lua.getString(ARG_ASSET);
+	const char * mvname     = (lua.isNil(ARG_MVNAME)) ? NULL : lua.getString(ARG_MVNAME);
+	const char * callback   = (argc >= ARG_CALLBACK)  ? lua.getString(ARG_CALLBACK) : NULL;
+
+	int asset_cnt = 0;
+	const char ** replace_list = (argc >= ARG_ASSET_REPLACE) ? replaceAssets(lua, ARG_ASSET_REPLACE, &asset_cnt) : NULL;
+	bool bResult = initCore(order, x, y, asset, mvname, callback, replace_list, asset_cnt);
+	removeReplaceList(replace_list, asset_cnt);
+	return bResult;
+}
+
+void
+CKLBUISWFPlayer::removeReplaceList(const char ** list, int cnt)
+{
+    for(int i = 0; i < cnt * 2; i++) { KLBDELETEA(list[i]); }
+	KLBDELETEA(list);
+}
+
+void
+CKLBUISWFPlayer::notifyAssetUpdate(const char* assetName, CKLBAsset* asset)
+{
+	refreshReplacedImage(m_pSWFNode, assetName, static_cast<CKLBImageAsset*>(asset));
+}
+
+
+
+void
+CKLBUISWFPlayer::refreshReplacedImage(CKLBNode* node, const char* assetName, CKLBImageAsset* image)
+{
+	for(u32 index = 0; index < node->getRenderCount(); index++) {
+		CKLBRenderCommand* command = node->getRenderList()[index];
+		if(command && command->getCommandType() == RENDERCOMMAND_SPRITE) {
+			CKLBSprite* sprite = static_cast<CKLBSprite*>(command);
+			CKLBImageAsset* previousImage = sprite->m_pImageAsset;
+			if(previousImage && previousImage->getFileSource()
+			 && strcmp(previousImage->getFileSource(), assetName) == 0
+			 && sprite->getGeometryType() == CKLBSprite::GEOMETRY_DYNAMIC) {
+				CKLBDynSprite* dynamicSprite = static_cast<CKLBDynSprite*>(sprite);
+				dynamicSprite->setTexture(image);
+
+				memcpy(dynamicSprite->getSrcUVBuffer(),
+					image->getUVBuffer(),
+					image->getVertexCount() * 2 * sizeof(float));
+				memcpy(dynamicSprite->getSrcIndexBuffer(),
+					image->getIndexBuffer(),
+					image->getIndexCount() * sizeof(u16));
+
+				float* destinationXY = dynamicSprite->getSrcXYBuffer();
+				float* sourceXY = image->getXYBuffer();
+				const float translationX = 0.0f;
+				const float translationY = 0.0f;
+				for(u32 vertex = 0; vertex < image->getVertexCount(); ++vertex) {
+					*destinationXY++ = *sourceXY++ + translationX;
+					*destinationXY++ = *sourceXY++ + translationY;
+				}
+			}
+		}
+	}
+
+	for(CKLBNode* child = node->getChild(); child; child = child->getBrother()) {
+		refreshReplacedImage(child, assetName, image);
+	}
+}
+
+
 
 void
 CKLBUISWFPlayer::execute(u32)
@@ -382,61 +456,6 @@ CKLBUISWFPlayer::commandUI(CLuaState& lua, int argc, int cmd)
 */
 	}
 	return ret;
-}
-
-void
-CKLBUISWFPlayer::removeReplaceList(const char ** list, int cnt)
-{
-    for(int i = 0; i < cnt * 2; i++) { KLBDELETEA(list[i]); }
-	KLBDELETEA(list);
-}
-
-void
-CKLBUISWFPlayer::notifyAssetUpdate(const char* assetName, CKLBAsset* asset)
-{
-	// A reloaded image must be pushed into the movie itself: the flash sub
-	// tree owns its sprites and is never rebuilt by the asset manager.
-	refreshReplacedImage(m_pSWFNode, assetName, static_cast<CKLBImageAsset*>(asset));
-}
-
-void
-CKLBUISWFPlayer::refreshReplacedImage(CKLBNode* node, const char* assetName, CKLBImageAsset* image)
-{
-	for(u32 index = 0; index < node->getRenderCount(); index++) {
-		CKLBRenderCommand* command = node->getRenderList()[index];
-		if(command && command->getCommandType() == RENDERCOMMAND_SPRITE) {
-			CKLBSprite* sprite = static_cast<CKLBSprite*>(command);
-			CKLBImageAsset* previousImage = sprite->m_pImageAsset;
-			if(previousImage && previousImage->getFileSource()
-			 && strcmp(previousImage->getFileSource(), assetName) == 0
-			 && sprite->getGeometryType() == CKLBSprite::GEOMETRY_DYNAMIC) {
-				CKLBDynSprite* dynamicSprite = static_cast<CKLBDynSprite*>(sprite);
-				dynamicSprite->setTexture(image);
-
-				memcpy(dynamicSprite->getSrcUVBuffer(),
-					image->getUVBuffer(),
-					image->getVertexCount() * 2 * sizeof(float));
-				memcpy(dynamicSprite->getSrcIndexBuffer(),
-					image->getIndexBuffer(),
-					image->getIndexCount() * sizeof(u16));
-
-				// The movie matrix places the sprite, so the flash path
-				// refreshes the geometry without any sprite translation.
-				float* destinationXY = dynamicSprite->getSrcXYBuffer();
-				float* sourceXY = image->getXYBuffer();
-				const float translationX = 0.0f;
-				const float translationY = 0.0f;
-				for(u32 vertex = 0; vertex < image->getVertexCount(); ++vertex) {
-					*destinationXY++ = *sourceXY++ + translationX;
-					*destinationXY++ = *sourceXY++ + translationY;
-				}
-			}
-		}
-	}
-
-	for(CKLBNode* child = node->getChild(); child; child = child->getBrother()) {
-		refreshReplacedImage(child, assetName, image);
-	}
 }
 
 void

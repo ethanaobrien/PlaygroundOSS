@@ -76,33 +76,20 @@ CUnZip::afterExtract(const char * /*extract_path*/, bool /*isDirectory*/, size_t
 	return true;
 }
 
+#ifdef _WIN32
+// The Android build defines these two in CAndroidDirectory.cpp.
 bool
 CUnZip::IsFileExist(const char * strFilename)
 {
-#ifdef _WIN32
 	return GetFileAttributes(strFilename) != 0xffffffff;
-#else
-	struct stat st;
-	int ret = stat(strFilename, &st);
-	return (!ret) ? true : false;
-#endif
 }
 
 bool
 CUnZip::make_directory(const char * dir_name)
 {
-#ifdef _WIN32
 	return CreateDirectory(dir_name, 0) ? true : false;
-#else
-	// 平成24年11月27日(火)
-	// ディレクトリ下にファイル等を作成する権限がなかったため、適切な権限を付与するよう変更
-	bool ret = (!mkdir(dir_name, 0755)) ? true : false;
-    if (ret == true) {
-        CPFInterface::getInstance().platform().excludePathFromBackup(dir_name);
-    }
-    return ret;
-#endif
 }
+#endif
 
 bool
 CUnZip::CreateDirectoryReflex(const char * assetPath)

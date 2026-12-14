@@ -46,6 +46,50 @@ void	CTextureUsage::init(CTextureBase* pTexture) {
 	this->vMode		= GL_REPEAT;
 }
 
+void 	CTextureUsage::setWrapping(WRAPPING U_mode, WRAPPING V_mode) {
+	GLenum mode;
+	switch (U_mode) {
+	case CLAMP_TO_EDGE:
+#ifdef STD_OPENGL
+		mode = GL_CLAMP;
+#else
+		mode = GL_CLAMP_TO_EDGE;
+#endif
+		break;
+	/* Only in OpenGL 2.0 : Disabled for now.
+	case MIRRORED:
+		mode = GL_MIRRORED_REPEAT;
+		break;
+		*/
+	default:
+	case REPEAT:
+		mode = GL_REPEAT;
+		break;
+	};
+
+	this->uMode = mode;
+
+	switch (V_mode) {
+	case CLAMP_TO_EDGE:
+#ifdef STD_OPENGL
+		mode = GL_CLAMP;
+#else
+		mode = GL_CLAMP_TO_EDGE;
+#endif
+		break;
+	/* Only in OpenGL 2.0 : Disabled for now.
+	case MIRRORED:
+		mode = GL_MIRRORED_REPEAT;
+		break;*/
+	default:
+	case REPEAT:
+		mode = GL_REPEAT;
+		break;
+	};
+
+	this->vMode = mode;
+}
+
 void 	CTextureUsage::activate(s32 sampler) {
 	// Select NEW(texture id.
 	CTexture* pTexture = this->pTexture->pMaster;
@@ -98,49 +142,5 @@ void	CTextureUsage::setSampling(SAMPLING minmode, SAMPLING magmode) {
 			break;
 		}
 	}
-}
-
-void 	CTextureUsage::setWrapping(WRAPPING U_mode, WRAPPING V_mode) {
-	GLenum mode;
-	switch (U_mode) {
-	case CLAMP_TO_EDGE:
-#ifdef STD_OPENGL
-		mode = GL_CLAMP;
-#else
-		mode = GL_CLAMP_TO_EDGE;
-#endif
-		break;
-	/* Only in OpenGL 2.0 : Disabled for now.
-	case MIRRORED:
-		mode = GL_MIRRORED_REPEAT;
-		break;
-		*/
-	default:
-	case REPEAT:
-		mode = GL_REPEAT;
-		break;
-	};
-
-	this->uMode = mode;
-
-	switch (V_mode) {
-	case CLAMP_TO_EDGE:
-#ifdef STD_OPENGL
-		mode = GL_CLAMP;
-#else
-		mode = GL_CLAMP_TO_EDGE;
-#endif
-		break;
-	/* Only in OpenGL 2.0 : Disabled for now.
-	case MIRRORED:
-		mode = GL_MIRRORED_REPEAT;
-		break;*/
-	default:
-	case REPEAT:
-		mode = GL_REPEAT;
-		break;
-	};
-
-	this->vMode = mode;
 }
 

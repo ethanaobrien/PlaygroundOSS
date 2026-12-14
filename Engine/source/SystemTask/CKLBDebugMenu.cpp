@@ -349,17 +349,17 @@ CKLBDebugResource::release()
 
 
 void
-CKLBDebugResource::init()
+CKLBDebugResource::clear()
 {
-	release();
 	m_lastY = 0;
 	m_dispY = 0;
 	m_needsRebuild = true;
 }
 
 void
-CKLBDebugResource::clear()
+CKLBDebugResource::init()
 {
+	release();
 	m_lastY = 0;
 	m_dispY = 0;
 	m_needsRebuild = true;

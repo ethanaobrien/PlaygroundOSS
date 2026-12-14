@@ -195,56 +195,56 @@ CKLBSoundPolicy::findPolicy(const char* soundPath) const
 	return result;
 }
 
+/*
+ * Returns the integer value of a comma-separated field of a policy row.
+ * Leading non-numeric characters are skipped and a '-' makes the value
+ * negative. A missing field, or one without digits, reads as zero.
+ */
 s32
 CKLBSoundPolicy::parsePolicyField(const char* policy, s32 field)
 {
 	s32 commaCount = 0;
-	while(*policy && commaCount != field) {
-		commaCount += (*policy == ',');
-		++policy;
-	}
 	const char* cursor = policy;
+	while(*cursor && commaCount != field) {
+		commaCount += (*cursor == ',');
+		++cursor;
+	}
 	bool found = (commaCount == field);
 
 	s32 value = 0;
 	s32 sign = 1;
 	if(found) {
-		s32 started = 0;
+		s32 started;
 		for(;;) {
-			s32 character = *cursor;
-			if(static_cast<u32>(character - '0') < 10) {
-				value = value * 10 + character - '0';
-				++cursor;
-				started = 1;
-				continue;
+			started = 0;
+			for(;;) {
+				s32 character = *cursor;
+				switch(character) {
+				case '0': case '1': case '2': case '3': case '4':
+				case '5': case '6': case '7': case '8': case '9':
+					value = value * 10 + character - '0';
+					started = 1;
+					++cursor;
+					continue;
+				case '-':
+					sign = -1;
+					started = 1;
+					++cursor;
+					continue;
+				case '\0':
+					goto done;
+				}
+				break;
 			}
-			if(!character) { break; }
-			if(character == '-') {
-				++cursor;
-				started = 1;
-				sign = -1;
-				continue;
+			if(started) {
+				break;
 			}
-			if(started) { break; }
 			++cursor;
 		}
 	}
+done:
 	return value * sign;
 }
-
-/*
- * Policy fields are selected by counting separators from the row start.
- * Field zero begins at the input pointer; later fields begin after a comma.
- * Advancing the scan pointer after each character keeps the selected field
- * cursor independent from the separator count used to validate the lookup.
- *
- * Numeric conversion skips leading non-numeric characters. A minus sign is
- * part of the number-start state and may precede the first decimal digit;
- * once conversion has started, an unrelated character terminates the field.
- * Each classification branch consumes its own character before rejoining
- * the shared read, which itself never advances the cursor. Missing fields
- * and fields without digits evaluate to zero; the sign is applied last.
- */
 
 /*
  * Sound policy rows are null-terminated records in a comma-separated table.
@@ -332,18 +332,16 @@ CKLBSoundPolicy::execute(u32 deltaT)
 			{
 				s32 policyIndex = findPolicy(command->payload.soundPath);
 				if(policyIndex >= 0) {
-					u32 policyOffset = m_policyOffsets[policyIndex];
+					size_t policyOffset = m_policyOffsets[policyIndex];
 					const char* policy = m_policyText + policyOffset;
 					Motion& motion = m_motions[m_motionCount++];
 					motion.volume = 100 << 16;
 					s16 delay = static_cast<s16>(parsePolicyField(policy, 5));
 					motion.fadeInDelay = delay;
 					s32 fadeOutDelay = parsePolicyField(policy, 6);
+					bool hasFadeOut = (fadeOutDelay != -1);
 					motion.sound = command->voice;
-					if(fadeOutDelay != -1) {
-						delay = static_cast<s16>(fadeOutDelay);
-					}
-					motion.fadeOutDelay = delay;
+					motion.fadeOutDelay = hasFadeOut ? static_cast<s16>(fadeOutDelay) : delay;
 					motion.fadeInDuration =
 						static_cast<s16>(parsePolicyField(policy, 2));
 					motion.fadeOutDuration =
@@ -382,58 +380,61 @@ CKLBSoundPolicy::execute(u32 deltaT)
 
 	s32 minimumVolume = 100 << 16;
 	u16 count = m_motionCount;
-	for(s32 index = count - 1; index >= 0; --index) {
-		Motion& motion = m_motions[index];
-		if(!motion.finished) {
-			switch(motion.phase) {
-			case 0:
-				if(motion.elapsed >= motion.fadeInDelay) {
-					motion.phase = 1;
-					motion.step =
-						((motion.targetVolume << 16) - (100 << 16)) /
-						motion.fadeInDuration;
-				}
-				break;
+	if(count > 0) {
+		s64 index = count;
+		do {
+			Motion& motion = m_motions[index - 1];
+			if(!motion.finished) {
+				switch(motion.phase) {
+				case 0:
+					if(motion.elapsed >= motion.fadeInDelay) {
+						motion.phase = 1;
+						motion.step =
+							((motion.targetVolume << 16) - (100 << 16)) /
+							motion.fadeInDuration;
+					}
+					break;
 
-			case 1:
-				motion.volume += motion.step * static_cast<s32>(deltaT);
-				if(motion.volume <= (motion.targetVolume << 16)) {
-					motion.volume = motion.targetVolume << 16;
-					motion.phase = 2;
-					motion.step = 0;
-				}
-				break;
+				case 1:
+					motion.volume += motion.step * static_cast<s32>(deltaT);
+					if(motion.volume <= (motion.targetVolume << 16)) {
+						motion.volume = motion.targetVolume << 16;
+						motion.phase = 2;
+						motion.step = 0;
+					}
+					break;
 
-			case 3:
-				if(motion.elapsed >= motion.fadeOutDelay) {
-					motion.phase = 4;
-					motion.step =
-						((100 - motion.targetVolume) << 16) /
-						motion.fadeOutDuration;
-				}
-				break;
+				case 3:
+					if(motion.elapsed >= motion.fadeOutDelay) {
+						motion.phase = 4;
+						motion.step =
+							((100 - motion.targetVolume) << 16) /
+							motion.fadeOutDuration;
+					}
+					break;
 
-			case 4:
-				motion.volume += motion.step * static_cast<s32>(deltaT);
-				if(motion.volume >= (100 << 16)) {
-					motion.volume = 100 << 16;
-					motion.phase = 5;
-					motion.step = 0;
-				}
-				break;
+				case 4:
+					motion.volume += motion.step * static_cast<s32>(deltaT);
+					if(motion.volume >= (100 << 16)) {
+						motion.volume = 100 << 16;
+						motion.phase = 5;
+						motion.step = 0;
+					}
+					break;
 
-			case 5:
-				memcpy(&motion, &motion + 1,
-					(m_motionCount - index - 1) * sizeof(Motion));
-				--m_motionCount;
-				break;
+				case 5:
+					memcpy(&motion, &motion + 1,
+						(m_motionCount - (u32)index) * sizeof(Motion));
+					--m_motionCount;
+					break;
+				}
+
+				if(minimumVolume > motion.volume) {
+					minimumVolume = motion.volume;
+				}
 			}
-
-			if(minimumVolume > motion.volume) {
-				minimumVolume = motion.volume;
-			}
-		}
-		motion.elapsed += deltaT;
+			motion.elapsed += deltaT;
+		} while(index-- > 1);
 	}
 
 	if(m_activeSound) {

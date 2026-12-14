@@ -36,10 +36,6 @@ IMotionManager::getInstance()
 	return s_instance;
 }
 
-IMotionManagerAndroid::~IMotionManagerAndroid()
-{
-}
-
 void
 IMotionManagerAndroid::start()
 {
@@ -72,4 +68,8 @@ IMotionManagerAndroid::getElevation()
 	CAndroidRequest::getInstance()->callJavaMethod(NULL, value,
 		"getPhi", 'F', "");
 	return value.f;
+}
+
+IMotionManagerAndroid::~IMotionManagerAndroid()
+{
 }

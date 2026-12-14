@@ -40,22 +40,13 @@ the shipped library. Their hidden-return calling convention and copies from
 the typed `triangles_` and `map_` members are present both in the context
 methods and in the forwarding `CDT` methods.
 
-The game-facing headers additionally expose an inline const-reference triangle
-accessor while retaining those four out-of-line value-return bodies. Shipped
-`CKLBUIPolygon::commandUI` directly reaches the typed `SweepContext`
-`triangles_` vector through its `CDT` instance and copies it locally, with no
-call to either value-return accessor. The separate exact library bodies and
-the inlined game call jointly prove this header/library extension.
-
-The game-facing `CDT` header also exposes its two internals through inline
-accessors. `CDT::Triangulate` is present in the shipped library as its own
-out-of-line 12-byte forwarding body in `cdt.cc` source order, between
-`AddPoint` and `GetTriangles`, and it has no callers anywhere in the target.
-Shipped `CKLBUIPolygon::commandUI` instead loads `sweep_context_` and `sweep_`
-from its `CDT` instance and calls `Sweep::Triangulate` directly. An out-of-line
-definition in another translation unit cannot be inlined, so the game reaches
-those members through the header rather than through `CDT::Triangulate`. The
-accessors are declaration-only and change no Poly2Tri body.
+The game uses the library's standard API. The polygon unit includes
+`poly2tri_unity.cc`, so `CDT::Triangulate`, `CDT::GetTriangles` and
+`SweepContext::GetTriangles` are inlined into shipped
+`CKLBUIPolygon::commandUI`: it loads `sweep_context_` and `sweep_` and calls
+`Sweep::Triangulate`, then copies `triangles_` into the returned vector. The
+out-of-line bodies of those methods remain in the shipped library, and
+nothing in the target calls them.
 
 `SweepContext::GetPoint` retains the earlier signed-index reference ABI. The
 target loads a 32-bit index through the argument pointer, sign-extends it, and

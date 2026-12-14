@@ -27,7 +27,10 @@ enum EMOVECODE {
 typedef void*	IDataRecord;
 
 class IDataSource;
-class IDataSourceUpdateNotifier;
+class IDataProducer;
+// The shipped build names the update-notifier interface IDataProducer (its
+// typeinfo name is "13IDataProducer"); the old name stays usable.
+typedef IDataProducer IDataSourceUpdateNotifier;
 class BaseRealDataProducer;
 class JSonDataParser;
 class CKLBDataTask;
@@ -62,7 +65,7 @@ private:
 	void*						m_context;
 };
 
-class IDataSourceUpdateNotifier {
+class IDataProducer {
 public:
 	virtual BaseRealDataProducer* getDataSource() = 0;
 	virtual void setSubscription(bool subscribe, DataSourceSubscription* subscription) = 0;
@@ -156,7 +159,6 @@ public:
 	virtual ~BaseRealDataProducer();
 	static BaseRealDataProducer* create();
 	static void release(BaseRealDataProducer* producer);
-	static BaseRealDataProducer* openLegacyJson(const u8* source, u32 sourceLength);
 
 	void clear();
 	void* allocateStorage(size_t size);

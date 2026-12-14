@@ -57,10 +57,6 @@ private:
 	static s32	luaRegisterFilter	(lua_State * L);
 	static s32	luaSetEID			(lua_State * L);
 	static s32	luaEnableTextureBorderPatch(lua_State * L);
-	static s32	luaGetNMAssetSize	(lua_State * L);
-	static s32	luaSetNMAssetSize	(lua_State * L);
-	static s32	luaSetNMAsset		(lua_State * L);
-	static s32	luaGetNMAsset		(lua_State * L);
 
 	// These subsystem operations do not yet have complete public owner types.
 	static bool setGridLocked(const void* grid, bool locked);

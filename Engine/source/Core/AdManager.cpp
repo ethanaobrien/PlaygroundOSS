@@ -46,35 +46,6 @@ IAdManager::release()
 	g_adManager = NULL;
 }
 
-CKLBAdManager::CKLBAdManager()
-: CKLBLuaTask()
-, m_results()
-, m_adService(NULL)
-{
-	memset(m_commands, 0, sizeof(m_commands));
-	m_commands[AD_PRELOAD] = &CKLBAdManager::cmdPreloadAd;
-	m_commands[AD_SHOW] = &CKLBAdManager::cmdShowAd;
-	m_adService = IAdManager::getInstance(this);
-}
-
-CKLBAdManager::~CKLBAdManager()
-{
-	KLBDELETE(g_adManager);
-	g_adManager = NULL;
-}
-
-CKLBAdManager::AdResult::AdResult(int command, int parameter, const char* message)
-: command(command)
-, parameter(parameter)
-, message(message ? CKLBUtility::copyString(message) : NULL)
-{
-}
-
-CKLBAdManager::AdResult::~AdResult()
-{
-	KLBDELETEA(message);
-}
-
 void
 IAdManager::onAdResult(int command, int parameter, const char* message)
 {
@@ -90,18 +61,27 @@ CKLBAdManager::onAdResult(int command, int parameter, const char* message)
 	m_results.push_back(result);
 }
 
-u32
-CKLBAdManager::getClassID()
+CKLBAdManager::AdResult::AdResult(int command, int parameter, const char* message)
+: command(command)
+, parameter(parameter)
+, message(message ? CKLBUtility::copyString(message) : NULL)
 {
-	return 139 | CLS_KLBUSERTASK;
 }
 
-bool
-CKLBAdManager::initScript(CLuaState& lua)
+CKLBAdManager::AdResult::~AdResult()
 {
-	m_callbackSuccess = CKLBUtility::copyString(lua.getString(1));
-	m_callbackFailure = CKLBUtility::copyString(lua.getString(2));
-	return regist(NULL, P_NORMAL);
+	KLBDELETEA(message);
+}
+
+CKLBAdManager::CKLBAdManager()
+: CKLBLuaTask()
+, m_results()
+, m_adService(NULL)
+{
+	memset(m_commands, 0, sizeof(m_commands));
+	m_commands[AD_PRELOAD] = &CKLBAdManager::cmdPreloadAd;
+	m_commands[AD_SHOW] = &CKLBAdManager::cmdShowAd;
+	m_adService = IAdManager::getInstance(this);
 }
 
 int
@@ -119,6 +99,33 @@ CKLBAdManager::cmdShowAd(CLuaState& /*lua*/)
 {
 	m_adService->showAd();
 	return 0;
+}
+
+CKLBAdManager::~CKLBAdManager()
+{
+	KLBDELETE(g_adManager);
+	g_adManager = NULL;
+}
+
+u32
+CKLBAdManager::getClassID()
+{
+	return 139 | CLS_KLBUSERTASK;
+}
+
+bool
+CKLBAdManager::initScript(CLuaState& lua)
+{
+	m_callbackSuccess = CKLBUtility::copyString(lua.getString(1));
+	m_callbackFailure = CKLBUtility::copyString(lua.getString(2));
+	return regist(NULL, P_NORMAL);
+}
+
+void
+CKLBAdManager::die()
+{
+	KLBDELETEA(m_callbackSuccess);
+	KLBDELETEA(m_callbackFailure);
 }
 
 void
@@ -145,11 +152,4 @@ CKLBAdManager::commandScript(CLuaState& lua)
 	int command = lua.getInt(2);
 	klb_assertNull((u32)command < 2, "Invalid Arguments");
 	return (this->*m_commands[command])(lua);
-}
-
-void
-CKLBAdManager::die()
-{
-	KLBDELETEA(m_callbackSuccess);
-	KLBDELETEA(m_callbackFailure);
 }

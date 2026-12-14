@@ -147,6 +147,18 @@ enum {
 	ARG_NUMS    = ARG_URGENT
 };
 
+void
+CKLBUIForm::setDataTask(CKLBDataTask* dataTask)
+{
+	ms_dataTask = dataTask;
+}
+
+CKLBDataTask*
+CKLBUIForm::getDataTask()
+{
+	return ms_dataTask;
+}
+
 CKLBUIForm::CKLBUIForm()
 : CKLBUITask    (P_UIAFTER)
 , m_modalStack  ()
@@ -182,26 +194,13 @@ CKLBUIForm::create(CKLBUITask* pParent, CKLBNode* pNode, u32 order, float x, flo
 	return pTask;
 }
 
-void
-CKLBUIForm::setDataTask(CKLBDataTask* dataTask)
-{
-	ms_dataTask = dataTask;
-}
-
-CKLBDataTask*
-CKLBUIForm::getDataTask()
-{
-	return ms_dataTask;
-}
+#include "CKLBUISystem.h"
 
 void 
 CKLBUIForm::setGlobalVolume(float volume) 
 {
 	setGlobalVolume_r(getNode(), volume);
 }
-
-
-#include "CKLBUISystem.h"
 
 void 
 CKLBUIForm::setGlobalVolume_r(CKLBNode* pNode, float volume) 
@@ -231,6 +230,7 @@ CKLBUIForm::init(CKLBUITask* parent, CKLBNode* pNode, u32 order, float x, float 
 	}
 	return bResult;
 }
+
 
 bool
 CKLBUIForm::initCore(u32 order, float x, float y, bool bAssetFile, const char* asset, size_t size, bool bExclusive, bool modal, bool urgent,
@@ -331,15 +331,26 @@ CKLBUIForm::initCore(u32 order, float x, float y, bool bAssetFile, const char* a
 }
 
 bool
-CKLBUIForm::initUI(CLuaState& lua)
+CKLBUIForm::setFormEnable(bool bEnable)
 {
-	return initUI(lua, 0);
+//	if(m_bEnable == bEnable) return bEnable;
+
+	m_bEnable = bEnable;
+	m_ctrlList.bEnable = m_bEnable && m_bInputEnable;
+
+	/*
+	SFormCtrl * pItem;
+	for(pItem = m_ctrlList.pBegin; pItem; pItem = pItem->pNext) {
+		pItem->pCtrl->setEnabled(bEnable);
+	}
+	*/
+	return bEnable;
 }
 
 bool
-CKLBUIForm::initUISecondary(CLuaState& lua)
+CKLBUIForm::initUI(CLuaState& lua)
 {
-	return initUI(lua, 2);
+	return initUI(lua, 0);
 }
 
 bool
@@ -392,6 +403,12 @@ CKLBUIForm::initUI(CLuaState& lua, int argumentOffset)
 	}
 
 	return res;
+}
+
+bool
+CKLBUIForm::initUISecondary(CLuaState& lua)
+{
+	return initUI(lua, 2);
 }
 
 void
@@ -640,23 +657,6 @@ CKLBUIForm::commandUI(CLuaState& lua, int argc, int cmd)
 		break;
 	}
 	return ret;
-}
-
-bool
-CKLBUIForm::setFormEnable(bool bEnable)
-{
-//	if(m_bEnable == bEnable) return bEnable;
-
-	m_bEnable = bEnable;
-	m_ctrlList.bEnable = m_bEnable && m_bInputEnable;
-
-	/*
-	SFormCtrl * pItem;
-	for(pItem = m_ctrlList.pBegin; pItem; pItem = pItem->pNext) {
-		pItem->pCtrl->setEnabled(bEnable);
-	}
-	*/
-	return bEnable;
 }
 
 void

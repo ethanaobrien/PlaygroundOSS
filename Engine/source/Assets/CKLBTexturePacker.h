@@ -99,6 +99,11 @@ public:
 private:
 	void refreshInstanceTextures();
 	void dumpInstance		(bool detail);
+	void unusedHook0		();	// placeholder name (empty in shipped)
+	void unusedHook1		();	// placeholder name (empty in shipped)
+	void unusedHook2		();	// placeholder name (empty in shipped)
+	void unusedHook3		();	// placeholder name (empty in shipped)
+	void unusedHook4		();	// placeholder name (empty in shipped)
 	void unloadInstance		();
 	void reloadInstance		();
 	void resetPendingSurfaces();

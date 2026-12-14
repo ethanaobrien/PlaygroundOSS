@@ -45,46 +45,6 @@ static IFactory::DEFCMD cmd[] = {
 
 static CKLBTaskFactory<CKLBUICover> factory("UI_Cover", CKLBUICover::CLASS_ID, cmd);
 
-enum {
-	UI_POLYLINE_CLEAR,
-	UI_POLYLINE_ADDPOINT,
-	UI_POLYLINE_BUILD
-};
-
-static IFactory::DEFCMD polylineCmd[] = {
-	{ "UI_POLYLINE_CLEAR",    UI_POLYLINE_CLEAR    },
-	{ "UI_POLYLINE_ADDPOINT", UI_POLYLINE_ADDPOINT },
-	{ "UI_POLYLINE_BUILD",    UI_POLYLINE_BUILD    },
-	{ 0, 0 }
-};
-
-static CKLBTaskFactory<CKLBUIPolyline2> polylineFactory(
-	"UI_Polyline2", 0x00080101, polylineCmd);
-
-enum {
-	UI_POLYGON_NEWPATH,
-	UI_POLYGON_NEWHOLE,
-	UI_POLYGON_ADDPOINT,
-	UI_POLYGON_ENDHOLE,
-	UI_POLYGON_PUSHPATH,
-	UI_POLYGON_BUILD,
-	UI_POLYGON_SETTEXTURE
-};
-
-static IFactory::DEFCMD polygonCmd[] = {
-	{ "UI_POLYGON_NEWPATH",    UI_POLYGON_NEWPATH    },
-	{ "UI_POLYGON_NEWHOLE",    UI_POLYGON_NEWHOLE    },
-	{ "UI_POLYGON_ADDPOINT",   UI_POLYGON_ADDPOINT   },
-	{ "UI_POLYGON_ENDHOLE",    UI_POLYGON_ENDHOLE    },
-	{ "UI_POLYGON_PUSHPATH",   UI_POLYGON_PUSHPATH   },
-	{ "UI_POLYGON_BUILD",      UI_POLYGON_BUILD      },
-	{ "UI_POLYGON_SETTEXTURE", UI_POLYGON_SETTEXTURE },
-	{ 0, 0 }
-};
-
-static CKLBTaskFactory<CKLBUIPolygon> polygonFactory(
-	"UI_Polygon", CKLBUIPolygon::CLASS_ID, polygonCmd);
-
 CKLBLuaPropTask::PROP_V2 CKLBUICover::ms_propItems[] = {
 	UI_BASE_PROP,
 	{ "order", UINTEGER, (setBoolT)&CKLBUICover::setOrder, (getBoolT)&CKLBUICover::getOrder, 0 }
@@ -113,6 +73,15 @@ CKLBUICover::CKLBUICover()
 	m_newScriptModel = true;
 }
 
+CKLBUICover::~CKLBUICover()
+{
+}
+
+u32 CKLBUICover::getClassID()
+{
+	return CLASS_ID;
+}
+
 CKLBUICover *
 CKLBUICover::create(CKLBUITask * parent, CKLBNode * node, u32 order, u32 color)
 {
@@ -131,6 +100,17 @@ CKLBUICover::init(CKLBUITask * parent, CKLBNode *, u32 order, u32 color)
 	if(!setupNode()) { return false; }
 	bool result = initCore(order, color);
 	return registUI(parent, result);
+}
+
+bool
+CKLBUICover::initUI(CLuaState& lua)
+{
+	if(lua.numArgs() != 4) { return false; }
+	u32 order = lua.getInt(2);
+	u32 alpha = lua.getInt(4);
+	if(alpha > 255) { alpha = 255; }
+	u32 color = lua.getInt(3) & 0x00ffffff;
+	return initCore(order, color | (alpha << 24));
 }
 
 bool
@@ -156,19 +136,24 @@ CKLBUICover::initCore(u32 order, u32 color)
 	return m_dynSprite != NULL;
 }
 
-bool
-CKLBUICover::initUI(CLuaState& lua)
+void
+CKLBUICover::setCoverColor(u32 color)
 {
-	if(lua.numArgs() != 4) { return false; }
-	u32 order = lua.getInt(2);
-	u32 alpha = lua.getInt(4);
-	if(alpha > 255) { alpha = 255; }
-	u32 color = lua.getInt(3) & 0x00ffffff;
-	return initCore(order, color | (alpha << 24));
+	u32 lowChannel = color >> 16;
+	u32 highChannel = color << 16;
+	highChannel &= 0x00ff0000;
+	lowChannel &= 0x000000ff;
+	color &= 0xff00ff00;
+	color |= highChannel;
+	color |= lowChannel;
+	for(s32 i = 0; i < 88; ++i) {
+		m_dynSprite->setVertexColor(NULL, i, color);
+	}
+	getNode()->markUpMatrixAndColor();
 }
 
 int
-CKLBUICover::commandScript(CLuaState& lua, int argc, int cmd)
+CKLBUICover::commandUI(CLuaState& lua, int argc, int cmd)
 {
 	switch(cmd) {
 	case UI_COVER_ADDRECT:
@@ -245,88 +230,6 @@ CKLBUICover::commandScript(CLuaState& lua, int argc, int cmd)
 	return 1;
 }
 
-void
-CKLBUICover::execute(u32)
-{
-	klb_assert(m_imageLoaded && CKLBDrawResource::getInstance().isInSafeAreaCallback(),
-			   "SHOULD NEVER EXECUTE");
-	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-	s32 left = (s32)draw.toLogical((float)-draw.screenBorderX());
-	s32 top = (s32)draw.toLogical((float)-draw.screenBorderY());
-	s32 right = (s32)draw.toLogical((float)(draw.phisicalWidth() - draw.screenBorderX()));
-	s32 bottom = (s32)draw.toLogical((float)(draw.phisicalHeight() - draw.screenBorderY()));
-	m_screenLeft = left - 1;
-	m_screenTop = top - 1;
-	m_screenRight = right + 1;
-	m_screenBottom = bottom + 1;
-	rebuildGeometry();
-}
-
-void
-CKLBUICover::updateScreenSize()
-{
-	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-	s32 left = (s32)draw.toLogical((float)-draw.screenBorderX());
-	s32 top = (s32)draw.toLogical((float)-draw.screenBorderY());
-	s32 right = (s32)draw.toLogical((float)(draw.phisicalWidth() - draw.screenBorderX()));
-	s32 bottom = (s32)draw.toLogical((float)(draw.phisicalHeight() - draw.screenBorderY()));
-	m_screenLeft = left - 1;
-	m_screenTop = top - 1;
-	m_screenRight = right + 1;
-	m_screenBottom = bottom + 1;
-}
-
-void
-CKLBUICover::dieUI()
-{
-	CKLBDrawResource::getInstance().registerSafeAreaListener(false, this);
-	CKLBDataHandler::releaseHandle((u16)m_assetHandle);
-}
-
-void
-CKLBUICover::setCoverColor(u32 color)
-{
-	u32 lowChannel = color >> 16;
-	u32 highChannel = color << 16;
-	highChannel &= 0x00ff0000;
-	lowChannel &= 0x000000ff;
-	color &= 0xff00ff00;
-	color |= highChannel;
-	color |= lowChannel;
-	for(s32 i = 0; i < 88; ++i) {
-		m_dynSprite->setVertexColor(NULL, i, color);
-	}
-	getNode()->markUpMatrixAndColor();
-}
-
-s32
-CKLBUICover::findAvailableCover() const
-{
-	for(s32 i = 0; i < COVER_COUNT; ++i) {
-		if(m_covers[i].available) { return i; }
-	}
-	return -1;
-}
-
-void
-CKLBUICover::insertEvent(s32 coordinate, CoverRect * rect, bool opening)
-{
-	s32 eventCount = m_coverCount * 2 + (opening ? 0 : 1);
-	s32 position = 0;
-	while(position < eventCount) {
-		if(m_events[position].coordinate >= coordinate) {
-			for(s32 i = eventCount; i >= position; --i) {
-				m_events[i] = m_events[i - 1];
-			}
-			break;
-		}
-		++position;
-	}
-	m_events[position].coordinate = coordinate;
-	m_events[position].opening = opening;
-	m_events[position].rect = rect;
-}
-
 s32
 CKLBUICover::addCover(s32 x, s32 y, s32 width, s32 height)
 {
@@ -357,24 +260,6 @@ CKLBUICover::removeCover(s32 index)
 	CoverRect * removed = &m_covers[index];
 	removeEvents(removed);
 	removed->available = true;
-}
-
-void
-CKLBUICover::removeEvents(CoverRect * removed)
-{
-	CoverEvent * input = m_events;
-	CoverEvent * output = m_events;
-	bool found = false;
-	for(s32 i = 0; i < m_coverCount * 2; ++i) {
-		*output = *input;
-		if(output->rect == removed) {
-			found = true;
-		} else {
-			++output;
-		}
-		++input;
-	}
-	if(found) { --m_coverCount; }
 }
 
 void
@@ -413,10 +298,56 @@ CKLBUICover::setup(const char * asset, bool repeatX, bool repeatY,
 	m_imageAsset->getTexture()->m_pTextureUsage->setWrapping(
 		CTextureUsage::REPEAT, CTextureUsage::REPEAT);
 	if(m_order == 0) {
-		m_dynSprite->setRenderState(CKLBRenderingManager::getInstance().getAlphaState());
+		m_dynSprite->setRenderState(CKLBRenderingManager::getInstance().getNoAlphaState());
 	}
 	rebuildGeometry();
 	CKLBDrawResource::getInstance().registerSafeAreaListener(true, this);
+}
+
+s32
+CKLBUICover::findAvailableCover() const
+{
+	for(s32 i = 0; i < COVER_COUNT; ++i) {
+		if(m_covers[i].available) { return i; }
+	}
+	return -1;
+}
+
+void
+CKLBUICover::insertEvent(s32 coordinate, CoverRect * rect, bool opening)
+{
+	s32 eventCount = m_coverCount * 2 + (opening ? 0 : 1);
+	s32 position = 0;
+	while(position < eventCount) {
+		if(m_events[position].coordinate >= coordinate) {
+			for(s32 i = eventCount; i >= position; --i) {
+				m_events[i] = m_events[i - 1];
+			}
+			break;
+		}
+		++position;
+	}
+	m_events[position].coordinate = coordinate;
+	m_events[position].opening = opening;
+	m_events[position].rect = rect;
+}
+
+void
+CKLBUICover::removeEvents(CoverRect * removed)
+{
+	CoverEvent * input = m_events;
+	CoverEvent * output = m_events;
+	bool found = false;
+	for(s32 i = 0; i < m_coverCount * 2; ++i) {
+		*output = *input;
+		if(output->rect == removed) {
+			found = true;
+		} else {
+			++output;
+		}
+		++input;
+	}
+	if(found) { --m_coverCount; }
 }
 
 void
@@ -424,19 +355,19 @@ CKLBUICover::rebuildGeometry()
 {
 	s32 currentY = m_screenTop;
 	s32 bandTop = currentY;
+	s32 activeCount = 0;
+	s32 eventIndex = 0;
 	m_usedIndexCount = 0;
 	m_usedVertexCount = 0;
 	m_events[m_coverCount * 2].coordinate = 3000;
 
 	bool firstBand = true;
 	if(m_coverCount > 0) {
-		s32 eventIndex = 0;
-		s32 activeCount = 0;
-		for(;;) {
+		while(eventIndex < m_coverCount * 2) {
 			if(currentY != m_screenBottom) {
 				if(firstBand) {
 					s32 nextY = m_events[eventIndex].coordinate;
-					emitQuad(m_screenLeft, currentY, m_screenRight, nextY);
+					buildBand(currentY, nextY, 0);
 					currentY = nextY;
 					firstBand = false;
 				}
@@ -462,16 +393,29 @@ CKLBUICover::rebuildGeometry()
 				currentY = m_events[eventIndex].coordinate;
 			}
 			buildBand(bandTop, currentY, activeCount);
-			if(eventIndex >= m_coverCount * 2) { break; }
 		}
 	}
 	if(firstBand) {
-		emitQuad(m_screenLeft, currentY, m_screenRight, m_screenBottom);
+		buildBand(currentY, m_screenBottom, 0);
 	}
 
 	m_dynSprite->setVICount(m_usedVertexCount, m_usedIndexCount);
 	getNode()->markUpRender();
 	getNode()->markUpMatrixAndColor();
+}
+
+void
+CKLBUICover::updateScreenSize()
+{
+	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
+	s32 left = (s32)draw.toLogical((float)-draw.screenBorderX());
+	s32 top = (s32)draw.toLogical((float)-draw.screenBorderY());
+	s32 right = (s32)draw.toLogical((float)(draw.phisicalWidth() - draw.screenBorderX()));
+	s32 bottom = (s32)draw.toLogical((float)(draw.phisicalHeight() - draw.screenBorderY()));
+	m_screenLeft = left - 1;
+	m_screenTop = top - 1;
+	m_screenRight = right + 1;
+	m_screenBottom = bottom + 1;
 }
 
 void
@@ -481,7 +425,6 @@ CKLBUICover::buildBand(s32 top, s32 bottom, s32 activeCount)
 	s32 right[COVER_COUNT];
 	s32 bandLeft = m_screenLeft;
 	s32 screenRight = m_screenRight;
-	s32 segmentCount = activeCount;
 	for(s32 i = 0; i < activeCount; ++i) {
 		s32 rectLeft = m_activeRects[i]->left;
 		s32 rectRight = m_activeRects[i]->right;
@@ -493,14 +436,16 @@ CKLBUICover::buildBand(s32 top, s32 bottom, s32 activeCount)
 	while(mergeIndex < activeCount) {
 		s32 current = mergeIndex;
 		s32 currentLeft = left[current];
-		++mergeIndex;
-		if(currentLeft == INT_MIN) { continue; }
-		for(s32 j = mergeIndex; j < activeCount; ++j) {
-			if((right[current] < left[j]) || (currentLeft > right[j]) || (left[j] == INT_MIN)) {
+		if(currentLeft == INT_MIN) { ++mergeIndex; continue; }
+		s32 currentRight = right[current];
+		for(s32 j = ++mergeIndex; j < activeCount; ++j) {
+			s32 otherLeft = left[j];
+			s32 otherRight = right[j];
+			if((currentRight < otherLeft) || (otherLeft == INT_MIN) || (currentLeft > otherRight)) {
 				continue;
 			}
-			s32 mergedLeft = (s32)fmin((double)currentLeft, (double)left[j]);
-			s32 mergedRight = (s32)fmax((double)right[current], (double)right[j]);
+			s32 mergedLeft = (s32)fmin((double)currentLeft, (double)otherLeft);
+			s32 mergedRight = (s32)fmax((double)currentRight, (double)otherRight);
 			left[current] = mergedLeft;
 			right[current] = mergedRight;
 			left[j] = INT_MIN;
@@ -509,7 +454,7 @@ CKLBUICover::buildBand(s32 top, s32 bottom, s32 activeCount)
 		}
 	}
 
-	segmentCount = 0;
+	s32 segmentCount = 0;
 	for(s32 i = 0; i < activeCount; ++i) {
 		if(left[i] != INT_MIN) {
 			left[segmentCount] = left[i];
@@ -609,15 +554,131 @@ CKLBUICover::emitQuad(s32 left, s32 top, s32 right, s32 bottom)
 	m_usedVertexCount += 4;
 }
 
-CKLBUICover::~CKLBUICover()
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+void
+CKLBUICover::execute(u32)
 {
+	klb_assert(m_imageLoaded && CKLBDrawResource::getInstance().isInSafeAreaCallback(),
+			   "SHOULD NEVER EXECUTE");
+	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
+	s32 left = (s32)draw.toLogical((float)-draw.screenBorderX());
+	s32 top = (s32)draw.toLogical((float)-draw.screenBorderY());
+	s32 right = (s32)draw.toLogical((float)(draw.phisicalWidth() - draw.screenBorderX()));
+	s32 bottom = (s32)draw.toLogical((float)(draw.phisicalHeight() - draw.screenBorderY()));
+	m_screenLeft = left - 1;
+	m_screenTop = top - 1;
+	m_screenRight = right + 1;
+	m_screenBottom = bottom + 1;
+	rebuildGeometry();
 }
 
-u32 CKLBUICover::getClassID()
+void
+CKLBUICover::dieUI()
 {
-	return CLASS_ID;
+	CKLBDrawResource::getInstance().registerSafeAreaListener(false, this);
+	CKLBDataHandler::releaseHandle((u16)m_assetHandle);
 }
 
+// The shipped build compiled the polyline as part of this unit.  Its two
+// factory entry points inline the constructor and reach the vtable with a
+// direct lea rather than through the GOT, neither of which is possible across
+// a translation unit boundary, and one static initialiser registers all
+// three tasks.  Each included file registers its own task at its top: the
+// shipped .rodata has this unit's assert strings between "UI_Cover" and
+// "UI_Polyline2", and poly2tri's strings before "UI_Polygon".
+#include "CKLBUIPolyline2.cpp"
+
+// The polygon belongs to this unit for the same reason as the polyline: its
+// factory entry points inline the constructor and reach the vtable directly.
+#include "CKLBUIPolygon.cpp"
+
+// The order accessors follow the units included above in the shipped .text.
 u32 CKLBUICover::getOrder()
 {
 	return m_order;
@@ -630,14 +691,3 @@ void CKLBUICover::setOrder(u32 order)
 		m_order = order;
 	}
 }
-
-// The shipped build compiled the polyline as part of this unit.  Its two
-// factory entry points inline the constructor and reach the vtable with a
-// direct lea rather than through the GOT, neither of which is possible across
-// a translation unit boundary, and the registrations for all three tasks
-// already live here - which is why one static initialiser covers them.
-#include "CKLBUIPolyline2.cpp"
-
-// The polygon belongs to this unit for the same reason as the polyline: its
-// factory entry points inline the constructor and reach the vtable directly.
-#include "CKLBUIPolygon.cpp"

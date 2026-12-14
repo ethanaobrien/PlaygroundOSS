@@ -23,7 +23,7 @@
 
 extern void KLBUnregisterObjectName(void* object, const char* className);
 
-static void* s_inputMutex = NULL;
+void* s_inputMutex = NULL;
 
 CKLBTouchPadQueue::CKLBTouchPadQueue()
 	: m_bDoingProcess(false)

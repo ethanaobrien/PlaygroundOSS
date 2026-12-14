@@ -1,27 +1,8 @@
-﻿/*
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include <stdio.h>
+﻿#include <stdio.h>
 #include <stdlib.h>
-#include <new>
 #include "CKLBDatabase.h"
 #include "CPFInterface.h"
 #include "encryptFile.h"
-
-extern void KLBUnregisterObjectName(void* object, const char* className);
-extern void KLBRegisterObjectName(void* object, const char* className, int flags);
 
 // Get a private global symbol owning all the file systems of SQLite.
 extern "C" {
@@ -37,9 +18,6 @@ int (*gOpenDefaultSQLite)	(sqlite3_vfs*, const char *zName, sqlite3_file*,int fl
 #define	getFileDecrypt(a)			(WrapperFileDecrypt*)(&(((unsigned char*)a)[gBaseSizeOsFile]))
 
 struct WrapperFileDecrypt {
-	// Decrypt
-	// File ptr
-	// + Key, decrypt flag, ...
 	CDecryptBaseClass	m_decrypt;
 	int					m_size;
 	void*				m_file;
@@ -389,7 +367,7 @@ int fEncryptOpen					(sqlite3_vfs* vfs, const char *zName, sqlite3_file* file, i
 	void* f = pltf.ifopen(zName, openMode);	// Read and write possible, but must exist.
 	
 	if (f) {
-		new (&fileDecrypt->m_decrypt) CDecryptBaseClass(14);
+		fileDecrypt->m_decrypt.init(14);
 		fileDecrypt->m_file	= f;
 		u8 header[4];
 		header[0] = 0;
@@ -576,6 +554,9 @@ bool CKLBDatabase::runStatement(const char* SQLStatement) {
 		return false;
 	}
 }
+
+extern void KLBUnregisterObjectName(void* object, const char* className);
+extern void KLBRegisterObjectName(void* object, const char* className, int flags);
 
 CKLBDatabase::CKLBDatabase()
 :m_dataBase		(NULL)

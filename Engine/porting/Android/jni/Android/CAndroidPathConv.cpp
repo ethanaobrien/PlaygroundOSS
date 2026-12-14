@@ -25,6 +25,12 @@
 
 bool KLBCreateDirectories(const char * path);
 
+CKLBPathConv&
+CKLBPathConv::getInstance()
+{
+    return m_instance;
+}
+
 CKLBPathConv CKLBPathConv::m_instance;
 
 CKLBPathConv::CKLBPathConv() : m_build(false), m_external(0), m_install(0) {}
@@ -33,10 +39,32 @@ CKLBPathConv::~CKLBPathConv() {
     delete [] m_install;
 }
 
-CKLBPathConv&
-CKLBPathConv::getInstance()
+void
+CKLBPathConv::build()
 {
-    return m_instance;
+    if(m_build) return;
+    create_install();
+    create_external();
+    m_build = true;
+}
+
+void
+CKLBPathConv::ensureExternalDirectory()
+{
+	if (!checkExists(m_external)) {
+		KLBCreateDirectories(m_external);
+	}
+}
+
+bool
+CKLBPathConv::checkExists(const char * path)
+{
+    if (!path) return false;
+    bool bResult = true;
+    struct stat st;
+    int iRes = stat(path, &st);
+    if((iRes != 0) && (errno == ENOENT)) bResult = false;
+    return bResult;
 }
 
 const char *
@@ -51,25 +79,6 @@ CKLBPathConv::makePath(const char * path, const char * suffix, const char * base
     if(suffix) strcat(buf, suffix);
     //DEBUG_PRINT("fullpath: %s", buf);
     return (const char *)buf;
-}
-
-bool
-CKLBPathConv::checkExists(const char * path)
-{
-    if (!path) return false;
-    bool bResult = true;
-    struct stat st;
-    int iRes = stat(path, &st);
-    if((iRes != 0) && (errno == ENOENT)) bResult = false;
-    return bResult;
-}
-
-void
-CKLBPathConv::ensureExternalDirectory()
-{
-	if (!checkExists(m_external)) {
-		KLBCreateDirectories(m_external);
-	}
 }
 
 const char *
@@ -159,47 +168,4 @@ CKLBPathConv::fullpath(const char * url, const char * suffix, bool* isReadOnly)
 		return checkExists(path) ? path : 0;
 	}
     return 0;
-}
-
-void
-CKLBPathConv::create_external()
-{
-    // Java 側で生成した、file://external に相当するpathを初回のみ取得し、以後保持する。
-	jclass cls_pfif = CJNI::getJNIEnv()->FindClass(JNI_LOAD_PATH);
-	jfieldID id_external = CJNI::getJNIEnv()->GetStaticFieldID(cls_pfif, "m_path_external", "Ljava/lang/String;");
-	jstring obj_external = (jstring)CJNI::getJNIEnv()->GetStaticObjectField(cls_pfif, id_external);
-	const char* str1 = CJNI::getJNIEnv()->GetStringUTFChars(obj_external, 0);
-	char * buf = new char [ strlen(str1) + 1 ];
-	strcpy(buf, str1);
-	m_external = (const char *)buf;
-
-	CJNI::getJNIEnv()->DeleteLocalRef(cls_pfif);
-	//CJNI::getJNIEnv()->DeleteLocalRef(id_external);
-	CJNI::getJNIEnv()->DeleteLocalRef(obj_external);
-}
-
-void
-CKLBPathConv::create_install()
-{
-    // Java 側で生成した、file://install に相当するpathを初回のみ取得し、以後保持する。
-	jclass cls_pfif = CJNI::getJNIEnv()->FindClass(JNI_LOAD_PATH);
-	jfieldID id_install = CJNI::getJNIEnv()->GetStaticFieldID(cls_pfif, "m_path_install", "Ljava/lang/String;");
-	jstring obj_install = (jstring)CJNI::getJNIEnv()->GetStaticObjectField(cls_pfif, id_install);
-	const char* str1 = CJNI::getJNIEnv()->GetStringUTFChars(obj_install, 0);
-	char * buf = new char [ strlen(str1) + 1 ];
-	strcpy(buf, str1);
-	m_install = (const char *)buf;
-
-	CJNI::getJNIEnv()->DeleteLocalRef(cls_pfif);
-	//CJNI::getJNIEnv()->DeleteLocalRef(id_install);
-	CJNI::getJNIEnv()->DeleteLocalRef(obj_install);
-}
-
-void
-CKLBPathConv::build()
-{
-    if(m_build) return;
-    create_install();
-    create_external();
-    m_build = true;
 }

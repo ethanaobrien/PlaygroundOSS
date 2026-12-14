@@ -30,11 +30,6 @@
 static const char*	gUpdateFile = "file://external/_Upload_Task_Marker_.lock";
 
 static ILuaFuncLib::DEFCONST defcmd[] = {
-	{ "CKLBUPDATE_DOWNLOAD_FORBIDDEN",	CKLBUpdate::DOWNLOAD_FORBIDDEN },
-	{ "CKLBUPDATE_DOWNLOAD_INVALID_SIZE",	CKLBUpdate::DOWNLOAD_INVALID_SIZE },
-	{ "CKLBUPDATE_DOWNLOAD_NODATA",	CKLBUpdate::DOWNLOAD_NODATA },
-	{ "CKLBUPDATE_DOWNLOAD_ERROR",	CKLBUpdate::DOWNLOAD_ERROR },
-	{ "CKLBUPDATE_UNZIP_ERROR",	CKLBUpdate::UNZIP_ERROR },
 	{ 0, 0 }
 };
 static CKLBLuaLibUPDATE libdef(defcmd);
@@ -68,6 +63,11 @@ enum {
 };
 
 static IFactory::DEFCMD cmd[] = {
+	{ "CKLBUPDATE_DOWNLOAD_FORBIDDEN",	CKLBUpdate::DOWNLOAD_FORBIDDEN },
+	{ "CKLBUPDATE_DOWNLOAD_INVALID_SIZE",	CKLBUpdate::DOWNLOAD_INVALID_SIZE },
+	{ "CKLBUPDATE_DOWNLOAD_NODATA",	CKLBUpdate::DOWNLOAD_NODATA },
+	{ "CKLBUPDATE_DOWNLOAD_ERROR",	CKLBUpdate::DOWNLOAD_ERROR },
+	{ "CKLBUPDATE_UNZIP_ERROR",	CKLBUpdate::UNZIP_ERROR },
 	{ 0, 0 }
 };
 
@@ -75,81 +75,9 @@ static CKLBTaskFactory<CKLBUpdate>		factoryA("ONLINE_Update",			CLS_KLBAPPUPDATE
 static CKLBTaskFactory<CKLBUpdateZip>	factoryB("ONLINE_CompleteZip",		CLS_KLBAPPUPDATEZIP,	cmd);
 
 CKLBUpdate* s_waitingUpdates = NULL;
-static CKLBUpdate* s_activeUpdates = NULL;
-static s32 s_activeUpdateCount = 0;
+CKLBUpdate* s_activeUpdates = NULL;
+s32 s_activeUpdateCount = 0;
 u8 s_downloadsPaused = 0;
-
-void
-CKLBLuaLibASSET::pauseDownloads(bool paused)
-{
-	if(paused) {
-		s_downloadsPaused = true;
-	} else {
-		s_downloadsPaused = false;
-		do {
-			CKLBUpdate* update = s_waitingUpdates;
-			if(!update) {
-				break;
-			}
-			s_waitingUpdates = update->m_nextUpdate;
-			update->m_nextUpdate = s_activeUpdates;
-			s_activeUpdates = update;
-			update->regist(NULL, CKLBTask::P_NORMAL);
-			++s_activeUpdateCount;
-		} while(s_activeUpdateCount < 3);
-	}
-}
-
-void
-CKLBUpdate::startWaitingUpdates()
-{
-	do {
-		CKLBUpdate* update = s_waitingUpdates;
-		if(!update) {
-			break;
-		}
-		s_waitingUpdates = update->m_nextUpdate;
-		update->m_nextUpdate = s_activeUpdates;
-		s_activeUpdates = update;
-		update->regist(NULL, CKLBTask::P_NORMAL);
-		++s_activeUpdateCount;
-	} while(s_activeUpdateCount < 3);
-}
-
-void
-teardownActiveConnectionList()
-{
-	CKLBUpdate* update = s_waitingUpdates;
-	while(update) {
-		CKLBUpdate* next = update->m_nextUpdate;
-		KLBDELETE(update);
-		update = next;
-	}
-}
-
-void
-teardownUpdateLists()
-{
-	CKLBUpdate* update = s_activeUpdates;
-	while(update) {
-		CKLBUpdate* next = update->m_nextUpdate;
-		update->kill();
-		update->m_progress.step = CKLBUpdate::S_FINISHED;
-		update = next;
-	}
-	s_activeUpdates = NULL;
-	s_activeUpdateCount = 0;
-
-	update = s_waitingUpdates;
-	while(update) {
-		CKLBUpdate* next = update->m_nextUpdate;
-		update->regist(NULL, CKLBTask::P_NORMAL);
-		update->kill();
-		update->m_progress.step = CKLBUpdate::S_FINISHED;
-		update = next;
-	}
-	s_waitingUpdates = NULL;
-}
 
 enum {
 	ARG_ZIPURL = 1,
@@ -246,6 +174,43 @@ u32
 CKLBUpdateZip::getClassID() 
 {
 	return CLS_KLBAPPUPDATEZIP;
+}
+
+void
+CKLBLuaLibASSET::pauseDownloads(bool paused)
+{
+	if(paused) {
+		s_downloadsPaused = true;
+	} else {
+		s_downloadsPaused = false;
+		do {
+			CKLBUpdate* update = s_waitingUpdates;
+			if(!update) {
+				break;
+			}
+			s_waitingUpdates = update->m_nextUpdate;
+			update->m_nextUpdate = s_activeUpdates;
+			s_activeUpdates = update;
+			update->regist(NULL, CKLBTask::P_NORMAL);
+			++s_activeUpdateCount;
+		} while(s_activeUpdateCount < 3);
+	}
+}
+
+void
+CKLBUpdate::startWaitingUpdates()
+{
+	do {
+		CKLBUpdate* update = s_waitingUpdates;
+		if(!update) {
+			break;
+		}
+		s_waitingUpdates = update->m_nextUpdate;
+		update->m_nextUpdate = s_activeUpdates;
+		s_activeUpdates = update;
+		update->regist(NULL, CKLBTask::P_NORMAL);
+		++s_activeUpdateCount;
+	} while(s_activeUpdateCount < 3);
 }
 
 CKLBUpdate::CKLBUpdate(bool createConnection)
@@ -348,6 +313,17 @@ CKLBUpdate::initAssetDownload(
 	m_nextUpdate = s_waitingUpdates;
 	s_waitingUpdates = this;
 	return true;
+}
+
+void
+teardownActiveConnectionList()
+{
+	CKLBUpdate* update = s_waitingUpdates;
+	while(update) {
+		CKLBUpdate* next = update->m_nextUpdate;
+		KLBDELETE(update);
+		update = next;
+	}
 }
 
 CKLBUpdate::~CKLBUpdate() {
@@ -469,26 +445,58 @@ CKLBUpdate::execute(u32 deltaT)
 	case S_DOWNLOAD:	exec_download(deltaT);		break;
 	case S_INIT_UNZIP:	exec_init_unzip(deltaT);	break;
 	case S_UNZIP:		exec_unzip(deltaT);		break;
-	case S_COMPLETE:	exec_complete(deltaT);		break;
 	case S_INIT_SUBTHREAD_UNZIP: exec_init_subthread_unzip(deltaT); break;
 	case S_SUBTHREAD_UNZIP: exec_subthread_unzip(deltaT); break;
+	case S_COMPLETE:	exec_complete(deltaT);		break;
 	}
 }
 
-void
-CKLBUpdate::die()
-{
-	KLBDELETEA(m_zipURL);
-	KLBDELETEA(m_tmpPath);
-	KLBDELETEA(m_callbackZIP);
-	KLBDELETEA(m_callbackDL);
-	KLBDELETEA(m_callbackFinish);
-	KLBDELETEA(m_callbackError);
-	KLBDELETEA(m_callbackDetailedError);
 
-	KLBDELETE(m_unzip);
-	KLBDELETE(m_subThreadUnzip);
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 void
 CKLBUpdate::exec_init_download(u32 /*deltaT*/)
@@ -498,25 +506,17 @@ CKLBUpdate::exec_init_download(u32 /*deltaT*/)
 	}
 
 	char connectionBuffer[100];
-	const char* connectionName;
-	sprintf(connectionBuffer, "CKLBUpdate/%d", 0);
-	if(CKLBHTTPInterface::isConnectionAvailable(connectionBuffer)) {
-		connectionName = connectionBuffer;
-	} else {
-		sprintf(connectionBuffer, "CKLBUpdate/%d", 1);
+	const char* connectionName = "CKLBUpdate";
+	for(int i = 0; i < 3; i++) {
+		sprintf(connectionBuffer, "CKLBUpdate/%d", i);
 		if(CKLBHTTPInterface::isConnectionAvailable(connectionBuffer)) {
 			connectionName = connectionBuffer;
-		} else {
-			sprintf(connectionBuffer, "CKLBUpdate/%d", 2);
-			connectionName = CKLBHTTPInterface::isConnectionAvailable(connectionBuffer)
-				? connectionBuffer
-				: "CKLBUpdate";
+			break;
 		}
 	}
 
 	m_httpIF->reuse();
 	klb_assert(m_httpIF->setDownload(m_tmpPath),
-			   // The request owns this output path until the transfer completes.
 			   "CKLBHTTPInterface::setDownload failure");
 	m_httpIF->httpGET(m_zipURL, false, connectionName);	// zip取得のrequestを投げる
 	SDownloadProgress progress = { -1.0f, S_DOWNLOAD };
@@ -709,6 +709,57 @@ CKLBUpdate::exec_subthread_unzip(u32 /*deltaT*/)
 	}
 }
 
+void
+teardownUpdateLists()
+{
+	CKLBUpdate* update = s_activeUpdates;
+	while(update) {
+		CKLBUpdate* next = update->m_nextUpdate;
+		update->kill();
+		update->m_progress.step = CKLBUpdate::S_FINISHED;
+		update = next;
+	}
+	s_activeUpdates = NULL;
+	s_activeUpdateCount = 0;
+
+	update = s_waitingUpdates;
+	while(update) {
+		CKLBUpdate* next = update->m_nextUpdate;
+		update->regist(NULL, CKLBTask::P_NORMAL);
+		update->kill();
+		update->m_progress.step = CKLBUpdate::S_FINISHED;
+		update = next;
+	}
+	s_waitingUpdates = NULL;
+}
+
+CKLBUpdate*
+popActiveUpdate()
+{
+	// Detaches the head of the waiting download list and hands it back; the
+	// caller owns the update it just removed.
+	CKLBUpdate* update = s_waitingUpdates;
+	if(update) {
+		s_waitingUpdates = update->m_nextUpdate;
+	}
+	return update;
+}
+
+void
+CKLBUpdate::die()
+{
+	KLBDELETEA(m_zipURL);
+	KLBDELETEA(m_tmpPath);
+	KLBDELETEA(m_callbackZIP);
+	KLBDELETEA(m_callbackDL);
+	KLBDELETEA(m_callbackFinish);
+	KLBDELETEA(m_callbackError);
+	KLBDELETEA(m_callbackDetailedError);
+
+	KLBDELETE(m_unzip);
+	KLBDELETE(m_subThreadUnzip);
+}
+
 bool
 CKLBUpdate::isUpdating()
 {
@@ -800,16 +851,4 @@ CKLBUpdate::exec_complete(u32 /*deltaT*/)
 	}
 
 	kill();
-}
-
-CKLBUpdate*
-popActiveUpdate()
-{
-	// Detaches the head of the waiting download list and hands it back; the
-	// caller owns the update it just removed.
-	CKLBUpdate* update = s_waitingUpdates;
-	if(update) {
-		s_waitingUpdates = update->m_nextUpdate;
-	}
-	return update;
 }

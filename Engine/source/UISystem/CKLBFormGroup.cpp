@@ -93,6 +93,17 @@ CKLBFormGroup::delForm(SFormCtrlList * list)
 	return true;
 }
 
+// グループの参照をひとつ手放す。最後の参照であればグループ自体を破棄する。
+void
+CKLBFormGroup::releaseGroup(GROUP * pGrp)
+{
+	if(!pGrp) return;
+
+	if(--pGrp->refCount == 0) {
+		checkGroup(pGrp);
+	}
+}
+
 // 既存のグループから指定された名称のものを探す。
 // なければ 0(NULL)を返す。
 CKLBFormGroup::GROUP *
@@ -149,16 +160,5 @@ CKLBFormGroup::checkGroup(GROUP * pGrp)
 		}
 		pPrev = pCurrent;
 		pCurrent = pCurrent->next;
-	}
-}
-
-// グループの参照をひとつ手放す。最後の参照であればグループ自体を破棄する。
-void
-CKLBFormGroup::releaseGroup(GROUP * pGrp)
-{
-	if(!pGrp) return;
-
-	if(--pGrp->refCount == 0) {
-		checkGroup(pGrp);
 	}
 }

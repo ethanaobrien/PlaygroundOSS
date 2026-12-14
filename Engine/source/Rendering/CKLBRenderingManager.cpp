@@ -1,19 +1,4 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "CKLBRendering.h"
+﻿#include "CKLBRendering.h"
 #include "mem.h"
 #include "CKLBDrawTask.h"
 #include "CKLBSprite3D.h"
@@ -28,12 +13,13 @@ u32	gUseOffsetSystem = 1;
 
 // Prototypes
 static inline u32 searchID(u8* stream, const char* name);
-u32  getColor(u32 code);
+static u32  getColor(u32 code);
 bool crossLine(float x1, float y1, float x2, float y2, float px, float py, float cx, float cy);
 
 void useOffsetForImages(bool use) {
 	gUseOffsetSystem = use ? 1 : 0;
 }
+
 
 //
 // #define USE_PREMULALPHA
@@ -64,10 +50,12 @@ CKLBRenderingManager::CKLBRenderingManager():
 	setRenderMode(m_renderMode);
 }
 
+
 CKLBRenderingManager::~CKLBRenderingManager() {
 	KLBUnregisterObjectName(this, "CKLBRenderingManager");
 	_release();
 }
+
 
 void CKLBRenderingManager::_release() {
 	while (m_pAllocatedSpriteList) {
@@ -130,6 +118,7 @@ void CKLBRenderingManager::_release() {
 		m_pPShader = NULL;
 	}*/
 }
+
 
 static const SVertexEntry cteListVertex[3] = {
 	//	StreamID	Offset	VBO?	Type
@@ -195,6 +184,7 @@ bool CKLBRenderingManager::setup(u16 maxVertexCount, u16 maxIndexCount) {
 #endif
 		{	"uv_attr"		,false		,2			,VEC2	| TEXTURE},	// UV.
 		{   "col_attr"		,false		,3			,VEC4BYTE | COLOR},
+		{	"uv_mask_attr"	,false		,4			,VEC2	| TEXTURE},	// Mask UV.
 		{	""				,false		,0			,END_LIST}	// Mark end of list.
 	};
 
@@ -203,6 +193,7 @@ bool CKLBRenderingManager::setup(u16 maxVertexCount, u16 maxIndexCount) {
 		//								or
 		//								UniformID
 		{	"texture"		,true		,1			,TEX2D    | TEXTURE },
+		{	"mask"			,true		,2			,TEX2D    | TEXTURE },
 //		{	"power"			,true		,2			,VEC1F				},
 //		{	"table"			,true		,1			,TEX2D    | TEXTURE },
 		{	""				,false		,0			,END_LIST}		// Mark end of list.
@@ -314,6 +305,18 @@ bool CKLBRenderingManager::setup(u16 maxVertexCount, u16 maxIndexCount) {
 	return (m_pIdxBuffer && m_pVerBuffer && m_pColBuffer && m_pMaskUVBuffer && m_pVShader && m_pShaderSet && m_pShaderInstance && m_pDefaultStateCommand);
 }
 
+
+bool CKLBRenderingManager::setClearColor(float r, float g, float b, float alpha) {
+	m_pDefaultStateCommand->setClearColor(true, r, g, b, alpha);
+	return true;
+}
+
+
+void CKLBRenderingManager::onResume() {
+	CKLBOGLWrapper::getInstance().onResume();
+}
+
+
 void CKLBRenderingManager::setRenderMode(u32 mode) {
 	m_renderMode = mode;
 	switch (mode) {
@@ -330,6 +333,7 @@ void CKLBRenderingManager::setRenderMode(u32 mode) {
 	}
 }
 
+
 void CKLBRenderingManager::registerCommand(CKLBRenderCommand* pCommand) {
 	pCommand->m_pAllocNext = m_pAllocatedSpriteList;
 	if (m_pAllocatedSpriteList) {
@@ -337,6 +341,7 @@ void CKLBRenderingManager::registerCommand(CKLBRenderCommand* pCommand) {
 	}
 	m_pAllocatedSpriteList = pCommand;
 }
+
 
 CKLBSprite* CKLBRenderingManager::allocateCommandSprite(CKLBImageAsset* pImage, u32 priority, bool deferScale9Recompute) {
 	klb_assertNull(m_pRenderWatchDog, "CKLBRenderingManager::setup not done first");
@@ -409,6 +414,7 @@ CKLBSprite* CKLBRenderingManager::allocateCommandSprite(CKLBImageAsset* pImage, 
 	return pSpr;
 }
 
+
 CKLBDynSprite* CKLBRenderingManager::allocateCommandDynSprite(u16 vertexCount, u16 indexCount, u32 priority) {
 	CKLBDynSprite* pSpr = KLBNEW(CKLBDynSprite);
 	if (pSpr) {
@@ -425,6 +431,7 @@ CKLBDynSprite* CKLBRenderingManager::allocateCommandDynSprite(u16 vertexCount, u
 	}
 	return NULL;
 }
+
 
 CKLBSprite* CKLBRenderingManager::allocateCommandSprite(u16 maxVertexCount, u16 maxIndexCount, u32 priority) {
 	bool isPreAlloc = (maxVertexCount==4 && maxIndexCount==6);
@@ -516,11 +523,6 @@ CKLBPolyline* CKLBRenderingManager::allocateCommandPolyline(u16 maxPointCount, u
 		}
 	}
 	return pLine;
-}
-
-bool CKLBRenderingManager::setClearColor(float r, float g, float b, float alpha) {
-	m_pDefaultStateCommand->setClearColor(true, r, g, b, alpha);
-	return true;
 }
 
 void CKLBRenderingManager::releaseCommand(CKLBRenderCommand* pCommand) {
@@ -615,20 +617,13 @@ void CKLBRenderingManager::destroyShaderSystem() {
 	pOGLMgr.resetShader();
 }
 
-void CKLBRenderingManager::onResume() {
-	CKLBOGLWrapper::getInstance().onResume();
-}
-
 void CKLBRenderingManager::stackParameter(const char* name, u8 type, QUALITY_TYPE quality, bool pixelShader) {
 	u32 strLen = strlen(name) + 1;
 	klb_assertNull(strLen < 256, "Shader Param less than 255 char");
-	u8* end = pixelShader
-		? &m_stackParam[CKLBOGLWrapper::PIXEL_SHADER][SHADER_PARAM_STREAM_SIZE]
-		: &m_stackParam[CKLBOGLWrapper::VERTEX_SHADER][SHADER_PARAM_STREAM_SIZE];
+	u8* end = pixelShader ? &m_stackParam[CKLBOGLWrapper::PIXEL_SHADER][SHADER_PARAM_STREAM_SIZE] : &m_stackParam[CKLBOGLWrapper::VERTEX_SHADER][SHADER_PARAM_STREAM_SIZE];
 	u8** fillerReference = &m_stackParamFiller[pixelShader];
 	u8* filler = *fillerReference;
-	klb_assert(filler + 4 + strLen <= end,
-			   "Vertex or Pixel Shader build stack FULL (500 byte).");
+	klb_assert(filler + 4 + strLen <= end, "Vertex or Pixel Shader build stack FULL (500 byte).");
 	filler[0] = type;		// Param Type
 	filler[1] = strLen;		// String Size
 	filler[2] = 0;			// Mapped Index
@@ -640,15 +635,30 @@ void CKLBRenderingManager::stackParameter(const char* name, u8 type, QUALITY_TYP
 	*fillerReference += strLen;
 }
 
+
 void CKLBRenderingManager::completeParameter(bool pixelShader) {
-	u8* end = pixelShader
-		? &m_stackParam[CKLBOGLWrapper::PIXEL_SHADER][SHADER_PARAM_STREAM_SIZE]
-		: &m_stackParam[CKLBOGLWrapper::VERTEX_SHADER][SHADER_PARAM_STREAM_SIZE];
+	u8* end = pixelShader ? &m_stackParam[CKLBOGLWrapper::PIXEL_SHADER][SHADER_PARAM_STREAM_SIZE] : &m_stackParam[CKLBOGLWrapper::VERTEX_SHADER][SHADER_PARAM_STREAM_SIZE];
 	u8*& filler = m_stackParamFiller[pixelShader];
 	klb_assert(filler + 4 <= end, "Vertex or Pixel Shader build stack FULL (500 byte).");
 	memset(filler, 0, 4);
 	filler += 4;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 u8* CKLBRenderingManager::buildShaderParameters(bool pixelShader, SParam* parameters, u32 parameterCapacity, u32 parameterCount) {
 	completeParameter(pixelShader);
@@ -664,7 +674,7 @@ u8* CKLBRenderingManager::buildShaderParameters(bool pixelShader, SParam* parame
 	while (entry[1] != 0) {
 		parameter.dType = entry[0];
 		entry[2] = parameterCount + 1;
-		klb_assert(parameterCount < parameterCapacity, "Too many shader parameters.");
+		klb_assert(parameterCount < parameterCapacity, "Reached maximum number of parameters for shaders");
 		parameter.name = (const char*)&entry[4];
 		parameter.isUniform = true;
 		parameter.vertexORuniformID = parameterCount + 1;
@@ -679,14 +689,82 @@ u8* CKLBRenderingManager::buildShaderParameters(bool pixelShader, SParam* parame
 	return parameterStream;
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 bool CKLBRenderingManager::isShaderWhitespace(char character) {
 	return character < '!';
 }
 
-const char* CKLBRenderingManager::readShaderToken(
-	const char* source,
-	s32* tokenLength)
-{
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const char* CKLBRenderingManager::readShaderToken(const char* source, s32* tokenLength) {
 	if (!source) {
 		return NULL;
 	}
@@ -701,11 +779,43 @@ const char* CKLBRenderingManager::readShaderToken(
 	return *source ? source : NULL;
 }
 
-bool CKLBRenderingManager::shaderTokenEquals(
-	const char* token,
-	s32 tokenLength,
-	const char* expected)
-{
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+bool CKLBRenderingManager::shaderTokenEquals(const char* token, s32 tokenLength, const char* expected) {
 	if (!token || strlen(expected) != (size_t)tokenLength) {
 		return false;
 	}
@@ -717,65 +827,157 @@ bool CKLBRenderingManager::shaderTokenEquals(
 	return true;
 }
 
-// GLSL ES requires a precision qualifier on every attribute, varying and uniform declaration;
-// this reports the first one lacking it, honouring "#ifdef GL_ES" / "#ifndef GL_ES" nesting.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 bool CKLBRenderingManager::checkPrecisionQualifier(const char* source, const char* shaderName) {
-	if (!source) { return true; }
+	if (!source) {
+		return true;
+	}
 	const s32 CONDITION_MAX = 10;
-	bool conditionActive[CONDITION_MAX];	// the enclosing block was compiled in
-	bool conditionOnGLES[CONDITION_MAX];	// the open #if tested GL_ES
+	bool conditionActive[CONDITION_MAX];
+	bool conditionOnGLES[CONDITION_MAX];
 	s32  depth = 0;
-	bool active = true, onGLES = false;
-	s32  declarationPending = 0;			// a storage keyword was just read
-	const char* token = source; s32 tokenLength = 0;
-	do {
+	bool active = true;
+	bool onGLES = false;
+	s32  declarationPending = 0;
+	const char* token = source;
+	s32 tokenLength = 0;
+	for (;;) {
 		token = readShaderToken(token + tokenLength, &tokenLength);
-		if (shaderTokenEquals(token, tokenLength, "/*")) {
-			while (*token && !((token[0] == '*') && (token[1] == '/'))) { token++; }
-			token = *token ? token + 2 : NULL;
-		} else if (shaderTokenEquals(token, tokenLength, "//")) {
-			while (*token && (*token != '\n')) { token++; }
+		if (shaderTokenEquals(token, tokenLength, "//")) {
+			while (*token && (*token != '\n')) {
+				token++;
+			}
+			continue;
+		} else if (shaderTokenEquals(token, tokenLength, "/*")) {
+			const char* end = NULL;
+			while (*token) {
+				if ((token[0] == '*') && (token[1] == '/')) {
+					end = token + 2;
+					break;
+				}
+				token++;
+			}
+			token = end;
+			continue;
 		} else {
 			bool isIfdef  = shaderTokenEquals(token, tokenLength, "#ifdef");
 			bool isIfndef = shaderTokenEquals(token, tokenLength, "#ifndef");
 			bool isElse   = shaderTokenEquals(token, tokenLength, "#else");
 			bool isEndif  = shaderTokenEquals(token, tokenLength, "#endif");
 			if (isIfdef || isIfndef) {
-				conditionOnGLES[depth] = onGLES; conditionActive[depth] = active;
+				conditionOnGLES[depth] = onGLES;
+				conditionActive[depth] = active;
+				depth++;
 				token  = readShaderToken(token + tokenLength, &tokenLength);
 				onGLES = shaderTokenEquals(token, tokenLength, "GL_ES");
-				depth++;
-				active = active && !(isIfndef && onGLES);
-			} else if (isElse) {
-				if (onGLES && conditionActive[depth - 1]) { active = !active; }
-			} else if (isEndif) {
+				active = !(isIfndef && onGLES) && active;
+				continue;
+			}
+			if (isElse) {
+				if (onGLES && conditionActive[depth - 1]) {
+					active = !active;
+				}
+				continue;
+			}
+			if (isEndif) {
 				depth--;
 				active = conditionActive[depth];
 				onGLES = conditionOnGLES[depth];
-			} else if (active) {
-				if (declarationPending == 1) {
+				continue;
+			}
+			if (active) {
+				if (declarationPending == 0) {
+					if (shaderTokenEquals(token, tokenLength, "uniform")
+					 || shaderTokenEquals(token, tokenLength, "attribute")
+					 || shaderTokenEquals(token, tokenLength, "varying")) {
+						declarationPending = 1;
+					}
+				} else if (declarationPending == 1) {
 					declarationPending = 0;
-					if (shaderTokenEquals(token, tokenLength, "vec2")
+					if (shaderTokenEquals(token, tokenLength, "float")
+					 || shaderTokenEquals(token, tokenLength, "vec2")
 					 || shaderTokenEquals(token, tokenLength, "vec3")
-					 || shaderTokenEquals(token, tokenLength, "vec4")
-					 || shaderTokenEquals(token, tokenLength, "float")) {
+					 || shaderTokenEquals(token, tokenLength, "vec4")) {
 						klb_assertAlways("%s Shader has no precision qualifier.", shaderName);
 					}
-				} else if (declarationPending == 0) {
-					declarationPending = shaderTokenEquals(token, tokenLength, "attribute")
-									  || shaderTokenEquals(token, tokenLength, "varying")
-									  || shaderTokenEquals(token, tokenLength, "uniform");
 				}
 			}
 		}
-	} while (token);
+		if (!token) {
+			break;
+		}
+	}
 	return true;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 u16 CKLBRenderingManager::createShaderDefinition(const char* name, const char* pixelShaderCode, const char* vertexShaderCode, u32 variant) {
 #ifdef OPENGL2
 	const u32 SHADER_SOURCE_MAX = 10000;
 	CKLBOGLWrapper& ogl = CKLBOGLWrapper::getInstance();
+
 	SParam pixelParameters[32] = {
 		{ "texture", true, 1, TEX2D | TEXTURE },
 		{ "mask",    true, 2, TEX2D | TEXTURE },
@@ -784,6 +986,7 @@ u16 CKLBRenderingManager::createShaderDefinition(const char* name, const char* p
 	int pixelParameterCount = 0;
 	while (pixelParameters[pixelParameterCount].name) { pixelParameterCount++; }
 	u8* pixelParameterStream = buildShaderParameters(true, pixelParameters, 32, pixelParameterCount);
+
 	SParam vertexParameters[32] = {
 #if (VERTEX_SIZE == 4)
 		{ "pos_attr",     false, 1, VEC2     | VERTEX  },
@@ -801,15 +1004,24 @@ u16 CKLBRenderingManager::createShaderDefinition(const char* name, const char* p
 
 	char shaderSource[SHADER_SOURCE_MAX];
 	SRenderState::RENDER_MODE mode = (SRenderState::RENDER_MODE)variant;
+
 	if (!pixelShaderCode)  { pixelShaderCode  = ogl.getShaderSource(mode, CKLBOGLWrapper::PIXEL_SHADER);  }
 	if (!vertexShaderCode) { vertexShaderCode = ogl.getShaderSource(mode, CKLBOGLWrapper::VERTEX_SHADER); }
-	// A shader sampling a movie texture must declare the OES external texture extension first, then use the platform's sampler keyword in place of the "movieSampler2D" placeholder.
+
 	if (strstr(pixelShaderCode, "movieSampler2D")) {
 		u32 length = snprintf(shaderSource, SHADER_SOURCE_MAX, "%s\n%s", CPFInterface::getInstance().platform().getShaderExtension(1), pixelShaderCode);
 		pixelShaderCode = shaderSource;
 		klb_assert(length < SHADER_SOURCE_MAX, "Shader source more than 10 KB !");
 	}
+
+
+
+
 	char* pixelSource = CKLBUtility::replaceString(pixelShaderCode, "movieSampler2D", CPFInterface::getInstance().platform().getShaderExtension(0));
+
+
+
+
 	if (strstr(vertexShaderCode, "movieSampler2D")) {
 		u32 length = snprintf(shaderSource, SHADER_SOURCE_MAX, "%s\n%s", CPFInterface::getInstance().platform().getShaderExtension(1), vertexShaderCode);
 		vertexShaderCode = shaderSource;
@@ -829,7 +1041,6 @@ u16 CKLBRenderingManager::createShaderDefinition(const char* name, const char* p
 				S_SHADERDEF& definition = m_shaderDef[shader];
 				if (!definition.m_definition) {
 					definition.m_definition = shaderSet;
-					// Both handles are retained only so they can be released with the set.
 					definition.m_pixelShader = pixelShader;
 					definition.m_vertexShader = vertexShader;
 					definition.m_pixelParamList = pixelParameterStream;
@@ -855,6 +1066,15 @@ u16 CKLBRenderingManager::createShaderDefinition(const char* name, const char* p
 	return NULL_IDX;
 }
 
+
+
+
+
+
+
+
+
+
 void CKLBRenderingManager::destroyShaderDefinition(u16 shaderDefinition) {
 	S_SHADERDEF& definition = m_shaderDef[shaderDefinition];
 	if (definition.m_definition && (--definition.m_refCount == 0)) {
@@ -873,6 +1093,15 @@ void CKLBRenderingManager::destroyShaderDefinition(u16 shaderDefinition) {
 	}
 }
 
+
+
+
+
+
+
+
+
+
 u16 CKLBRenderingManager::getShaderDefinition(const char* name) {
 	for(int shader = 0; shader < SHADER_DEF_MAX; shader++) {
 		if(m_shaderDef[shader].m_definition && !strcmp(m_shaderDef[shader].m_name, name)) {
@@ -881,6 +1110,15 @@ u16 CKLBRenderingManager::getShaderDefinition(const char* name) {
 	}
 	return 0xFFFF;
 }
+
+
+
+
+
+
+
+
+
 
 u16 CKLBRenderingManager::createShaderDefinition(const char* name, u32 variant) {
 	for (int shader = 0; shader < SHADER_DEF_MAX; shader++) {
@@ -892,9 +1130,16 @@ u16 CKLBRenderingManager::createShaderDefinition(const char* name, u32 variant) 
 	return createShaderDefinition(name, NULL, NULL, variant);
 }
 
+
+
+
+
+
+
+
+
 // Instance Slot
-void* CKLBRenderingManager::instanceShader(u32 shaderDefinition,
-										   u32 startRange) {
+void* CKLBRenderingManager::instanceShader(u32 shaderDefinition, u32 startRange) {
 	klb_assertNull(shaderDefinition < SHADER_DEF_MAX, "Invalid Shader Index");
 
 	CKLBRenderState* pStartState = allocateCommandState();
@@ -924,6 +1169,14 @@ void* CKLBRenderingManager::instanceShader(u32 shaderDefinition,
 	return NULL;
 }
 
+
+
+
+
+
+
+
+
 void CKLBRenderingManager::removeShader(void* instanceShader) {
 	S_SHADERINSTANCE* previous = NULL;
 	for (S_SHADERINSTANCE* instance = m_shaderInstanceList;
@@ -947,10 +1200,30 @@ void CKLBRenderingManager::removeShader(void* instanceShader) {
 	}
 }
 
-u32 CKLBRenderingManager::getShaderParamID(void* instanceShader, const char* name) {
-	S_SHADERINSTANCE* pInst = (S_SHADERINSTANCE*)instanceShader;
-	return searchID(pInst->m_pixelParamList, name);
+
+
+
+
+
+
+
+
+static inline u32 searchID(u8* stream, const char* name) {
+	if (!stream) {
+		return NULL_IDX;
+	}
+	while (stream[1]!=0) {								// Name Length
+		if (strcmp(name, (const char*)&stream[4])==0) {	// Name
+			return stream[2];							// Index ID
+		}
+		stream += stream[1] + 4;						// Go to next item (3+String)
+	}
+	klb_assertAlways("Uniform '%s' not found.", name);
+	return NULL_IDX;
 }
+
+
+
 
 void CKLBRenderingManager::setShaderParamI(void* instanceShader, const char* name, GLint* value) {
 	S_SHADERINSTANCE* pInst = (S_SHADERINSTANCE*)instanceShader;
@@ -958,11 +1231,17 @@ void CKLBRenderingManager::setShaderParamI(void* instanceShader, const char* nam
 	pInst->m_pInstanceShader->setUniformI(CShaderInstance::PIXEL_SHADER, uniformID, value);
 }
 
+
+
+
 void CKLBRenderingManager::setShaderParamF(void* instanceShader, const char* name, GLfloat* value) {
 	S_SHADERINSTANCE* pInst = (S_SHADERINSTANCE*)instanceShader;
 	u32 uniformID = searchID(pInst->m_pixelParamList, name);
 	pInst->m_pInstanceShader->setUniformF(CShaderInstance::PIXEL_SHADER, uniformID, value);
 }
+
+
+
 
 void CKLBRenderingManager::setVertexShaderParamF(void* instanceShader, const char* name, GLfloat* value) {
 	S_SHADERINSTANCE* pInst = (S_SHADERINSTANCE*)instanceShader;
@@ -970,16 +1249,33 @@ void CKLBRenderingManager::setVertexShaderParamF(void* instanceShader, const cha
 	pInst->m_pInstanceShader->setUniformF(CShaderInstance::VERTEX_SHADER, uniformID, value);
 }
 
+
+
+
+u32 CKLBRenderingManager::getShaderParamID(void* instanceShader, const char* name) {
+	S_SHADERINSTANCE* pInst = (S_SHADERINSTANCE*)instanceShader;
+	return searchID(pInst->m_pixelParamList, name);
+}
+
+
+
+
 void CKLBRenderingManager::setShaderParamTexture(void* instanceShader, const char* name, CTextureUsage* value) {
 	S_SHADERINSTANCE* pInst = (S_SHADERINSTANCE*)instanceShader;
 	u32 uniformID = searchID(pInst->m_pixelParamList, name);
 	pInst->m_pInstanceShader->setUniformTexture(CShaderInstance::PIXEL_SHADER, uniformID, value);
 }
 
+
+
+
 void CKLBRenderingManager::setShaderParamTexture(void* instanceShader, u32 uniformID, CTextureUsage* value) {
 	S_SHADERINSTANCE* pInst = (S_SHADERINSTANCE*)instanceShader;
 	pInst->m_pInstanceShader->setUniformTexture(CShaderInstance::PIXEL_SHADER, uniformID, value);
 }
+
+
+
 
 
 
@@ -1052,12 +1348,7 @@ void CKLBRenderingManager::addToRendering(CKLBRenderCommand* pRender, s32 index)
 	}
 }
 
-// Dirty Hack for now : 250 sprites with mask in ONE call max.
-float	m_maskUVPtr[10000];
-
 CTextureUsage* g_textureMask = NULL;
-bool g_useTextureLast = false;
-bool g_useColorLast = false;
 
 void CKLBRenderingManager::emitDrawCall(	u16*			pIndexCounter,
 											u16*			offsetIndex,
@@ -1099,23 +1390,8 @@ void CKLBRenderingManager::emitDrawCall(	u16*			pIndexCounter,
 	*offsetIndex	+= indexCount;  
 }
 
-void
-CKLBRenderingManager::draw(CBuffer** buffers,
-						   CIndexBuffer* indexBuffer,
-						   CTextureUsage** textures,
-						   s32* uniformIDs,
-						   s32 indexCount)
-{
-	CKLBOGLWrapper& renderer = CKLBOGLWrapper::getInstance();
-	renderer.draw(m_callMode,
-				  m_pCurrShader,
-				  buffers,
-				  2,
-				  indexBuffer,
-				  textures,
-				  uniformIDs,
-				  indexCount);
-}
+
+
 
 void CKLBRenderingManager::dumpMetrics() {
 	FILE* pFile = CPFInterface::getInstance().client().getShellOutput();
@@ -1135,6 +1411,9 @@ void CKLBRenderingManager::dumpMetrics() {
 	fprintf(pFile,"==== Not Available (Compile option DEBUG_PERFORMANCE not set\n\n");
 #endif
 }
+
+
+
 
 void CKLBRenderingManager::dump(u32 /*mask*/) {
 	int count = 0;
@@ -1192,7 +1471,7 @@ void CKLBRenderingManager::dump(u32 /*mask*/) {
 	fprintf(pFile,"[WatchDog]\n==== Rendering Queue End : %i items ===\n", count);
 }
 
-u32 getColor(u32 code) {
+static u32 getColor(u32 code) {
 	u8 col[4];
 	col[0] = (code & 0x07) << 5;
 	col[1] = (code & 0x38) << 2;
@@ -1200,26 +1479,6 @@ u32 getColor(u32 code) {
 	col[3] = 0xFF;
 
 	return (*((u32*)col));
-}
-
-// Shader parameter records use a compact byte stream:
-// byte 0 stores the parameter type,
-// byte 1 stores the record's name length,
-// byte 2 stores the mapped uniform identifier,
-// byte 3 stores the requested precision,
-// and the zero-terminated parameter name begins at byte 4.
-static inline u32 searchID(u8* stream, const char* name) {
-	if (!stream) {
-		return NULL_IDX;
-	}
-	while (stream[1]!=0) {								// Name Length
-		if (strcmp(name, (const char*)&stream[4])==0) {	// Name
-			return stream[2];							// Index ID
-		}
-		stream += stream[1] + 4;						// Go to next item (3+String)
-	}
-	klb_assertAlways("Uniform '%s' not found.", name);
-	return NULL_IDX;
 }
 
 CKLBRenderCommand* CKLBRenderingManager::drawClick(u32 x, u32 y) {
@@ -1364,7 +1623,6 @@ void CKLBRenderingManager::drawOverdraw() {
 	u16		offsetVertexHead	= 0;
 	u16		offsetIndex			= 0;
 	s32		stackDepth			= 0;
-	CTextureUsage*		pLastTextureMask = NULL;
 
 	CKLBOGLWrapper& pOGLMgr	= CKLBOGLWrapper::getInstance();
 	pOGLMgr.resetSamplers();
@@ -1399,6 +1657,7 @@ void CKLBRenderingManager::drawOverdraw() {
 	m_drawCall			= 0;	// DONE
 #endif
 	float* ptrUVMask	= pDstMaskUVBuffer;
+	CTextureUsage*		pLastTextureMask = NULL;
 
 #ifndef OPENGL2
 	dglActiveTexture(GL_TEXTURE1);
@@ -1411,17 +1670,9 @@ void CKLBRenderingManager::drawOverdraw() {
 	g_textureMask = NULL;
 #endif
 
-	float savedClearColor[4] = {
-		m_pDefaultStateCommand->m_colorClearRed,
-		m_pDefaultStateCommand->m_colorClearGreen,
-		m_pDefaultStateCommand->m_colorClearBlue,
-		m_pDefaultStateCommand->m_colorClearAlpha
-	};
-	m_pDefaultStateCommand->m_commandType |= RENDERCOMMAND_CLEARCOLOR;
-	m_pDefaultStateCommand->m_colorClearRed	 = 1.0f;
-	m_pDefaultStateCommand->m_colorClearGreen = 1.0f;
-	m_pDefaultStateCommand->m_colorClearBlue	 = 1.0f;
-	m_pDefaultStateCommand->m_colorClearAlpha = 1.0f;
+	float savedClearColor[4];
+	m_pDefaultStateCommand->getClearColor(savedClearColor);
+	m_pDefaultStateCommand->setClearColor(true, 1.0f, 1.0f, 1.0f, 1.0f);
 	bool bTex = (m_bRenderOverDraw == 2);
 	renderStack[0]	= m_pRenderWatchDog;
 	renderStack[1]	= pCommand;
@@ -1603,11 +1854,25 @@ void CKLBRenderingManager::drawOverdraw() {
 		emitDrawCall		(&indexCount, &offsetIndex, &offsetVertex, offsetVertexHead, textures, uniformIDs, buffers);
 		colorIndex++;
 	} while ((stackDepth -= 2) >= 0);
-	m_pDefaultStateCommand->m_commandType |= RENDERCOMMAND_CLEARCOLOR;
-	m_pDefaultStateCommand->m_colorClearRed	 = savedClearColor[0];
-	m_pDefaultStateCommand->m_colorClearGreen = savedClearColor[1];
-	m_pDefaultStateCommand->m_colorClearBlue	 = savedClearColor[2];
-	m_pDefaultStateCommand->m_colorClearAlpha = savedClearColor[3];
+	m_pDefaultStateCommand->setClearColor(true, savedClearColor[0], savedClearColor[1], savedClearColor[2], savedClearColor[3]);
+}
+
+void
+CKLBRenderingManager::draw(CBuffer** buffers,
+						   CIndexBuffer* indexBuffer,
+						   CTextureUsage** textures,
+						   s32* uniformIDs,
+						   s32 indexCount)
+{
+	CKLBOGLWrapper& renderer = CKLBOGLWrapper::getInstance();
+	renderer.draw(m_callMode,
+				  m_pCurrShader,
+				  buffers,
+				  2,
+				  indexBuffer,
+				  textures,
+				  uniformIDs,
+				  indexCount);
 }
 
 // Rendering.
@@ -2675,18 +2940,6 @@ void CKLBDynSprite::setColor(const float* vec4) {
 	}
 }
 
-CKLBSprite::GEOMETRY_TYPE CKLBSprite::getGeometryType() const {
-	return GEOMETRY_STATIC;
-}
-
-CKLBSprite::GEOMETRY_TYPE CKLBDynSprite::getGeometryType() const {
-	return GEOMETRY_DYNAMIC;
-}
-
-CKLBSprite::GEOMETRY_TYPE CKLBSpriteScale9::getGeometryType() const {
-	return GEOMETRY_SCALE9;
-}
-
 void CKLBDynSprite::setVertexColor(CKLBNode* owner, u32 index, u32 color) {
 	// !!! WARNING !!!
 	// color is 4x8 bit in memory with RGBA order.
@@ -2762,6 +3015,7 @@ void CKLBDynSprite::setTexture	(CKLBImageAsset* pImage) {
 void CKLBDynSprite::setTexture	(CTextureUsage* pUsage) {
 	_internalImg.m_pTextureAsset	= NULL;
 	this->m_pTexture = pUsage ? pUsage : CKLBRenderingManager::getInstance().m_pWhiteTextureUsage;
+
 	m_uiStatus |= FLAG_BUFFERSHIFT;
 }
 
@@ -2812,260 +3066,6 @@ void CKLBSpriteScale9::setHeight(s32 height) {
 	}
 }
 
-void CKLBSpriteScale9::endSizeUpdate() {
-	if (m_deferRecompute) {
-		m_deferRecompute = false;
-		recomputeVertex(CHANGE_X | CHANGE_Y);
-	}
-}
-
-/*
- * Reloading a texture is deliberately handled at the asset-manager boundary.
- * The loader installs the replacement texture before this routine walks the
- * render-command allocation list.  Render commands can therefore be repaired
- * in place without rebuilding the scene graph or changing command priority.
- *
- * A reload has four distinct participants:
- *
- * - the texture asset, which owns the replacement image definitions;
- * - allocated sprite commands, which may still refer to an old definition;
- * - the root node, which propagates replacement through node-owned assets;
- * - data handlers and tasks, which maintain non-rendering references.
- *
- * The function below keeps those responsibilities separate.  In particular,
- * replacing a sprite image is not a substitute for broadcasting the asset
- * update: scripts and composite resources may hold the same named image while
- * having no render command in the manager's allocation list.
- *
- * Texture validation
- * ------------------
- *
- * Loading can legitimately return no object or an object of another asset
- * type.  Neither case is an error for the reload request, so both return true
- * without entering the texture-specific repair path.
- *
- * The root node is obtained before validation because it is the common owner
- * used by the successful replacement path.  The exact target order also keeps
- * singleton acquisition consistent with the normal asset reload entry point.
- *
- * Image traversal
- * ---------------
- *
- * Every image belonging to the replacement texture is processed separately.
- * Its registered name is the stable identity used to find old sprite images
- * and to notify task, node, and data-handler users.
- *
- * The allocated-sprite list is walked from its retained head for every image.
- * This is intentional: one texture may contain several independently named
- * atlas images, and a render command can reference any one of them.
- *
- * Commands that are not sprites remain untouched.  A sprite is considered a
- * replacement candidate only when it owns an old image, that image exposes a
- * file source, and that source equals the replacement image name.
- *
- * Static sprite replacement
- * -------------------------
- *
- * A static sprite can preserve its image center.  When that mode is enabled,
- * the new image is converted to the equivalent top-left representation before
- * switchImage installs it.  This preserves the sprite's visible placement
- * even when the replacement atlas reports a different center.
- *
- * switchImage is responsible for the static sprite's texture, geometry, and
- * asset-reference transition.  The reload path must not duplicate that work.
- *
- * Dynamic sprite replacement
- * --------------------------
- *
- * Only translated dynamic sprites can be reconstructed from an atlas image.
- * Other dynamic geometry was authored independently and is deliberately left
- * alone even when its old image name happens to match.
- *
- * The replacement image is converted to top-left coordinates and supplied to
- * setTexture.  Source UV and index buffers are then copied using the counts
- * owned by the replacement image.
- *
- * Dynamic positions require an additional translation pass.  Each source
- * vertex contributes one X and one Y coordinate, and the sprite's retained
- * translation is added while copying them into its source position buffer.
- *
- * The loop uses the replacement image's vertex count.  UV, index, and position
- * data consequently remain a coherent geometry set after an atlas reload.
- *
- * Scale-nine replacement
- * ----------------------
- *
- * Scale-nine sprites retain their logical width and height while adopting a
- * replacement image's border attributes.  useImage owns that transition and
- * recomputes geometry unless a size update has explicitly been deferred.
- *
- * The geometry-type switch is exhaustive for the currently allocated sprite
- * implementations.  Unknown future geometry kinds are ignored so that a
- * texture reload cannot corrupt storage whose layout it does not understand.
- *
- * Notification order
- * ------------------
- *
- * Once render commands for one named image have been repaired, tasks receive
- * the update first.  The root node then replaces matching scene assets, and
- * data handlers finally broadcast the same typed image replacement.
- *
- * This ordering lets task-owned state observe a valid render image before node
- * traversal marks scene data dirty.  It also keeps handler callbacks after the
- * engine's direct owners have completed their transitions.
- *
- * Texture-level completion
- * ------------------------
- *
- * After every contained image has been processed, data handlers replace their
- * texture-level references.  The root node's matrix/color and render state are
- * then marked dirty so the next traversal consumes all updated geometry.
- *
- * A freshly loaded texture can finish this path without an external reference.
- * The balanced increment/decrement pair deliberately exercises normal final
- * reference handling in that case; it is not an accidental no-op.
- *
- * Ownership and lifetime invariants
- * ---------------------------------
- *
- * The replacement asset remains owned by the asset manager throughout the
- * command-list walk.  Image pointers borrowed from it therefore stay valid
- * until all sprite, node, task, and data-handler transitions are complete.
- *
- * The allocation list itself is stable during this synchronous operation.
- * Replacement helpers may change image ownership and geometry, but they do
- * not register, release, or reorder the command currently being visited.
- *
- * m_pAllocNext is read after processing each command.  This keeps traversal
- * independent of render-order links, which can change when a scale-nine image
- * adopts a replacement render offset.
- *
- * The function reports successful handling rather than whether a matching
- * sprite was found.  Callers request a reload operation; an absent texture or
- * an image with no live render users still constitutes a completed request.
- *
- * Maintenance notes
- * -----------------
- *
- * Keep geometry-specific repair inside the geometry-type switch.  Moving the
- * shared notifications into individual cases would skip non-rendering users
- * whenever no allocated sprite currently references the replacement image.
- *
- * Do not infer dynamic buffer lengths from the old sprite.  Atlas revisions
- * may change vertex or index counts, and the replacement image is the only
- * authoritative description of the copied source geometry.
- *
- * Do not replace the allocation traversal with scene-node traversal.  Render
- * commands can be retained by engine systems that are not presently attached
- * beneath the draw-resource root, yet their image references still require
- * repair before later reuse.
- *
- * Keep the final dirty marks after texture-level handler replacement.  They
- * form the publication boundary at which the reconstructed render state is
- * ready for the next frame.
- */
-bool
-CKLBAssetManager::reloadAssetByFileName(const char* fileName)
-{
-	CKLBAbstractAsset* loadedAsset =
-		loadAssetByFileName(fileName, NULL, false, false);
-	CKLBNode* rootNode = CKLBDrawResource::getInstance().getRoot();
-	if (!loadedAsset || loadedAsset->getAssetType() != ASSET_TEXTURE) {
-		return true;
-	}
-
-	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
-	CKLBRenderCommand* renderList = rendering.m_pAllocatedSpriteList;
-	CKLBTextureAsset* texture =
-		static_cast<CKLBTextureAsset*>(loadedAsset);
-	for (s32 imageIndex = 0; imageIndex < texture->m_imageCount; ++imageIndex) {
-		CKLBImageAsset* image = texture->m_pImages[imageIndex];
-		const char* imageName = image->getName();
-
-		if (renderList) {
-			CKLBRenderCommand* command = renderList;
-			do {
-				if (command->m_commandType & RENDERCOMMAND_SPRITE) {
-					CKLBSprite* sprite = static_cast<CKLBSprite*>(command);
-					CKLBImageAsset* previousImage = sprite->m_pImageAsset;
-					if (previousImage && previousImage->getFileSource()
-					 && strcmp(previousImage->getFileSource(), imageName) == 0) {
-						switch (sprite->getGeometryType()) {
-						case CKLBSprite::GEOMETRY_STATIC:
-							if (sprite->m_preserveImageCenter) {
-								s32 centerX;
-								s32 centerY;
-								image->getCenter(centerX, centerY);
-								image->getAsTopLeftImage(centerX, centerY);
-							}
-							sprite->switchImage(image);
-							break;
-
-						case CKLBSprite::GEOMETRY_DYNAMIC: {
-							CKLBDynSprite* dynamicSprite =
-								static_cast<CKLBDynSprite*>(sprite);
-							if (!dynamicSprite->m_useTranslation) {
-								break;
-							}
-							s32 centerX;
-							s32 centerY;
-							image->getCenter(centerX, centerY);
-							dynamicSprite->setTexture(
-								image->getAsTopLeftImage(centerX, centerY));
-
-							memcpy(dynamicSprite->getSrcUVBuffer(),
-								image->getUVBuffer(),
-								image->getVertexCount() * 2 * sizeof(float));
-							memcpy(dynamicSprite->getSrcIndexBuffer(),
-								image->getIndexBuffer(),
-								image->getIndexCount() * sizeof(u16));
-
-							float* destinationXY =
-								dynamicSprite->getSrcXYBuffer();
-							float* sourceXY = image->getXYBuffer();
-							const float translationX =
-								dynamicSprite->m_translationX;
-							const float translationY =
-								dynamicSprite->m_translationY;
-							for (u32 vertex = 0;
-								 vertex < image->getVertexCount();
-								 ++vertex) {
-								*destinationXY++ =
-									*sourceXY++ + translationX;
-								*destinationXY++ =
-									*sourceXY++ + translationY;
-							}
-							break;
-						}
-
-						case CKLBSprite::GEOMETRY_SCALE9:
-							static_cast<CKLBSpriteScale9*>(sprite)->useImage(image);
-							break;
-
-						default:
-							break;
-						}
-					}
-				}
-				command = command->m_pAllocNext;
-			} while (command);
-		}
-
-		CKLBTaskMgr::getInstance().notifyAssetUpdate(imageName, image);
-		rootNode->replaceAsset(imageName, image);
-		CKLBDataHandler::broadcastToHandlers(imageName, image);
-	}
-
-	CKLBDataHandler::replaceTexture(loadedAsset);
-	rootNode->markUpMatrixAndColor();
-	rootNode->markUpRender();
-	if (!loadedAsset->getRefCount()) {
-		loadedAsset->incrementRefCount();
-		loadedAsset->decrementRefCount();
-	}
-	return true;
-}
-
 void CKLBSpriteScale9::useImage(CKLBImageAsset* pImage) {
 	if (pImage->hasStandardAttribute(CKLBImageAsset::IS_SCALE9)) {
 		u32 oldOrder = this->m_uiOrder - m_renderOffset; // Original order
@@ -3111,6 +3111,19 @@ void CKLBSpriteScale9::useImage(CKLBImageAsset* pImage) {
 		changeOrder(CKLBRenderingManager::getInstance(), oldOrder);
 	} else {
 		klb_assertAlways("Image not usable in SCALE9");
+	}
+}
+
+void
+CKLBSpriteScale9::beginSizeUpdate()
+{
+	m_deferRecompute = true;
+}
+
+void CKLBSpriteScale9::endSizeUpdate() {
+	if (m_deferRecompute) {
+		m_deferRecompute = false;
+		recomputeVertex(CHANGE_X | CHANGE_Y);
 	}
 }
 
@@ -3390,6 +3403,265 @@ void CKLBRenderState::applyNode(CKLBNode* pNode) {
 	}
 }
 
+/*
+ * Reloading a texture is deliberately handled at the asset-manager boundary.
+ * The loader installs the replacement texture before this routine walks the
+ * render-command allocation list.  Render commands can therefore be repaired
+ * in place without rebuilding the scene graph or changing command priority.
+ *
+ * A reload has four distinct participants:
+ *
+ * - the texture asset, which owns the replacement image definitions;
+ * - allocated sprite commands, which may still refer to an old definition;
+ * - the root node, which propagates replacement through node-owned assets;
+ * - data handlers and tasks, which maintain non-rendering references.
+ *
+ * The function below keeps those responsibilities separate.  In particular,
+ * replacing a sprite image is not a substitute for broadcasting the asset
+ * update: scripts and composite resources may hold the same named image while
+ * having no render command in the manager's allocation list.
+ *
+ * Texture validation
+ * ------------------
+ *
+ * Loading can legitimately return no object or an object of another asset
+ * type.  Neither case is an error for the reload request, so both return true
+ * without entering the texture-specific repair path.
+ *
+ * The root node is obtained before validation because it is the common owner
+ * used by the successful replacement path.  The exact target order also keeps
+ * singleton acquisition consistent with the normal asset reload entry point.
+ *
+ * Image traversal
+ * ---------------
+ *
+ * Every image belonging to the replacement texture is processed separately.
+ * Its registered name is the stable identity used to find old sprite images
+ * and to notify task, node, and data-handler users.
+ *
+ * The allocated-sprite list is walked from its retained head for every image.
+ * This is intentional: one texture may contain several independently named
+ * atlas images, and a render command can reference any one of them.
+ *
+ * Commands that are not sprites remain untouched.  A sprite is considered a
+ * replacement candidate only when it owns an old image, that image exposes a
+ * file source, and that source equals the replacement image name.
+ *
+ * Static sprite replacement
+ * -------------------------
+ *
+ * A static sprite can preserve its image center.  When that mode is enabled,
+ * the new image is converted to the equivalent top-left representation before
+ * switchImage installs it.  This preserves the sprite's visible placement
+ * even when the replacement atlas reports a different center.
+ *
+ * switchImage is responsible for the static sprite's texture, geometry, and
+ * asset-reference transition.  The reload path must not duplicate that work.
+ *
+ * Dynamic sprite replacement
+ * --------------------------
+ *
+ * Only translated dynamic sprites can be reconstructed from an atlas image.
+ * Other dynamic geometry was authored independently and is deliberately left
+ * alone even when its old image name happens to match.
+ *
+ * The replacement image is converted to top-left coordinates and supplied to
+ * setTexture.  Source UV and index buffers are then copied using the counts
+ * owned by the replacement image.
+ *
+ * Dynamic positions require an additional translation pass.  Each source
+ * vertex contributes one X and one Y coordinate, and the sprite's retained
+ * translation is added while copying them into its source position buffer.
+ *
+ * The loop uses the replacement image's vertex count.  UV, index, and position
+ * data consequently remain a coherent geometry set after an atlas reload.
+ *
+ * Scale-nine replacement
+ * ----------------------
+ *
+ * Scale-nine sprites retain their logical width and height while adopting a
+ * replacement image's border attributes.  useImage owns that transition and
+ * recomputes geometry unless a size update has explicitly been deferred.
+ *
+ * The geometry-type switch is exhaustive for the currently allocated sprite
+ * implementations.  Unknown future geometry kinds are ignored so that a
+ * texture reload cannot corrupt storage whose layout it does not understand.
+ *
+ * Notification order
+ * ------------------
+ *
+ * Once render commands for one named image have been repaired, tasks receive
+ * the update first.  The root node then replaces matching scene assets, and
+ * data handlers finally broadcast the same typed image replacement.
+ *
+ * This ordering lets task-owned state observe a valid render image before node
+ * traversal marks scene data dirty.  It also keeps handler callbacks after the
+ * engine's direct owners have completed their transitions.
+ *
+ * Texture-level completion
+ * ------------------------
+ *
+ * After every contained image has been processed, data handlers replace their
+ * texture-level references.  The root node's matrix/color and render state are
+ * then marked dirty so the next traversal consumes all updated geometry.
+ *
+ * A freshly loaded texture can finish this path without an external reference.
+ * The balanced increment/decrement pair deliberately exercises normal final
+ * reference handling in that case; it is not an accidental no-op.
+ *
+ * Ownership and lifetime invariants
+ * ---------------------------------
+ *
+ * The replacement asset remains owned by the asset manager throughout the
+ * command-list walk.  Image pointers borrowed from it therefore stay valid
+ * until all sprite, node, task, and data-handler transitions are complete.
+ *
+ * The allocation list itself is stable during this synchronous operation.
+ * Replacement helpers may change image ownership and geometry, but they do
+ * not register, release, or reorder the command currently being visited.
+ *
+ * m_pAllocNext is read after processing each command.  This keeps traversal
+ * independent of render-order links, which can change when a scale-nine image
+ * adopts a replacement render offset.
+ *
+ * The function reports successful handling rather than whether a matching
+ * sprite was found.  Callers request a reload operation; an absent texture or
+ * an image with no live render users still constitutes a completed request.
+ *
+ * Maintenance notes
+ * -----------------
+ *
+ * Keep geometry-specific repair inside the geometry-type switch.  Moving the
+ * shared notifications into individual cases would skip non-rendering users
+ * whenever no allocated sprite currently references the replacement image.
+ *
+ * Do not infer dynamic buffer lengths from the old sprite.  Atlas revisions
+ * may change vertex or index counts, and the replacement image is the only
+ * authoritative description of the copied source geometry.
+ *
+ * Do not replace the allocation traversal with scene-node traversal.  Render
+ * commands can be retained by engine systems that are not presently attached
+ * beneath the draw-resource root, yet their image references still require
+ * repair before later reuse.
+ *
+ * Keep the final dirty marks after texture-level handler replacement.  They
+ * form the publication boundary at which the reconstructed render state is
+ * ready for the next frame.
+ */
+bool
+CKLBAssetManager::reloadAssetByFileName(const char* fileName)
+{
+	CKLBAbstractAsset* loadedAsset =
+		loadAssetByFileName(fileName, NULL, false, false);
+	CKLBNode* rootNode = CKLBDrawResource::getInstance().getRoot();
+	if (!loadedAsset || loadedAsset->getAssetType() != ASSET_TEXTURE) {
+		return true;
+	}
+
+	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
+	CKLBRenderCommand* renderList = rendering.m_pAllocatedSpriteList;
+	CKLBTextureAsset* texture =
+		static_cast<CKLBTextureAsset*>(loadedAsset);
+	for (s32 imageIndex = 0; imageIndex < texture->m_imageCount; ++imageIndex) {
+		CKLBImageAsset* image = texture->m_pImages[imageIndex];
+		const char* imageName = image->getName();
+
+		if (renderList) {
+			CKLBRenderCommand* command = renderList;
+			do {
+				if (command->m_commandType & RENDERCOMMAND_SPRITE) {
+					CKLBSprite* sprite = static_cast<CKLBSprite*>(command);
+					CKLBImageAsset* previousImage = sprite->m_pImageAsset;
+					if (previousImage && previousImage->getFileSource()
+					 && strcmp(previousImage->getFileSource(), imageName) == 0) {
+						switch (sprite->getGeometryType()) {
+						case CKLBSprite::GEOMETRY_STATIC:
+							if (sprite->m_preserveImageCenter) {
+								s32 centerX;
+								s32 centerY;
+								image->getCenter(centerX, centerY);
+								image->getAsTopLeftImage(centerX, centerY);
+							}
+							sprite->switchImage(image);
+							break;
+
+						case CKLBSprite::GEOMETRY_DYNAMIC: {
+							CKLBDynSprite* dynamicSprite =
+								static_cast<CKLBDynSprite*>(sprite);
+							if (!dynamicSprite->m_useTranslation) {
+								break;
+							}
+							s32 centerX;
+							s32 centerY;
+							image->getCenter(centerX, centerY);
+							dynamicSprite->setTexture(
+								image->getAsTopLeftImage(centerX, centerY));
+
+							memcpy(dynamicSprite->getSrcUVBuffer(),
+								image->getUVBuffer(),
+								image->getVertexCount() * 2 * sizeof(float));
+							memcpy(dynamicSprite->getSrcIndexBuffer(),
+								image->getIndexBuffer(),
+								image->getIndexCount() * sizeof(u16));
+
+							float* destinationXY =
+								dynamicSprite->getSrcXYBuffer();
+							float* sourceXY = image->getXYBuffer();
+							const float translationX =
+								dynamicSprite->m_translationX;
+							const float translationY =
+								dynamicSprite->m_translationY;
+							for (u32 vertex = 0;
+								 vertex < image->getVertexCount();
+								 ++vertex) {
+								*destinationXY++ =
+									*sourceXY++ + translationX;
+								*destinationXY++ =
+									*sourceXY++ + translationY;
+							}
+							break;
+						}
+
+						case CKLBSprite::GEOMETRY_SCALE9:
+							static_cast<CKLBSpriteScale9*>(sprite)->useImage(image);
+							break;
+
+						default:
+							break;
+						}
+					}
+				}
+				command = command->m_pAllocNext;
+			} while (command);
+		}
+
+		CKLBTaskMgr::getInstance().notifyAssetUpdate(imageName, image);
+		rootNode->replaceAsset(imageName, image);
+		CKLBDataHandler::broadcastToHandlers(imageName, image);
+	}
+
+	CKLBDataHandler::replaceTexture(loadedAsset);
+	rootNode->markUpMatrixAndColor();
+	rootNode->markUpRender();
+	if (!loadedAsset->getRefCount()) {
+		loadedAsset->incrementRefCount();
+		loadedAsset->decrementRefCount();
+	}
+	return true;
+}
+
+CKLBSprite::GEOMETRY_TYPE CKLBSprite::getGeometryType() const {
+	return GEOMETRY_STATIC;
+}
+
+CKLBSprite::GEOMETRY_TYPE CKLBDynSprite::getGeometryType() const {
+	return GEOMETRY_DYNAMIC;
+}
+
+CKLBSprite::GEOMETRY_TYPE CKLBSpriteScale9::getGeometryType() const {
+	return GEOMETRY_SCALE9;
+}
+
 void CKLBRenderState::setUse(bool useRenderState, bool useCommand, CShaderInstance* pShaderInstance) {
 	if (useRenderState) {
 		m_commandType |= RENDERCOMMAND_CHANGERENDERSTATE;
@@ -3410,12 +3682,6 @@ void CKLBRenderState::setUse(bool useRenderState, bool useCommand, CShaderInstan
 		this->pShaderInstance = NULL;
 		m_commandType &= ~RENDERCOMMAND_SETSHADER;
 	}
-}
-
-void
-CKLBSpriteScale9::beginSizeUpdate()
-{
-	m_deferRecompute = true;
 }
 
 void

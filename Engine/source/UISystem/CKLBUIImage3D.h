@@ -45,6 +45,7 @@ public:
 	void setRotation3D(float x, float y, float z);
 	void setDistance(float distance);
 	void notifyAssetUpdate(const char* sourceName, CKLBAsset* replacement);
+	static void matMul(const float* left, const float* right, float* result);
 
 protected:
 	bool initUI(CLuaState& lua);
@@ -74,7 +75,6 @@ private:
 	void executeProjection();
 	static void projectPoint(float* projectedX, float* projectedY,
 		const float* matrix, float x, float y, float distance);
-	static void matMul(const float* left, const float* right, float* result);
 	static void makeMatrix(const float* rotation, float* matrix);
 
 	int		m_scaleMode;

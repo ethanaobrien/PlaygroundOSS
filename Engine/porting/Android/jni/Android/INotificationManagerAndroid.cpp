@@ -42,13 +42,6 @@ INotificationManager::create(CKLBNotificationManager* owner)
 }
 
 void
-INotificationManager::notify(u32 callbackIndex, int parameter,
-	const char* message)
-{
-	m_owner->queueNotification(callbackIndex, parameter, message);
-}
-
-void
 INotificationManagerAndroid::setLocalNotificationWithAlarm(const char* tag,
 	int tagIndex, const char* message, int identifier, const char* sound)
 {
@@ -85,6 +78,12 @@ INotificationManagerAndroid::getEnableNotification()
 }
 
 void
+INotificationManagerAndroid::onActivityResume()
+{
+	notify(2, 0, "");
+}
+
+void
 INotificationManagerAndroid::getRemoteToken(char* buffer, int bufferLength)
 {
 	jvalue value;
@@ -101,10 +100,4 @@ INotificationManagerAndroid::getRemoteToken(char* buffer, int bufferLength)
 	}
 	buffer[index] = '\0';
 	env->ReleaseStringUTFChars(static_cast<jstring>(value.l), source);
-}
-
-void
-INotificationManagerAndroid::onActivityResume()
-{
-	notify(2, 0, "");
 }

@@ -20,27 +20,6 @@
 #include "CKLBAsset.h"
 #include "CPFInterface.h"
 
-static IFactory::DEFCMD renderBufferCmd[] = {
-	{ 0, 0 }
-};
-
-static CKLBTaskFactory<CKLBRenderBufferTask> renderBufferFactory("UI_RenderBuffer", 0x00090055, renderBufferCmd);
-
-CKLBRenderBufferTask*
-CKLBRenderBufferTask::create(CKLBTask* parent, const char* assetName,
-	u32 order, u32 clearColor)
-{
-	CKLBRenderBufferTask* task = KLBNEW(CKLBRenderBufferTask);
-	if (!task) {
-		return NULL;
-	}
-	if (!task->init(parent, assetName, order, clearColor)) {
-		KLBDELETE(task);
-		return NULL;
-	}
-	return task;
-}
-
 CKLBRenderBufferTask::CKLBRenderBufferTask()
 : m_renderState(NULL)
 , m_frame(NULL)
@@ -84,50 +63,6 @@ CKLBRenderBufferTask::releaseResources()
 		ogl.releaseFrame(m_frame);
 		m_frame = NULL;
 	}
-}
-
-u32
-CKLBRenderBufferTask::getClassID()
-{
-	return 0x00090055;
-}
-
-void
-CKLBRenderBufferTask::execute(u32 /*deltaT*/)
-{
-}
-
-void
-CKLBRenderBufferTask::die()
-{
-	releaseResources();
-}
-
-int
-CKLBRenderBufferTask::commandScript(CLuaState& lua)
-{
-	lua.retBool(false);
-	return 1;
-}
-
-bool
-CKLBRenderBufferTask::initScript(CLuaState& lua)
-{
-	int argc = lua.numArgs();
-	if (argc < 3) {
-		return false;
-	}
-
-	CKLBTask* parent = lua.isNil(1) ? NULL
-		: static_cast<CKLBTask*>(const_cast<void*>(lua.getScriptPtr(1)));
-	const char* assetName = lua.isNil(2) ? NULL : lua.getString(2);
-	if (assetName && !assetName[0]) {
-		assetName = NULL;
-	}
-	u32 order = lua.getInt(3);
-	u32 color = (argc >= 4) ? (lua.getInt(4) & 0x00ffffff) : 0;
-	u32 alpha = (argc >= 5) ? (lua.getInt(5) << 24) : 0xff000000;
-	return init(parent, assetName, order, color | alpha);
 }
 
 bool
@@ -200,4 +135,63 @@ CKLBRenderBufferTask::init(CKLBTask* parent, const char* assetName, u32 order, u
 
 	renderingManager.addToRendering(renderState, order);
 	return regist(parent, P_UIAFTER);
+}
+
+bool
+CKLBRenderBufferTask::initScript(CLuaState& lua)
+{
+	int argc = lua.numArgs();
+	if (argc < 3) {
+		return false;
+	}
+
+	CKLBTask* parent = lua.isNil(1) ? NULL
+		: static_cast<CKLBTask*>(const_cast<void*>(lua.getScriptPtr(1)));
+	const char* assetName = lua.isNil(2) ? NULL : lua.getString(2);
+	if (assetName && !assetName[0]) {
+		assetName = NULL;
+	}
+	u32 order = lua.getInt(3);
+	u32 color = (argc >= 4) ? (lua.getInt(4) & 0x00ffffff) : 0;
+	u32 alpha = (argc >= 5) ? (lua.getInt(5) << 24) : 0xff000000;
+	return init(parent, assetName, order, color | alpha);
+}
+
+int
+CKLBRenderBufferTask::commandScript(CLuaState& lua)
+{
+	lua.retBool(false);
+	return 1;
+}
+
+CKLBRenderBufferTask*
+CKLBRenderBufferTask::create(CKLBTask* parent, const char* assetName,
+	u32 order, u32 clearColor)
+{
+	CKLBRenderBufferTask* task = KLBNEW(CKLBRenderBufferTask);
+	if (!task) {
+		return NULL;
+	}
+	if (!task->init(parent, assetName, order, clearColor)) {
+		KLBDELETE(task);
+		return NULL;
+	}
+	return task;
+}
+
+void
+CKLBRenderBufferTask::execute(u32 /*deltaT*/)
+{
+}
+
+void
+CKLBRenderBufferTask::die()
+{
+	releaseResources();
+}
+
+u32
+CKLBRenderBufferTask::getClassID()
+{
+	return 0x00090055;
 }

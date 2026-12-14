@@ -67,12 +67,13 @@ public:
 	virtual bool stillScrolling ()                      = 0;
 
 	// Optional hooks for scroll managers which track direct touch interaction.
-	// The standard managers inherit these no-op implementations; kinetic
-	// managers use them to seed, update, and finish their physics state.
-	virtual void setScrollEnable        (bool /*enable*/)    {}
-	virtual void setScrollPhysicsInit   (int /*position*/)   {}
-	virtual void setScrollPhysicsTarget (int /*position*/)   {}
-	virtual void onScrollDragEnd        (int /*position*/)   {}
+	// The standard managers inherit the no-op implementations in
+	// CKLBScrollBarIF.cpp; kinetic managers use them to seed, update, and
+	// finish their physics state.
+	virtual void setScrollEnable        (bool enable);
+	virtual void setScrollPhysicsInit   (int position);
+	virtual void setScrollPhysicsTarget (int position);
+	virtual void onScrollDragEnd        (int position);
 protected:
 	float loopRound(float pos);
 

@@ -30,7 +30,7 @@ protected:
 	virtual ~CKLBUIScale9Btn();
 
 public:
-	virtual u32 getClassID();
+	virtual u32 getClassID() { return CLS_KLBUISCALE9BTN; }
 	virtual void setPriority(u32 renderPriority);
 	virtual void replaceAsset(const char* sourceName, CKLBAsset* replacement);
 	virtual bool init(u32 priority);
@@ -43,7 +43,7 @@ private:
 	void setTextAlign(u16 align);
 	void setFont(const char* fontName, u16 fontSize, u32 color);
 	void setTextColor(u32 color);
-	void setTextShadow(u32 color, s8 offsetX, s8 offsetY, float blur, u32 shadowEnabled);
+	void setTextShadow(u32 color, s32 offsetX, s32 offsetY, float blur, u32 shadowEnabled);
 	bool rebuildText();
 	bool rebuildTextInternal();
 

@@ -85,7 +85,7 @@ public:
 	inline
 	bool getVisible()	{ return m_visible; }
 
-	virtual void onResume();
+	virtual void onResume() {}
 
 	inline virtual
 	void setVisible(bool visible) {
@@ -170,7 +170,7 @@ protected:
 	}
 	inline void  set_phase	(TASK_PHASE phase = P_NORMAL) { m_phase = phase; }
 	virtual bool initUI		(CLuaState& lua) = 0;
-	virtual bool initUISecondary(CLuaState& lua);
+	virtual bool initUISecondary(CLuaState& /*lua*/) { return true; }
 	virtual int  commandUI	(CLuaState& lua, int argc, int cmd);
 	virtual void execute	(u32 deltaT) = 0;
 	virtual void dieUI		() = 0;
@@ -179,7 +179,6 @@ protected:
 
 	bool setupNode();
 	bool registUI(CKLBUITask * pParent, bool result, CKLBTask * pRegParent = 0);
-	const char ** replaceAssets(CLuaState& lua, int pos, int * retcnt);
 
 	enum {
 		PRG_ALPHA,

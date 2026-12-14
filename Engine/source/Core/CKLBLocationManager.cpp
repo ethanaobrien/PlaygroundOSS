@@ -35,12 +35,6 @@ static CKLBTaskFactory<CKLBLocationManager> factory(
 
 ILocationManager* ILocationManager::s_instance = NULL;
 
-ILocationManager*
-ILocationManager::getInstance()
-{
-	return s_instance;
-}
-
 void
 ILocationManager::release()
 {
@@ -48,38 +42,10 @@ ILocationManager::release()
 	s_instance = NULL;
 }
 
-CKLBLocationManager::CKLBLocationManager()
-: CKLBLuaTask()
-, m_events()
-, m_locationService(NULL)
+ILocationManager*
+ILocationManager::getInstance()
 {
-	memset(m_commands, 0, sizeof(m_commands));
-	m_commands[LM_REQUIRE_LOC]           = &CKLBLocationManager::cmd_requireLocation;
-	m_commands[LM_GET_PERMISSION_STATUS] = &CKLBLocationManager::cmd_getPermissionStatus;
-	m_commands[LM_REQUIRE_PERMISSION]    = &CKLBLocationManager::cmd_requirePermission;
-	m_commands[LM_STOP_LOC]              = &CKLBLocationManager::cmd_stopLocation;
-	m_locationService = ILocationManager::create(this);
-}
-
-CKLBLocationManager::~CKLBLocationManager()
-{
-	ILocationManager::release();
-}
-
-CKLBLocationManager::LocationEvent::LocationEvent(u32 callbackIndex,
-	double eventLatitude, double eventLongitude, int eventParameter,
-	const char* eventMessage)
-: index(callbackIndex)
-, latitude(eventLatitude)
-, longitude(eventLongitude)
-, parameter(eventParameter)
-, message(eventMessage ? CKLBUtility::copyString(eventMessage) : NULL)
-{
-}
-
-CKLBLocationManager::LocationEvent::~LocationEvent()
-{
-	KLBDELETEA(message);
+	return s_instance;
 }
 
 void
@@ -98,6 +64,68 @@ CKLBLocationManager::queueLocationEvent(u32 callbackIndex, int parameter,
 	LocationEvent* event = KLBNEWC(LocationEvent,
 		(callbackIndex, latitude, longitude, parameter, message));
 	m_events.push_back(event);
+}
+
+CKLBLocationManager::LocationEvent::LocationEvent(u32 callbackIndex,
+	double eventLatitude, double eventLongitude, int eventParameter,
+	const char* eventMessage)
+: index(callbackIndex)
+, latitude(eventLatitude)
+, longitude(eventLongitude)
+, parameter(eventParameter)
+, message(eventMessage ? CKLBUtility::copyString(eventMessage) : NULL)
+{
+}
+
+CKLBLocationManager::LocationEvent::~LocationEvent()
+{
+	KLBDELETEA(message);
+}
+
+CKLBLocationManager::CKLBLocationManager()
+: CKLBLuaTask()
+, m_events()
+, m_locationService(NULL)
+{
+	memset(m_commands, 0, sizeof(m_commands));
+	m_commands[LM_REQUIRE_LOC]           = &CKLBLocationManager::cmd_requireLocation;
+	m_commands[LM_GET_PERMISSION_STATUS] = &CKLBLocationManager::cmd_getPermissionStatus;
+	m_commands[LM_REQUIRE_PERMISSION]    = &CKLBLocationManager::cmd_requirePermission;
+	m_commands[LM_STOP_LOC]              = &CKLBLocationManager::cmd_stopLocation;
+	m_locationService = ILocationManager::create(this);
+}
+
+int
+CKLBLocationManager::cmd_requireLocation(CLuaState& /*lua*/)
+{
+	m_locationService->requireLocation();
+	return 0;
+}
+
+int
+CKLBLocationManager::cmd_getPermissionStatus(CLuaState& lua)
+{
+	lua.retInt(m_locationService->getPermissionStatus());
+	return 1;
+}
+
+int
+CKLBLocationManager::cmd_requirePermission(CLuaState& /*lua*/)
+{
+	m_locationService->requirePermission();
+	return 0;
+}
+
+int
+CKLBLocationManager::cmd_stopLocation(CLuaState& lua)
+{
+	lua.retBool(m_locationService->stopLocation());
+	return 1;
+}
+
+CKLBLocationManager::~CKLBLocationManager()
+{
+	ILocationManager::release();
 }
 
 u32
@@ -151,32 +179,4 @@ CKLBLocationManager::commandScript(CLuaState& lua)
 	int command = lua.getInt(2);
 	klb_assertNull((u32)command < 4, "Invalid Arguments");
 	return (this->*m_commands[command])(lua);
-}
-
-int
-CKLBLocationManager::cmd_requireLocation(CLuaState& /*lua*/)
-{
-	m_locationService->requireLocation();
-	return 0;
-}
-
-int
-CKLBLocationManager::cmd_getPermissionStatus(CLuaState& lua)
-{
-	lua.retInt(m_locationService->getPermissionStatus());
-	return 1;
-}
-
-int
-CKLBLocationManager::cmd_requirePermission(CLuaState& /*lua*/)
-{
-	m_locationService->requirePermission();
-	return 0;
-}
-
-int
-CKLBLocationManager::cmd_stopLocation(CLuaState& lua)
-{
-	lua.retBool(m_locationService->stopLocation());
-	return 1;
 }

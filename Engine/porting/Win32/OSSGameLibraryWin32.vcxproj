@@ -1274,7 +1274,7 @@
     <ClCompile Include="..\..\libs\minizip\mztools.c" />
     <ClCompile Include="..\..\libs\minizip\unzip.c" />
     <ClCompile Include="..\..\libs\sha1\hash_sha1.c" />
-    <ClCompile Include="..\..\libs\SQLite\sqlite3.c" />
+    <ClCompile Include="..\..\libs\SQLite\sqlite3.cpp" />
     <ClCompile Include="..\..\libs\utf8_converter\utf8.c" />
     <ClCompile Include="..\..\source\Animation\CKLBNodeVirtualDocument.cpp" />
     <ClCompile Include="..\..\source\Animation\CKLBScoreNode.cpp" />
@@ -1316,7 +1316,6 @@
     <ClCompile Include="..\..\source\Core\DebugTracker.cpp" />
     <ClCompile Include="..\..\source\Core\Dictionnary.cpp" />
     <ClCompile Include="..\..\source\Core\encryptFile.cpp" />
-    <ClCompile Include="..\..\source\Core\encryptFileAlgorithms.cpp" />
     <ClCompile Include="..\..\source\Core\ITmpFile.cpp" />
     <ClCompile Include="..\..\source\Database\CKLBDatabase.cpp" />
     <ClCompile Include="..\..\source\Database\CKLBLanguageDatabase.cpp" />

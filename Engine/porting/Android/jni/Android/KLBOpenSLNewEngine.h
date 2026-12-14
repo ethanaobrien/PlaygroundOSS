@@ -111,7 +111,6 @@ public:
 	void setMasterVolume(float volume);
 	void setAssetVolume(float volume, bool notifyPlayer);
 	void setChannelVolume(float volume);
-	void releaseStagingBuffer();
 	void initialize(KLBOpenSLNewSoundAsset* asset);
 	void pause(s32 duration, float targetVolume);
 	void resume(u32 msec, float targetVolume);
@@ -172,7 +171,7 @@ private:
 	u64				m_fadeStartTime;
 	volatile s32			m_lifecycleState;
 	s32				m_playbackMode;
-	s32				m_loopStart;
+	volatile s32			m_loopStart;
 	s32				m_loopEnd;
 	s16				m_state;
 	u16				m_pendingCommands;
@@ -193,7 +192,7 @@ private:
 	PlaybackBufferState		m_primaryBufferState;
 	PlaybackBufferState		m_secondaryBufferState;
 	PlaybackBufferState* volatile	m_bufferState;
-	s16*				m_currentPcmBuffer;
+	const s16*			m_currentPcmBuffer;
 	u8*				m_stagingBuffer;
 	bool				m_reusable;
 	u32				m_refillOffset;
@@ -223,7 +222,6 @@ public:
 
 	virtual void beginAudioFrame(bool processing);
 	virtual void endAudioFrame();
-	virtual void terminate();
 	virtual bool init();
 	virtual void shutdown();
 	virtual void releaseAudio(void* handle);
@@ -240,7 +238,6 @@ public:
 	virtual void setFormAudioVolume(void* handle, float volume, bool lockHeld);
 	virtual void setAudioLoop(void* handle, s32 start, s32 end);
 	virtual void* loadAudio(const char* path, bool isSE, s32 mode, s32 option);
-	virtual bool preLoad(void* handle);
 	virtual bool playAudio(void* handle, s32 msec, float targetVolume, float startVolume);
 	virtual void stopAudio(void* handle, bool lockHeld, float targetVolume, u32 msec);
 	virtual void onActivityPause();

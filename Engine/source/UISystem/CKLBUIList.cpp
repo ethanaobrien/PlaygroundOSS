@@ -175,15 +175,6 @@ static IFactory::DEFCMD cmd[] = {
 
 	{ "UI_LIST_SET_DRAGMINDISTANCE",	UI_LIST_SET_DRAGMINDISTANCE },
 	{ "UI_LIST_EVENT_CLIPRECT",			UI_LIST_EVENT_CLIPRECT },
-	{ "UI_LIST_SET_TEMPLATE",			UI_LIST_SET_TEMPLATE },
-	{ "UI_LIST_GET_DYNAMICIDSTRING",	UI_LIST_GET_DYNAMICIDSTRING },
-	{ "UI_LIST_SET_DYNAMICMARGIN",		UI_LIST_SET_DYNAMICMARGIN },
-	{ "UI_LIST_HIDE_SCROLLBAR",			UI_LIST_HIDE_SCROLLBAR },
-	{ "UI_LIST_SHOW_SCROLLBAR",			UI_LIST_SHOW_SCROLLBAR },
-	{ "UI_LIST_SET_DRAG_CALLBACK",		UI_LIST_SET_DRAG_CALLBACK },
-	{ "UI_LIST_IS_ACTIVE_ITEM",			UI_LIST_IS_ACTIVE_ITEM },
-	{ "UI_LIST_SET_ITEM_UPDATE_CALLBACK", UI_LIST_SET_ITEM_UPDATE_CALLBACK },
-	{ "UI_LIST_BAR_ENABLE_SHOW_UPDATE",	UI_LIST_BAR_ENABLE_SHOW_UPDATE },
 
 	{ "LIST_VIEW_TOP",					LIST_VIEW_TOP },
 	{ "LIST_VIEW_CENTER",				LIST_VIEW_CENTER },
@@ -199,6 +190,15 @@ static IFactory::DEFCMD cmd[] = {
 
 	{ "LIST_ITEM_NORMAL",				CKLBUIList::LIST_ITEM_NORMAL },
 	{ "LIST_ITEM_DYNAMIC",				CKLBUIList::LIST_ITEM_DYNAMIC },
+	{ "UI_LIST_SET_TEMPLATE",			UI_LIST_SET_TEMPLATE },
+	{ "UI_LIST_GET_DYNAMICIDSTRING",	UI_LIST_GET_DYNAMICIDSTRING },
+	{ "UI_LIST_SET_DYNAMICMARGIN",		UI_LIST_SET_DYNAMICMARGIN },
+	{ "UI_LIST_HIDE_SCROLLBAR",			UI_LIST_HIDE_SCROLLBAR },
+	{ "UI_LIST_SHOW_SCROLLBAR",			UI_LIST_SHOW_SCROLLBAR },
+	{ "UI_LIST_SET_DRAG_CALLBACK",		UI_LIST_SET_DRAG_CALLBACK },
+	{ "UI_LIST_IS_ACTIVE_ITEM",			UI_LIST_IS_ACTIVE_ITEM },
+	{ "UI_LIST_SET_ITEM_UPDATE_CALLBACK", UI_LIST_SET_ITEM_UPDATE_CALLBACK },
+	{ "UI_LIST_BAR_ENABLE_SHOW_UPDATE",	UI_LIST_BAR_ENABLE_SHOW_UPDATE },
 
 	{0, 0}
 };
@@ -275,8 +275,6 @@ CKLBListDrag::callback(PAD_ITEM::TYPE type, int tap_x, int tap_y, int mv_x, int 
 	return outsideClip;
 }
 
-
-
 CKLBUIList::CKLBUIList()
 : CKLBUITask            (CKLBTask::P_MENU)
 , m_eventClipRect       (false)
@@ -325,57 +323,6 @@ CKLBUIList::CKLBUIList()
 	m_dataSourceSubscription.configure(dataSourceUpdateCallback, this);
 }
 
-void
-CKLBUIList::dataSourceUpdateCallback(void* context, s64 afterRecordID, s64 firstRecordID, u32 recordCount)
-{
-	static_cast<CKLBUIList*>(context)->dataSourceUpdate(afterRecordID, firstRecordID, recordCount);
-}
-
-void
-CKLBUIList::dataSourceUpdate(s64 afterRecordID, s64 firstRecordID, u32 recordCount)
-{
-	BaseRealDataProducer* source = m_dataSourceSubscription.m_notifier->getDataSource();
-	LISTITEM* posItem = NULL;
-	int itemPos = 0;
-
-	if(afterRecordID == BaseRealDataProducer::APPEND_RECORD_ID) {
-		posItem = m_lstBegin;
-	} else if(afterRecordID != BaseRealDataProducer::INVALID_RECORD_ID) {
-		posItem = getItemByID(afterRecordID);
-	}
-	if(posItem) {
-		itemPos = posItem->pos;
-	}
-
-	CKLBCompositeAsset* templateAsset = m_templateAsset;
-	klb_assert(templateAsset, "Template Asset is not binded");
-	int step = m_vertical ? templateAsset->get_height() : templateAsset->get_width();
-	if(firstRecordID != BaseRealDataProducer::INVALID_RECORD_ID) {
-		int keyFieldIndex = source->getKeyFieldIndex();
-		bool result = true;
-		int addLen = 0;
-
-		do {
-			s64 itemID = firstRecordID;
-			if(keyFieldIndex >= 0) {
-				itemID = source->getAsInt(keyFieldIndex);
-			}
-			result = result && itemInsert(posItem, step, NULL, 0, itemID, templateAsset, source);
-			addLen += step;
-			firstRecordID = source->moveNextRecord();
-			if(firstRecordID == BaseRealDataProducer::INVALID_RECORD_ID) {
-				break;
-			}
-
-		} while(--recordCount);
-
-		if(-m_scrollPos >= itemPos) {
-			m_scrollPos -= addLen;
-		}
-		m_itemUpdate = true;
-	}
-}
-
 CKLBUIList::~CKLBUIList() 
 {
 }
@@ -385,7 +332,6 @@ CKLBUIList::getClassID()
 {
 	return CLS_KLBUILIST;
 }
-
 
 CKLBUIList *
 CKLBUIList::create(CKLBUITask * pParent, CKLBNode * pNode,
@@ -555,6 +501,68 @@ CKLBUIList::initCore(u32 base_order, u32 max_order,
 	REFRESH_B;
 
 	return true;
+}
+
+void
+CKLBUIList::dataSourceUpdateCallback(void* context, s64 afterRecordID, s64 firstRecordID, u32 recordCount)
+{
+	static_cast<CKLBUIList*>(context)->dataSourceUpdate(afterRecordID, firstRecordID, recordCount);
+}
+
+void
+CKLBUIList::dataSourceUpdate(s64 afterRecordID, s64 firstRecordID, u32 recordCount)
+{
+	BaseRealDataProducer* source = m_dataSourceSubscription.m_notifier->getDataSource();
+	LISTITEM* posItem = NULL;
+	int itemPos = 0;
+
+	if(afterRecordID == BaseRealDataProducer::APPEND_RECORD_ID) {
+		posItem = m_lstBegin;
+	} else if(afterRecordID != BaseRealDataProducer::INVALID_RECORD_ID) {
+		posItem = getItemByID(afterRecordID);
+	}
+	if(posItem) {
+		itemPos = posItem->pos;
+	}
+
+	CKLBCompositeAsset* templateAsset = m_templateAsset;
+	klb_assert(templateAsset, "Template Asset is not binded");
+	int step = m_vertical ? templateAsset->get_height() : templateAsset->get_width();
+	if(firstRecordID != BaseRealDataProducer::INVALID_RECORD_ID) {
+		int keyFieldIndex = source->getKeyFieldIndex();
+		bool result = true;
+		int addLen = 0;
+
+		do {
+			s64 itemID = firstRecordID;
+			if(keyFieldIndex >= 0) {
+				itemID = source->getAsInt(keyFieldIndex);
+			}
+			result = result && itemInsert(posItem, step, NULL, 0, itemID, templateAsset, source);
+			addLen += step;
+			firstRecordID = source->moveNextRecord();
+			if(firstRecordID == BaseRealDataProducer::INVALID_RECORD_ID) {
+				break;
+			}
+
+		} while(--recordCount);
+
+		if(-m_scrollPos >= itemPos) {
+			m_scrollPos -= addLen;
+		}
+		m_itemUpdate = true;
+	}
+}
+
+void
+CKLBUIList::bindDataTask(CKLBDataTask* dataTask)
+{
+	m_dataSourceSubscription.setNotifier(true, dataTask);
+	itemCleanUp();
+
+	BaseRealDataProducer* source = dataTask->getDataSource();
+	s64 firstRecordID = source->selectRecord(BaseRealDataProducer::APPEND_RECORD_ID);
+	dataSourceUpdate(BaseRealDataProducer::INVALID_RECORD_ID, firstRecordID, 999999999);
 }
 
 
@@ -877,17 +885,6 @@ CKLBUIList::cmdSetItemMode(int mode, const char* dynamicCallback)
 	return bResult;
 }
 
-void
-CKLBUIList::bindDataTask(CKLBDataTask* dataTask)
-{
-	m_dataSourceSubscription.setNotifier(true, dataTask);
-	itemCleanUp();
-
-	BaseRealDataProducer* source = dataTask->getDataSource();
-	s64 firstRecordID = source->selectRecord(BaseRealDataProducer::APPEND_RECORD_ID);
-	dataSourceUpdate(BaseRealDataProducer::INVALID_RECORD_ID, firstRecordID, 999999999);
-}
-
 bool
 CKLBUIList::cmdAddRecords(int insIdx, const char* tpform, size_t sizeTemplate, const char* dbrecs, size_t sizeDBRec, int step)
 {
@@ -1174,6 +1171,19 @@ int
 CKLBUIList::cmdGetItemCount(CLuaState& lua, int /*argc*/) 
 {
 	lua.retInt(m_itemCnt);
+	return 1;
+}
+
+int
+CKLBUIList::cmdSetDynamicMargin(CLuaState& lua, int argc)
+{
+	if(argc == 4) {
+		m_dynamicMarginTop = -lua.getInt(3);
+		m_dynamicMarginBottom = lua.getInt(4);
+		m_itemUpdate = true;
+		m_posUpdate = true;
+	}
+	lua.retBool(argc == 4);
 	return 1;
 }
 
@@ -1740,19 +1750,6 @@ CKLBUIList::commandUI(CLuaState& lua, int argc, int cmd)
 	return ret;
 }
 
-int
-CKLBUIList::cmdSetDynamicMargin(CLuaState& lua, int argc)
-{
-	if(argc == 4) {
-		m_dynamicMarginTop = -lua.getInt(3);
-		m_dynamicMarginBottom = lua.getInt(4);
-		m_itemUpdate = true;
-		m_posUpdate = true;
-	}
-	lua.retBool(argc == 4);
-	return 1;
-}
-
 void
 CKLBUIList::updateEnable()
 {
@@ -1865,6 +1862,31 @@ CKLBUIList::execute(u32 deltaT)
 		}
 	}
 	m_deferredDragRelease = deferredDragRelease;
+}
+
+void
+CKLBUIList::itemCleanUp(bool kill_child)
+{
+	LISTITEM * pItem = m_killBegin;
+	while(pItem) {
+		LISTITEM * pNext = pItem->next;
+		delete_item(pItem, kill_child);
+		pItem = pNext;
+	}
+	m_killBegin = m_killEnd = NULL;
+}
+
+void
+CKLBUIList::itemCleanUp()
+{
+	itemCleanUp(false);
+
+	LISTITEM * pItem = m_lstBegin;
+	while(pItem) {
+		LISTITEM * pNext = pItem->next;
+		delete_item(pItem, false);
+		pItem = pNext;
+	}
 }
 
 void
@@ -2288,31 +2310,6 @@ CKLBUIList::itemDelete(LISTITEM * posItem)
 	m_itemUpdate = true;
 	// itemRealloc();
 	m_itemCnt--;
-}
-
-void
-CKLBUIList::itemCleanUp()
-{
-	itemCleanUp(false);
-
-	LISTITEM * pItem = m_lstBegin;
-	while(pItem) {
-		LISTITEM * pNext = pItem->next;
-		delete_item(pItem, false);
-		pItem = pNext;
-	}
-}
-
-void
-CKLBUIList::itemCleanUp(bool kill_child)
-{
-	LISTITEM * pItem = m_killBegin;
-	while(pItem) {
-		LISTITEM * pNext = pItem->next;
-		delete_item(pItem, kill_child);
-		pItem = pNext;
-	}
-	m_killBegin = m_killEnd = NULL;
 }
 
 void 

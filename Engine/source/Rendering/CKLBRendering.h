@@ -379,8 +379,8 @@ SRenderState*	getTextState			()	        { return &textState; }
 		switch(state) {
 		case 0: m_defaultSpriteState = &alphaState;			break;
 		case 1: m_defaultSpriteState = &additiveState;		break;
-		case 2: m_defaultSpriteState = &subtractiveState;	break;
-		case 3: m_defaultSpriteState = &additiveAlphaState;	break;
+		case 2: m_defaultSpriteState = &additiveAlphaState;	break;
+		case 3: m_defaultSpriteState = &subtractiveState;	break;
 		default:										break;
 		}
 	}

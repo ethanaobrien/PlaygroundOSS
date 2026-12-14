@@ -28,21 +28,6 @@
 
 bool KLBCreateDirectories(const char * path);
 
-CAndroidWriteFileStream::CAndroidWriteFileStream(bool encrypt)
-: m_decrypter(0)
-, m_fullpath(0)
-, m_encrypt(encrypt)
-, m_fp(0)
-, m_eStat(CLOSED)
-{}
-
-CAndroidWriteFileStream::~CAndroidWriteFileStream()
-{
-    if(m_fp) fclose(m_fp);
-    m_eStat = CLOSED;
-    delete [] m_fullpath;
-}
-
 CAndroidWriteFileStream *
 CAndroidWriteFileStream::openStream(const char * path, bool encrypt)
 {
@@ -75,6 +60,21 @@ CAndroidWriteFileStream::openStream(const char * path, bool encrypt)
     pStream->m_decrypter.decryptSetup((const u8 *)path, header, &headerSize);
     pStream->m_decrypter.finishSetup(header + 4, 0);
     return pStream;
+}
+
+CAndroidWriteFileStream::CAndroidWriteFileStream(bool encrypt)
+: m_decrypter(0)
+, m_fullpath(0)
+, m_encrypt(encrypt)
+, m_fp(0)
+, m_eStat(CLOSED)
+{}
+
+CAndroidWriteFileStream::~CAndroidWriteFileStream()
+{
+    if(m_fp) fclose(m_fp);
+    m_eStat = CLOSED;
+    delete [] m_fullpath;
 }
 
 IWriteStream::ESTATUS

@@ -61,9 +61,24 @@ INotificationManager::release()
 	s_instance = NULL;
 }
 
-CKLBNotificationManager::~CKLBNotificationManager()
+void
+INotificationManager::notify(u32 callbackIndex, int parameter,
+	const char* message)
 {
-	INotificationManager::release();
+	m_owner->queueNotification(callbackIndex, parameter, message);
+}
+
+CKLBNotificationManager::NotificationEvent::NotificationEvent(
+	u32 callbackIndex, int eventParameter, const char* eventMessage)
+: index(callbackIndex)
+, parameter(eventParameter)
+, message(eventMessage ? CKLBUtility::copyString(eventMessage) : NULL)
+{
+}
+
+CKLBNotificationManager::NotificationEvent::~NotificationEvent()
+{
+	KLBDELETEA(message);
 }
 
 CKLBNotificationManager::CKLBNotificationManager()
@@ -86,29 +101,9 @@ CKLBNotificationManager::CKLBNotificationManager()
 	m_notificationService = INotificationManager::create(this);
 }
 
-CKLBNotificationManager::NotificationEvent::NotificationEvent(
-	u32 callbackIndex, int eventParameter, const char* eventMessage)
-: index(callbackIndex)
-, parameter(eventParameter)
-, message(eventMessage ? CKLBUtility::copyString(eventMessage) : NULL)
+CKLBNotificationManager::~CKLBNotificationManager()
 {
-}
-
-CKLBNotificationManager::NotificationEvent::~NotificationEvent()
-{
-	KLBDELETEA(message);
-}
-
-void
-CKLBNotificationManager::queueNotification(u32 callbackIndex, int parameter,
-	const char* message)
-{
-	klb_assertNull(callbackIndex < 3,
-		"CKLBLocationManager : Invalid callback index");
-
-	NotificationEvent* event = KLBNEWC(NotificationEvent,
-		(callbackIndex, parameter, message));
-	m_events.push_back(event);
+	INotificationManager::release();
 }
 
 u32
@@ -127,6 +122,53 @@ CKLBNotificationManager::initScript(CLuaState& lua)
 	m_callbacks[2] = CKLBUtility::copyString(lua.getString(3));
 
 	return regist(NULL, P_NORMAL);
+}
+
+void
+CKLBNotificationManager::die()
+{
+	KLBDELETEA(m_callbacks[0]);
+	KLBDELETEA(m_callbacks[1]);
+	KLBDELETEA(m_callbacks[2]);
+}
+
+void
+CKLBNotificationManager::execute(u32 /*deltaT*/)
+{
+	while(!m_events.empty()) {
+		NotificationEvent* event = m_events.front();
+		m_events.pop_front();
+
+		klb_assertNull((u32)event->index < 3,
+			"CKLBNotificationManager : Invalid Callback index");
+
+		const char* callback = m_callbacks[event->index];
+		CKLBScriptEnv::getInstance().call_notificationEvent(
+			callback, event->parameter, event->message);
+		KLBDELETE(event);
+	}
+}
+
+int
+CKLBNotificationManager::commandScript(CLuaState& lua)
+{
+	klb_assertNull(lua.numArgs() > 1, "CMD index is required !");
+
+	int command = lua.getInt(2);
+	klb_assertNull((u32)command < 5, "Invalid Arguments");
+	return (this->*m_commands[command])(lua);
+}
+
+void
+CKLBNotificationManager::queueNotification(u32 callbackIndex, int parameter,
+	const char* message)
+{
+	klb_assertNull(callbackIndex < 3,
+		"CKLBLocationManager : Invalid callback index");
+
+	NotificationEvent* event = KLBNEWC(NotificationEvent,
+		(callbackIndex, parameter, message));
+	m_events.push_back(event);
 }
 
 int
@@ -193,39 +235,4 @@ CKLBNotificationManager::cmd_getRemoteToken(CLuaState& lua)
 	lua.retString(buffer);
 	KLBDELETEA(buffer);
 	return 1;
-}
-
-void
-CKLBNotificationManager::execute(u32 /*deltaT*/)
-{
-	while(!m_events.empty()) {
-		NotificationEvent* event = m_events.front();
-		m_events.pop_front();
-
-		klb_assertNull((u32)event->index < 3,
-			"CKLBNotificationManager : Invalid Callback index");
-
-		const char* callback = m_callbacks[event->index];
-		CKLBScriptEnv::getInstance().call_notificationEvent(
-			callback, event->parameter, event->message);
-		KLBDELETE(event);
-	}
-}
-
-int
-CKLBNotificationManager::commandScript(CLuaState& lua)
-{
-	klb_assertNull(lua.numArgs() > 1, "CMD index is required !");
-
-	int command = lua.getInt(2);
-	klb_assertNull((u32)command < 5, "Invalid Arguments");
-	return (this->*m_commands[command])(lua);
-}
-
-void
-CKLBNotificationManager::die()
-{
-	KLBDELETEA(m_callbacks[0]);
-	KLBDELETEA(m_callbacks[1]);
-	KLBDELETEA(m_callbacks[2]);
 }

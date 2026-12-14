@@ -80,14 +80,13 @@ CKLBLuaLibFONT::addLibrary()
 }
 
 CKLBLuaLibFONT::FONTOBJ *
-CKLBLuaLibFONT::create_native_font(int size, int type)
+CKLBLuaLibFONT::create_font(int size, const char * fontname)
 {
 	IPlatformRequest& pForm = CPFInterface::getInstance().platform();
-	pForm.setNativeFont(true);
-	void * font = pForm.getFont(size, NULL, type);
+	void * font = pForm.getFont(size, fontname, 3);
 	FONTOBJ * fontobj = (!font) ? NULL : KLBNEW(FONTOBJ);
 	if(fontobj) {
-		fontobj->native = true;
+		fontobj->native = false;
 		fontobj->font = font;
 		fontobj->size = size;
 		fontobj->prev = ms_end;
@@ -103,13 +102,14 @@ CKLBLuaLibFONT::create_native_font(int size, int type)
 }
 
 CKLBLuaLibFONT::FONTOBJ *
-CKLBLuaLibFONT::create_font(int size, const char * fontname)
+CKLBLuaLibFONT::create_native_font(int size, int type)
 {
 	IPlatformRequest& pForm = CPFInterface::getInstance().platform();
-	void * font = pForm.getFont(size, fontname, 3);
+	pForm.setNativeFont(true);
+	void * font = pForm.getFont(size, NULL, type);
 	FONTOBJ * fontobj = (!font) ? NULL : KLBNEW(FONTOBJ);
 	if(fontobj) {
-		fontobj->native = false;
+		fontobj->native = true;
 		fontobj->font = font;
 		fontobj->size = size;
 		fontobj->prev = ms_end;
@@ -269,11 +269,11 @@ CKLBLuaLibFONT::luaGetTextInfo(lua_State * L)
 	lua.tableNew();
 	if(!fontobj) {
 		lua.retString("width");
-		lua.retDouble(-1.0);
+		lua.retDouble(1.0);
 		lua.tableSet();
 
 		lua.retString("height");
-		lua.retDouble(-1.0);
+		lua.retDouble(1.0);
 		lua.tableSet();
 
 		lua.retString("ascent");
@@ -289,7 +289,7 @@ CKLBLuaLibFONT::luaGetTextInfo(lua_State * L)
 		lua.tableSet();
 
 		lua.retString("bottom");
-		lua.retDouble(-1.0);
+		lua.retDouble(1.0);
 		lua.tableSet();
 		return 1;
 	}

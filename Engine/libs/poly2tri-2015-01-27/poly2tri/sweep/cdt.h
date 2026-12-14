@@ -84,21 +84,6 @@ public:
    */
   std::vector<Triangle*> GetTriangles();
 
-  const std::vector<Triangle*>& GetTrianglesRef() const
-  {
-    return sweep_context_->GetTrianglesRef();
-  }
-
-  SweepContext* GetSweepContext() const
-  {
-    return sweep_context_;
-  }
-
-  Sweep* GetSweep() const
-  {
-    return sweep_;
-  }
-
   /**
    * Get triangle map
    */

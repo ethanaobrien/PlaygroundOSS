@@ -43,27 +43,27 @@ int
 CKLBLuaLibCRYPTO::luaPublicEncrypt(lua_State* L)
 {
 	CLuaState lua(L);
-	if (lua.numArgs() == 1) {
-		size_t inputLength;
-		const char* input = lua.getString(1, &inputLength);
-		unsigned char output[1000];
-		int result = CPFInterface::getInstance().platform().publicKeyEncrypt(
-			reinterpret_cast<unsigned char*>(const_cast<char*>(input)),
-			inputLength, output, sizeof(output));
-		if (result > 0) {
-			lua.retString(reinterpret_cast<const char*>(output), result);
-			return 1;
-		}
-
-		char error[1000];
-		sprintf(error, "public_encrypt: error in publicKeyEncrypt %d", result);
+	if (lua.numArgs() != 1) {
 		lua.retBool(false);
-		lua.retString(error);
+		lua.retString("public_encrypt: invalid args");
 		return 2;
 	}
 
+	size_t inputLength;
+	const char* input = lua.getString(1, &inputLength);
+	unsigned char output[1000];
+	int result = CPFInterface::getInstance().platform().publicKeyEncrypt(
+		reinterpret_cast<unsigned char*>(const_cast<char*>(input)),
+		inputLength, output, sizeof(output));
+	if (result > 0) {
+		lua.retString(reinterpret_cast<const char*>(output), result);
+		return 1;
+	}
+
+	char error[1000];
+	sprintf(error, "public_encrypt: error in publicKeyEncrypt %d", result);
 	lua.retBool(false);
-	lua.retString("public_encrypt: invalid args");
+	lua.retString(error);
 	return 2;
 }
 
@@ -145,12 +145,20 @@ CKLBLuaLibCRYPTO::luaEncryptAES128CBC(lua_State* L)
 {
 	CLuaState lua(L);
 	int returnCount;
-	if (lua.numArgs() == 2) {
+	if (lua.numArgs() != 2) {
+		lua.retBool(false);
+		returnCount = 2;
+		lua.retString("encrypt_aes_128_cbc: invalid args");
+	} else {
 		size_t inputLength;
 		size_t keyLength;
 		const char* input = lua.getString(1, &inputLength);
 		const char* key = lua.getString(2, &keyLength);
-		if (key && input) {
+		if (!key || !input) {
+			lua.retBool(false);
+			returnCount = 2;
+			lua.retString("encrypt_aes_128_cbc: invalid args");
+		} else {
 			int outputCapacity = static_cast<int>(inputLength) + 100;
 			unsigned char* output = KLBNEWA(unsigned char, outputCapacity);
 			int result = CPFInterface::getInstance().platform().encryptAES128CBC(
@@ -167,15 +175,7 @@ CKLBLuaLibCRYPTO::luaEncryptAES128CBC(lua_State* L)
 				KLBDELETEA(output);
 				returnCount = 2;
 			}
-		} else {
-			lua.retBool(false);
-			returnCount = 2;
-			lua.retString("encrypt_aes_128_cbc: invalid args");
 		}
-	} else {
-		lua.retBool(false);
-		returnCount = 2;
-		lua.retString("encrypt_aes_128_cbc: invalid args");
 	}
 	return returnCount;
 }
@@ -185,12 +185,20 @@ CKLBLuaLibCRYPTO::luaDecryptAES128CBC(lua_State* L)
 {
 	CLuaState lua(L);
 	int returnCount;
-	if (lua.numArgs() == 2) {
+	if (lua.numArgs() != 2) {
+		lua.retBool(false);
+		returnCount = 2;
+		lua.retString("decrypt_aes_128_cbc: invalid args");
+	} else {
 		size_t inputLength;
 		size_t keyLength;
 		const char* input = lua.getString(1, &inputLength);
 		const char* key = lua.getString(2, &keyLength);
-		if (key && input) {
+		if (!key || !input) {
+			lua.retBool(false);
+			returnCount = 2;
+			lua.retString("decrypt_aes_128_cbc: invalid args");
+		} else {
 			int outputCapacity = static_cast<int>(inputLength) + 100;
 			unsigned char* output = KLBNEWA(unsigned char, outputCapacity);
 			int result = CPFInterface::getInstance().platform().decryptAES128CBC(
@@ -207,15 +215,7 @@ CKLBLuaLibCRYPTO::luaDecryptAES128CBC(lua_State* L)
 				KLBDELETEA(output);
 				returnCount = 2;
 			}
-		} else {
-			lua.retBool(false);
-			returnCount = 2;
-			lua.retString("decrypt_aes_128_cbc: invalid args");
 		}
-	} else {
-		lua.retBool(false);
-		returnCount = 2;
-		lua.retString("decrypt_aes_128_cbc: invalid args");
 	}
 	return returnCount;
 }

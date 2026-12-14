@@ -47,7 +47,7 @@ public:
 	static void remove_font		(FONTOBJ * fontobj);
 	static void cmdGetTextInfo	(const char* str, void* font, STextInfo* pReturnInfo) {
 		IPlatformRequest& pForm = CPFInterface::getInstance().platform();
-		pForm.getTextInfo(str, font, pReturnInfo);
+		pForm.getTextInfo(str, font, pReturnInfo, 1.0f, 1.0f);
 	}
 private:
 

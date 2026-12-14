@@ -111,8 +111,12 @@ void CKLBScoreNode::setComma(CKLBImageAsset* commaAsset, s32 width, s32 height, 
 	}
 }
 
-void CKLBScoreNode::setDotActive(u32 position) {
-	m_DotPosition = position;
+void CKLBScoreNode::setScoreInternal	(u64 score, bool /*animFirstTime*/)
+{
+	if (score != m_uiScore) {
+		m_uiScore       = score;
+		m_bScoreChange  = true;
+	}
 }
 
 void CKLBScoreNode::setScore(u64 value, bool animFirstTime) {
@@ -147,7 +151,7 @@ void CKLBScoreNode::setScoreFloat(double value, u32 dotPosition, bool animFirstT
 	}
 
 	value *= s_multiplier[dotPosition];
-	value += 0.5;
+	value += 0.01;
 
 	dotPosition = m_scoreLength - dotPosition;
 
@@ -327,12 +331,8 @@ void CKLBScoreNode::setExitAnimation	(s32 milliSecondsPlayTime, s32 timeShift, b
 	m_oldAnimated = (affected != 0);
 }
 
-void CKLBScoreNode::setScoreInternal	(u64 score, bool /*animFirstTime*/)
-{
-	if (score != m_uiScore) {
-		m_uiScore       = score;
-		m_bScoreChange  = true;
-	}
+inline void CKLBScoreNode::setDotActive(u32 position) {
+	m_DotPosition = position;
 }
 
 void CKLBScoreNode::update(u32 order) {
@@ -403,23 +403,9 @@ void CKLBScoreNode::update(u32 order) {
 		m_bScoreChange = false;
 		// Reset.
 		newScore[0 ] = 0;  //m_default; // 0fill���Ȃ��ꍇ�ł�A1���ڂ�0�͕\������B
-		newScore[1 ] = m_default;
-		newScore[2 ] = m_default;
-		newScore[3 ] = m_default;
-		newScore[4 ] = m_default;
-		newScore[5 ] = m_default;
-		newScore[6 ] = m_default;
-		newScore[7 ] = m_default;
-		newScore[8 ] = m_default;
-		newScore[9 ] = m_default;
-		newScore[10] = m_default;
-		newScore[11] = m_default;
-		newScore[12] = m_default;
-		newScore[13] = m_default;
-		newScore[14] = m_default;
-		newScore[15] = m_default;
-		newScore[16] = m_default;
-		newScore[17] = m_default;
+		for (int i = 1; i < __SCORE_LEN_MAX__; i++) {
+			newScore[i] = m_default;
+		}
 
 		// Split the 64-bit value into two nine-digit groups so each digit can
 		// be extracted using 32-bit arithmetic.
@@ -427,19 +413,19 @@ void CKLBScoreNode::update(u32 order) {
 		scoreGroup[1] = score / 1000000000ULL;
 		score %= 1000000000ULL;
 		scoreGroup[0] = score;
-		u8* digits = &newScore[9];
-		for (int group = 1; group >= 0; group--, digits -= 9) {
+		u8* digit = &newScore[17];
+		for (int group = 1; group >= 0; group--, digit -= 9) {
 			u32 part = scoreGroup[group];
 			if (part) {
-				while (part >= 100000000) {	part -= 100000000;	digits[8]++;	}
-				while (part >=  10000000) {	part -=  10000000;	digits[7]++;	}
-				while (part >=   1000000) {	part -=   1000000;	digits[6]++;	}
-				while (part >=    100000) {	part -=    100000;	digits[5]++;	}
-				while (part >=     10000) {	part -=     10000;	digits[4]++;	}
-				while (part >=      1000) {	part -=      1000;	digits[3]++;	}
-				while (part >=       100) {	part -=       100;	digits[2]++;	}
-				while (part >=        10) {	part -=        10;	digits[1]++;	}
-				while (part >=         1) {	part -=         1;	digits[0]++;	}
+				while (part >= 100000000) {	part -= 100000000;	digit[0]++;	}
+				while (part >=  10000000) {	part -=  10000000;	digit[-1]++;	}
+				while (part >=   1000000) {	part -=   1000000;	digit[-2]++;	}
+				while (part >=    100000) {	part -=    100000;	digit[-3]++;	}
+				while (part >=     10000) {	part -=     10000;	digit[-4]++;	}
+				while (part >=      1000) {	part -=      1000;	digit[-5]++;	}
+				while (part >=       100) {	part -=       100;	digit[-6]++;	}
+				while (part >=        10) {	part -=        10;	digit[-7]++;	}
+				while (part >=         1) {	part -=         1;	digit[-8]++;	}
 			}
 		}
 
@@ -512,11 +498,12 @@ void CKLBScoreNode::update(u32 order) {
 
 			if (commaCounter >= 2) {
 				commaCounter = 0;
-				if (commaIndex >= 0 && m_commaNode[commaIndex]) {
+				CKLBNode* pComma = m_commaNode[commaIndex];
+				if (commaIndex >= 0 && pComma) {
 					if (m_default && (newScore[n] == m_default)) {
-						m_commaNode[commaIndex]->setRender(NULL, 0);
+						pComma->setRender(NULL, 0);
 					} else {
-						m_commaNode[commaIndex]->setRender(m_commaSprite[commaIndex], 0);
+						pComma->setRender(m_commaSprite[commaIndex], 0);
 					}
 					commaIndex--;
 				}

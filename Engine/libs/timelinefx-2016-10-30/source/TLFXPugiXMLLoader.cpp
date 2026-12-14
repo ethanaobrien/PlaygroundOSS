@@ -8,16 +8,6 @@
 namespace TLFX
 {
 
-    bool PugiXMLLoader::Open( const char *filename )
-    {
-        return Open(_doc.load_file(filename));
-    }
-
-    bool PugiXMLLoader::Open( const char *buffer, unsigned int size )
-    {
-        return Open(_doc.load_buffer(buffer, size));
-    }
-
     bool PugiXMLLoader::Open( pugi::xml_parse_result result )
     {
         _error[0] = 0;
@@ -36,6 +26,16 @@ namespace TLFX
         _currentShape = _doc.child("EFFECTS").child("SHAPES").child("IMAGE");
 
         return true;
+    }
+
+    bool PugiXMLLoader::Open( const char *buffer, unsigned int size )
+    {
+        return Open(_doc.load_buffer(buffer, size));
+    }
+
+    bool PugiXMLLoader::Open( const char *filename )
+    {
+        return Open(_doc.load_file(filename));
     }
 
     const char* PugiXMLLoader::GetLastError() const

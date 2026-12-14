@@ -14,11 +14,6 @@
 #include <cstring>
 #include <strings.h>
 
-// Particle atlases use the target's embedded MaxRects implementation. Keep
-// this in the particle translation unit: the shipped binary emits the packer
-// immediately alongside the particle archive and asset-loading helpers.
-#include "RectangleBinPack/Rect.cpp"
-#include "RectangleBinPack/MaxRectsBinPack.cpp"
 
 typedef char KLBImageSizeCheck[((__SIZEOF_POINTER__ != 8) || (sizeof(KLBImage) == 0xe8)) ? 1 : -1];
 
@@ -66,76 +61,105 @@ struct KLBParticleDecodedImage {
     static s32 allocatePixels(KLBParticleDecodedImage* image);
 };
 
-s32
-KLBParticleDecodedImage::allocatePixels(KLBParticleDecodedImage* image)
+KLBInnerParticleAsset::~KLBInnerParticleAsset()
 {
-    u32 size = image->width * image->height * image->pixelBytes;
-    size = (size + 3) & ~3U;
-    image->pixels = new u8[size];
-    image->byteCount = size;
-    image->destination->pixels = image->pixels;
-    return 1;
 }
 
-void*
-particleArchiveOpen(void* stream)
+TLFX::XMLLoader*
+KLBInnerParticleAsset::CreateLoader() const
 {
-    return stream;
+    return new TLFX::PugiXMLLoader(0);
 }
 
-size_t
-particleArchiveRead(void*, KLBParticleArchiveStream* stream, void* buffer, size_t byteCount)
+TLFX::AnimImage*
+KLBInnerParticleAsset::CreateImage() const
 {
-    u32 end = stream->position + static_cast<u32>(byteCount);
-    if (end > stream->size) {
-        end = stream->size;
+    KLBImage* image = new KLBImage();
+    image->m_assetPlugin = m_plugin;
+    return image;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+bool
+KLBImage::Load(const char* filename)
+{
+    // The task supplies replacement pairs as a flat {from, to} array, so the
+    // effect's own image names can be redirected without touching the archive.
+    CKLBParticleAssetPlugin* plugin = m_assetPlugin;
+    s32 aliasCount = plugin->m_imageAliasCount;
+    const char** aliases = plugin->m_imageAliases;
+    const char* name = filename;
+    for (s32 alias = 0; alias < aliasCount; ++alias) {
+        if (strcasecmp(name, aliases[alias * 2]) == 0) {
+            name = aliases[alias * 2 + 1];
+            break;
+        }
     }
 
-    u32 readSize = end - stream->position;
-    if (readSize) {
-        std::memcpy(buffer, stream->data + stream->position, readSize);
+    bool hasExtension = CKLBUtility::endsWith(name, strlen(name), ".imag", 5);
+    if (!m_assetPlugin->loadImageFromArchive(name)) {
+        char assetName[512];
+        sprintf(assetName, "%s%s", name, hasExtension ? "" : ".imag");
+
+        CKLBAssetManager& assetManager = CKLBAssetManager::getInstance();
+        CKLBAbstractAsset* asset =
+            assetManager.getAsset(assetManager.getAssetIDFromName(assetName, 'I'));
+        klb_assert(asset, "Asset image %s in Particle animation can not be found.", assetName);
+
+        if (asset->getAssetType() == ASSET_TEXTURE) {
+            CKLBImageAsset* image =
+                static_cast<CKLBTextureAsset*>(asset)->getImage(assetName);
+            if (image) {
+                image->getTexture()->incrementRefCount();
+                m_imageAsset = image->getTexture();
+                m_imageMode = (image->m_usageType >> 4) & 3;
+
+                const float* imageUV = image->getUVBuffer();
+                for (u32 component = 0; component < 8; ++component) {
+                    m_uv[0][component] = imageUV[component];
+                }
+
+                SKLBRect rect = *image->getSize();
+                buildFrameUV(rect.getWidth(), rect.getHeight());
+                m_standardRect = (image->m_usageType >> 4) & 1;
+                m_textureUsage[0] = m_imageAsset->m_pTextureUsage;
+                return true;
+            }
+        }
+
+        asset->incrementRefCount();
+        asset->decrementRefCount();
+        return false;
     }
-    stream->position = end;
-    return readSize;
-}
 
-s32
-particleArchiveWrite(void*, void*, const void*, size_t)
-{
-    return 0;
-}
-
-s32
-particleArchiveClose(void*, void*)
-{
-    return 0;
-}
-
-long
-particleArchiveTell(void*, KLBParticleArchiveStream* stream)
-{
-    return stream->position;
-}
-
-s32
-particleArchiveSeek(void*, KLBParticleArchiveStream* stream, s32 offset, s32 origin)
-{
-    if (origin == 1) {
-        stream->position += offset;
-    } else if (origin == 0) {
-        stream->position = offset;
-    } else if (origin == 2) {
-        stream->position = stream->size - offset;
-    } else {
-        klb_assertAlways("Unsupported archive seek origin");
-    }
-    return 0;
-}
-
-s32
-particleArchiveError(void*, void*)
-{
-    return 0;
+    return m_assetPlugin->retainLoadedImage(this);
 }
 
 KLBImage::~KLBImage()
@@ -164,79 +188,6 @@ void
 KLBImage::FindRadius()
 {
     _maxRadius = std::max(_height, _width) * 0.5f;
-}
-
-bool
-KLBImage::Load(const char* filename)
-{
-    // The task supplies replacement pairs as a flat {from, to} array, so the
-    // effect's own image names can be redirected without touching the archive.
-    CKLBParticleAssetPlugin* plugin = m_assetPlugin;
-    s32 aliasCount = plugin->m_imageAliasCount;
-    const char** aliases = plugin->m_imageAliases;
-    const char* name = filename;
-    for (s32 alias = 0; alias < aliasCount; ++alias) {
-        if (strcasecmp(name, aliases[alias * 2]) == 0) {
-            name = aliases[alias * 2 + 1];
-            break;
-        }
-    }
-
-    bool hasExtension = CKLBUtility::endsWith(name, strlen(name), ".imag", 5);
-    if (m_assetPlugin->loadImageFromArchive(name)) {
-        return m_assetPlugin->retainLoadedImage(this);
-    }
-
-    char assetName[512];
-    sprintf(assetName, "%s%s", name, hasExtension ? "" : ".imag");
-
-    CKLBAssetManager& assetManager = CKLBAssetManager::getInstance();
-    CKLBAbstractAsset* asset =
-        assetManager.getAsset(assetManager.getAssetIDFromName(assetName, 'I'));
-    klb_assert(asset, "Asset image %s in Particle animation can not be found.", assetName);
-
-    if (asset->getAssetType() == ASSET_TEXTURE) {
-        CKLBImageAsset* image =
-            static_cast<CKLBTextureAsset*>(asset)->getImage(assetName);
-        if (image) {
-            image->getTexture()->incrementRefCount();
-            m_imageAsset = image->getTexture();
-            m_imageMode = (image->m_usageType >> 4) & 3;
-
-            const float* imageUV = image->getUVBuffer();
-            for (u32 component = 0; component < 8; ++component) {
-                m_uv[0][component] = imageUV[component];
-            }
-
-            SKLBRect rect = *image->getSize();
-            buildFrameUV(rect.getWidth(), rect.getHeight());
-            m_standardRect = (image->m_usageType >> 4) & 1;
-            m_textureUsage[0] = m_imageAsset->m_pTextureUsage;
-            return true;
-        }
-    }
-
-    asset->incrementRefCount();
-    asset->decrementRefCount();
-    return false;
-}
-
-KLBInnerParticleAsset::~KLBInnerParticleAsset()
-{
-}
-
-TLFX::XMLLoader*
-KLBInnerParticleAsset::CreateLoader() const
-{
-    return new TLFX::PugiXMLLoader(0);
-}
-
-TLFX::AnimImage*
-KLBInnerParticleAsset::CreateImage() const
-{
-    KLBImage* image = new KLBImage();
-    image->m_assetPlugin = m_plugin;
-    return image;
 }
 
 void
@@ -357,36 +308,407 @@ CKLBParticleAssetPlugin::retainLoadedImage(KLBImage* image)
     return index < 32;
 }
 
+inline KLBParticleMovie::KLBParticleMovie(s32 particleCount)
+: TLFX::ParticleManager(particleCount, 1)
+, m_particleTextures(0)
+, m_vertexCount(0)
+, m_currentImage(0)
+, m_indexBuffer(0)
+, m_positionBuffer(0)
+, m_uvColorBuffer(0)
+, m_renderCallback()
+, m_particleCapacity(particleCount)
+{
+    m_renderCallback.context = this;
+    m_renderCallback.callback = renderCallback;
+}
+
+KLBParticleMovie::~KLBParticleMovie()
+{
+    delete [] m_particleTextures;
+
+    CKLBOGLWrapper& renderer = CKLBOGLWrapper::getInstance();
+    if (m_indexBuffer) {
+        renderer.releaseIndexBuffer(m_indexBuffer);
+    }
+    if (m_positionBuffer) {
+        renderer.releaseVertexBuffer(m_positionBuffer);
+    }
+    if (m_uvColorBuffer) {
+        renderer.releaseVertexBuffer(m_uvColorBuffer);
+    }
+}
+
+bool
+KLBParticleMovie::setup(CKLBNode* node, u32 renderOrder)
+{
+    m_particleTextures = new CTextureUsage*[m_particleCapacity];
+
+    CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
+    CKLBRenderState* renderState = renderingManager.allocateCommandState();
+    if (renderState) {
+        renderState->changeOrder(renderingManager, renderOrder);
+        renderState->setStateCallback(&m_renderCallback);
+    }
+    node->setRender(renderState);
+    m_renderNode = node;
+
+    CKLBOGLWrapper& renderer = CKLBOGLWrapper::getInstance();
+    s32 particleCount = m_particleCapacity;
+    s32 indexCount = particleCount * 6;
+    m_indexBuffer = renderer.createIndexBuffer(indexCount, false);
+    if (m_indexBuffer) {
+        u16* indices = reinterpret_cast<u16*>(m_indexBuffer->updateStart(0));
+        for (s32 particle = 0; particle < particleCount; ++particle) {
+            u16 vertex = static_cast<u16>(particle * 4);
+            *indices++ = vertex;
+            *indices++ = vertex + 1;
+            *indices++ = vertex + 3;
+            *indices++ = vertex + 1;
+            *indices++ = vertex + 2;
+            *indices++ = vertex + 3;
+        }
+        m_indexBuffer->updateComplete(indexCount);
+        m_indexBuffer->setDrawOffset(0);
+    }
+
+    s32 vertexCount = particleCount * 4;
+    m_positionBuffer = renderer.createVertexBuffer(vertexCount, particlePositionUVFormat);
+    m_uvColorBuffer = renderer.createVertexBuffer(vertexCount, particleColorFormat);
+
+    return renderState
+        && m_particleTextures
+        && m_indexBuffer
+        && m_positionBuffer
+        && m_uvColorBuffer;
+}
+
+SRenderState*
+KLBParticleMovie::renderCallback(void* context)
+{
+    return static_cast<KLBParticleMovie*>(context)->renderParticles();
+}
+
+void
+KLBParticleMovie::finishParticleBatch()
+{
+}
+
+void
+KLBParticleMovie::submitParticleBatch(bool switchState, KLBParticleBatch* batch)
+{
+    CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
+    CKLBOGLWrapper& renderer = CKLBOGLWrapper::getInstance();
+
+    if (switchState) {
+        renderer.applyState(batch->state);
+    }
+
+    m_positionBuffer->updateComplete(batch->vertexCount);
+    m_positionBuffer->setDrawOffset(0);
+    m_uvColorBuffer->updateComplete(batch->vertexCount);
+    m_uvColorBuffer->setDrawOffset(0);
+
+    renderingManager.draw(
+        batch->buffers,
+        m_indexBuffer,
+        batch->textures,
+        batch->uniformIDs,
+        (batch->vertexCount >> 2) * 6
+    );
+}
+
+SRenderState*
+KLBParticleMovie::renderParticles()
+{
+    CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
+    SRenderState* state = 0;
+    u32 particleCount = m_vertexCount >> 2;
+
+    if (particleCount) {
+        CKLBOGLWrapper::getInstance();
+
+        KLBParticleBatch batch;
+        batch.textures[0] = 0;
+        batch.textures[1] = 0;
+        batch.buffers[0] = m_positionBuffer;
+        batch.buffers[1] = m_uvColorBuffer;
+        batch.uniformIDs[0] = 1;
+        batch.vertexCount = 0;
+        batch.state = 0;
+
+        m_uvCursor = m_particleSprite->getSrcUVBuffer();
+        m_positionCursor = m_particleSprite->getSrcXYBuffer();
+        m_colorCursor = m_particleSprite->getLocalColorBuffer();
+
+        const SMatrix2D& matrix = m_renderNode->m_composedMatrix;
+        state = renderingManager.getAdditiveAlphaState();
+
+        for (u32 particle = 0; particle < particleCount; ++particle) {
+            u16 stride;
+            float* positions = m_positionBuffer->updateStart(1, 0, &stride);
+            u32* colors = reinterpret_cast<u32*>(
+                m_uvColorBuffer->updateStart(3, 0, 0)
+            );
+
+            batch.textures[0] = m_particleTextures[particle];
+            if (batch.vertexCount) {
+                submitParticleBatch(true, &batch);
+            }
+
+            batch.vertexCount = 0;
+            batch.state = state;
+
+            float* sourceUV = m_uvCursor;
+            float* sourcePosition = m_positionCursor;
+            u32* sourceColors = m_colorCursor;
+            u32* particleColors = sourceColors;
+            sourceColors += 4;
+
+            for (u32 vertex = 0; vertex < 4; ++vertex) {
+                float x = sourcePosition[0];
+                float y = sourcePosition[1];
+                positions[0] = matrix.m_matrix[MAT_A] * x
+                             + matrix.m_matrix[MAT_B] * y
+                             + matrix.m_matrix[MAT_TX];
+                positions[1] = matrix.m_matrix[MAT_C] * x
+                             + matrix.m_matrix[MAT_D] * y
+                             + matrix.m_matrix[MAT_TY];
+                positions[2] = sourceUV[0];
+                positions[3] = sourceUV[1];
+                *colors++ = particleColors[vertex];
+
+                positions += 4;
+                sourceUV += 2;
+                sourcePosition += 2;
+            }
+            m_uvCursor = sourceUV;
+            m_positionCursor = sourcePosition;
+            m_colorCursor = sourceColors;
+            batch.vertexCount += 4;
+        }
+
+        if (batch.vertexCount) {
+            submitParticleBatch(true, &batch);
+        }
+    }
+
+    return state;
+}
+
+void
+KLBParticleMovie::DrawSprite(
+    TLFX::AnimImage* sprite,
+    float px, float py,
+    float frame,
+    float x, float y,
+    float rotation,
+    float scaleX, float scaleY,
+    unsigned char r, unsigned char g, unsigned char b,
+    float a,
+    bool additive)
+{
+    if (m_vertexCount >= m_particleSprite->getMaxIndexCount()) {
+        return;
+    }
+
+    KLBImage* image = static_cast<KLBImage*>(sprite);
+    u32 alpha = static_cast<u32>(a * 255.0);
+    if (image->m_standardRect) {
+        s32 alphaScale = static_cast<s32>(alpha)
+                       + (static_cast<s32>(alpha) >> 7);
+        r = static_cast<unsigned char>((r * alphaScale) >> 8);
+        g = static_cast<unsigned char>((g * alphaScale) >> 8);
+        b = static_cast<unsigned char>((b * alphaScale) >> 8);
+        alpha = additive ? 0 : alpha;
+    }
+
+    u32 color = (static_cast<u32>(alpha) << 24)
+              | (static_cast<u32>(b) << 16)
+              | (static_cast<u32>(g) << 8)
+              | r;
+    for (u32 vertex = 0; vertex < 4; ++vertex) {
+        m_colorCursor[vertex] = color;
+    }
+
+    const float* imageUV;
+    if (image->_frames == 1) {
+        imageUV = image->m_uv[additive ? 1 : 0];
+    } else {
+        s32 frameIndex = static_cast<s32>(frame);
+        if (additive) {
+            frameIndex += image->_frames;
+        }
+        imageUV = image->m_frameUV + frameIndex * 8;
+    }
+    float firstUV = imageUV[0];
+    float* destinationUV = m_uvCursor;
+    destinationUV[0] = firstUV;
+    for (u32 component = 1; component < 8; ++component) {
+        destinationUV[component] = imageUV[component];
+    }
+
+    float top = -y * scaleY;
+    float bottom = (image->_height - y) * scaleY;
+    float left = -x * scaleX;
+    float right = (image->_width - x) * scaleX;
+    float angle = rotation * 0.01745329251994329577f;
+    float cosine = cosf(angle);
+    float sine = sinf(angle);
+    m_positionCursor[0] = px + left * cosine - top * sine;
+    m_positionCursor[1] = py + left * sine + top * cosine;
+    m_positionCursor[2] = px + right * cosine - top * sine;
+    m_positionCursor[3] = py + right * sine + top * cosine;
+    m_positionCursor[4] = px + right * cosine - bottom * sine;
+    m_positionCursor[5] = py + right * sine + bottom * cosine;
+    m_positionCursor[6] = px + left * cosine - bottom * sine;
+    m_positionCursor[7] = py + left * sine + bottom * cosine;
+
+    bool useMaskTexture = additive && image->_blendModes == 3;
+    CTextureUsage* texture = image->m_textureUsage[useMaskTexture ? 1 : 0];
+    m_particleTextures[m_vertexCount >> 2] = texture;
+
+    m_uvCursor += 8;
+    m_positionCursor += 8;
+    m_vertexCount += 4;
+    m_colorCursor += 4;
+    m_currentImage = image;
+}
+
+void
+KLBParticleMovie::beginParticleBatch()
+{
+    m_particleSprite->mark(
+        CKLBDynSprite::MARK_CHANGE_XY
+        | CKLBDynSprite::MARK_CHANGE_UV
+        | FLAG_BUFFERSHIFT
+        | FLAG_COLORUPDATE
+    );
+    m_uvCursor = m_particleSprite->getSrcUVBuffer();
+    m_positionCursor = m_particleSprite->getSrcXYBuffer();
+    m_indexCursor = m_particleSprite->getSrcIndexBuffer();
+    m_colorCursor = m_particleSprite->getLocalColorBuffer();
+    m_vertexCount = 0;
+    m_currentTexture = 0;
+}
+
+void*
+particleArchiveOpen(void* stream)
+{
+    return stream;
+}
+
+size_t
+particleArchiveRead(void*, KLBParticleArchiveStream* stream, void* buffer, size_t byteCount)
+{
+    u32 end = stream->position + static_cast<u32>(byteCount);
+    if (end > stream->size) {
+        end = stream->size;
+    }
+
+    u32 readSize = end - stream->position;
+    if (readSize) {
+        std::memcpy(buffer, stream->data + stream->position, readSize);
+    }
+    stream->position = end;
+    return readSize;
+}
+
+s32
+particleArchiveClose(void*, void*)
+{
+    return 0;
+}
+
+s32
+particleArchiveError(void*, void*)
+{
+    return 0;
+}
+
+long
+particleArchiveTell(void*, KLBParticleArchiveStream* stream)
+{
+    return stream->position;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+s32
+particleArchiveSeek(void*, KLBParticleArchiveStream* stream, s32 offset, s32 origin)
+{
+    if (origin == 1) {
+        stream->position += offset;
+    } else if (origin == 0) {
+        stream->position = offset;
+    } else if (origin == 2) {
+        stream->position = stream->size - offset;
+    } else {
+        klb_assertAlways("ZIP Undefined seek mode.");
+    }
+    return 0;
+}
+
+s32
+particleArchiveWrite(void*, void*, const void*, size_t)
+{
+    return 0;
+}
+
+#include "RectangleBinPack/Rect.cpp"
+#include "RectangleBinPack/MaxRectsBinPack.cpp"
+
 // Copies one decoded image plane into the shared atlas surface and writes the
 // plane's UV rectangle back into the image. Blend mode 2 (and every explicit
 // second plane) addresses the image's masked UV set.
 void
 CKLBParticleAssetPlugin::blitImagePlane(ImageLoadRecord* record, bool premultiplied, s32 plane)
 {
-    bool maskPlane = true;
-    if (plane != 1) {
-        maskPlane = (record->image->_blendModes == 2);
-    }
-
+    bool maskPlane = (plane == 1) || (record->image->_blendModes == 2);
     s32 pixelCount = record->width * record->height;
-    if (pixelCount && plane == 0 && premultiplied) {
-        u8 (*texel)[4] = (u8 (*)[4])record->pixels;
-        s32 pixel = 0;
-        do {
-            u32 alpha = texel[pixel][3];
-            u32 scale = alpha + (alpha >> 7);
-            texel[pixel][0] = (u8)((texel[pixel][0] * scale) >> 8);
-            texel[pixel][1] = (u8)((texel[pixel][1] * scale) >> 8);
-            texel[pixel][2] = (u8)((texel[pixel][2] * scale) >> 8);
-        } while (++pixel < pixelCount);
+
+    if (premultiplied && plane == 0) {
+        u8* texel = record->pixels;
+        for (s32 n = 0; n < pixelCount; ++n) {
+            u32 scale = texel[3] + (texel[3] >> 7);
+            texel[0] = (texel[0] * scale) >> 8;
+            texel[1] = (texel[1] * scale) >> 8;
+            texel[2] = (texel[2] * scale) >> 8;
+            texel += 4;
+        }
     }
 
-    if (pixelCount && maskPlane && premultiplied) {
-        u8 (*texel)[4] = (u8 (*)[4])record->pixels;
-        s32 pixel = 0;
-        do {
-            texel[pixel][3] = 0;
-        } while (++pixel < pixelCount);
+    if (premultiplied && maskPlane) {
+        u8* texel = record->pixels;
+        for (s32 n = 0; n < pixelCount; ++n) {
+            texel[3] = 0;
+            texel += 4;
+        }
     }
 
     KLBImage* image = record->image;
@@ -397,61 +719,68 @@ CKLBParticleAssetPlugin::blitImagePlane(ImageLoadRecord* record, bool premultipl
     s32 top = (s16)record->y[plane];
     u32 atlasWidth = m_atlasWidth;
     u32 atlasHeight = m_atlasHeight;
+    s32 destinationStride = atlasWidth * 4;
     u8* destination = m_atlasPixels + (top * atlasWidth + left) * 4;
-    u64 sourceStride = (u64)record->width * record->channelCount;
+    s32 sourceStride = record->width * record->channelCount;
     float horizontalScale = 1.0f / (float)atlasWidth;
     float verticalScale = 1.0f / (float)atlasHeight;
-    s32 uvSet = maskPlane ? 1 : 0;
-    float u0 = left * horizontalScale;
-    float v0 = top * verticalScale;
-    image->m_uv[uvSet][0] = u0;
-    image->m_uv[uvSet][1] = v0;
+    float* uv = image->m_uv[0] + (maskPlane ? 8 : 0);
+    uv[0] = left * horizontalScale;
+    uv[1] = top * verticalScale;
 
-    s32 destinationStride = atlasWidth * 4;
-    if (record->rotated[plane]) {
-        for (s64 row = 0; row < record->height; ++row) {
-            const u8* source = pixels + row * sourceStride;
-            const u8* sourceEnd = source + sourceStride;
-            u8* column = destination;
-            while (source < sourceEnd) {
-                column[0] = source[0];
-                column[1] = source[1];
-                column[2] = source[2];
-                column[3] = source[3];
-                source += 4;
-                column += destinationStride;
-            }
-            destination += 4;
-        }
-        image->m_uv[uvSet][2] = image->m_uv[uvSet][0];
-        image->m_uv[uvSet][3] = image->m_uv[uvSet][1] + record->width * verticalScale;
-        image->m_uv[uvSet][6] = image->m_uv[uvSet][0] + record->height * horizontalScale;
-        image->m_uv[uvSet][7] = image->m_uv[uvSet][1];
-        image->m_uv[uvSet][4] = image->m_uv[uvSet][6];
-        image->m_uv[uvSet][5] = image->m_uv[uvSet][3];
-    } else {
-        for (s64 row = 0; row < record->height; ++row) {
+    if (!record->rotated[plane]) {
+        for (s32 row = 0; row < record->height; ++row) {
             const u8* source = pixels + row * sourceStride;
             const u8* sourceEnd = source + sourceStride;
             u8* line = destination;
             while (source < sourceEnd) {
-                line[0] = source[0];
-                line[1] = source[1];
-                line[2] = source[2];
-                line[3] = source[3];
-                source += 4;
-                line += 4;
+                *line++ = *source++;
+                *line++ = *source++;
+                *line++ = *source++;
+                *line++ = *source++;
             }
             destination += destinationStride;
         }
-        image->m_uv[uvSet][2] = image->m_uv[uvSet][0] + record->width * horizontalScale;
-        image->m_uv[uvSet][3] = image->m_uv[uvSet][1];
-        image->m_uv[uvSet][6] = image->m_uv[uvSet][0];
-        image->m_uv[uvSet][7] = image->m_uv[uvSet][1] + record->height * verticalScale;
-        image->m_uv[uvSet][4] = image->m_uv[uvSet][2];
-        image->m_uv[uvSet][5] = image->m_uv[uvSet][7];
+        uv[2] = uv[0] + record->width * horizontalScale;
+        uv[3] = uv[1];
+        uv[6] = uv[0];
+        uv[7] = uv[1] + record->height * verticalScale;
+        uv[4] = uv[2];
+        uv[5] = uv[7];
+    } else {
+        for (s32 row = 0; row < record->height; ++row) {
+            const u8* source = pixels + row * sourceStride;
+            const u8* sourceEnd = source + sourceStride;
+            u8* column = destination;
+            while (source < sourceEnd) {
+                column[0] = *source++;
+                column[1] = *source++;
+                column[2] = *source++;
+                column[3] = *source++;
+                column += destinationStride;
+            }
+            destination += 4;
+        }
+        uv[2] = uv[0];
+        uv[3] = uv[1] + record->width * verticalScale;
+        uv[6] = uv[0] + record->height * horizontalScale;
+        uv[7] = uv[1];
+        uv[4] = uv[6];
+        uv[5] = uv[3];
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
 
 // Every image the archive produced is packed into one square-ish atlas. Images
 // that do not fit start a new atlas page; the surface is uploaded once per page
@@ -464,14 +793,14 @@ CKLBParticleAssetPlugin::packLoadedImages()
     }
 
     s32 area = 0;
-    for (s64 index = 0; index < m_loadedImageCount; ++index) {
+    for (s32 index = 0; index < m_loadedImageCount; ++index) {
         ImageLoadRecord& record = m_loadedImages[index];
         bool twoPlanes = (record.image->_blendModes == 3);
         record.planeCount = 0;
         area += (record.width * record.height) << (twoPlanes ? 1 : 0);
     }
 
-    s32 atlasWidth = CKLBUtility::nearest2Pow((u32)sqrtf((float)area));
+    s32 atlasWidth = CKLBUtility::nearest2Pow((s32)sqrtf((float)area));
     s32 atlasHeight = atlasWidth >> 1;
     if (atlasHeight * atlasWidth <= area) {
         atlasHeight = atlasWidth;
@@ -484,39 +813,46 @@ CKLBParticleAssetPlugin::packLoadedImages()
     }
 
     rbp::MaxRectsBinPack packer;
-    s64 page = 0;
+    s32 page = 0;
     packer.Init(atlasWidth, atlasHeight, true);
     bool packed = true;
+    bool secondPlane = false;
     s32 restartIndex = -1;
-    for (s64 index = 0; packed && index < m_loadedImageCount; ++index) {
+    s32 index = 0;
+    while (index < m_loadedImageCount && packed) {
         ImageLoadRecord& record = m_loadedImages[index];
-        bool secondPlane = false;
-        while (packed) {
-            rbp::Rect placed = packer.Insert(
-                record.width, record.height,
-                rbp::MaxRectsBinPack::RectBestShortSideFit);
-            if (placed.height <= 0) {
-                if (restartIndex == index) {
-                    packed = false;
-                    continue;
-                }
-                packer.Init(atlasWidth, atlasHeight, true);
-                ++page;
-                restartIndex = index;
-                continue;
-            }
-
+        rbp::Rect placed = packer.Insert(
+            record.width, record.height,
+            rbp::MaxRectsBinPack::RectBestShortSideFit);
+        if (placed.height > 0) {
             u8 plane = record.planeCount;
             record.x[plane] = (u16)placed.x;
             record.y[plane] = (u16)placed.y;
             record.rotated[plane] = (placed.width != record.width);
             record.page[plane] = (u8)page;
-            record.planeCount = plane + 1;
+            record.planeCount++;
 
-            if (secondPlane || record.image->_blendModes < 3) {
-                break;
+            if (secondPlane) {
+                ++index;
+                secondPlane = false;
+            } else {
+                switch (record.image->_blendModes) {
+                case 0:
+                case 1:
+                case 2:
+                    ++index;
+                    break;
+                case 3:
+                    secondPlane = true;
+                    break;
+                }
             }
-            secondPlane = (record.image->_blendModes == 3);
+        } else if (restartIndex == index) {
+            packed = false;
+        } else {
+            ++page;
+            restartIndex = index;
+            packer.Init(atlasWidth, atlasHeight, true);
         }
     }
 
@@ -581,6 +917,17 @@ CKLBParticleAssetPlugin::packLoadedImages()
     }
     delete [] atlas;
     return packed;
+}
+
+s32
+KLBParticleDecodedImage::allocatePixels(KLBParticleDecodedImage* image)
+{
+    u32 size = image->width * image->height * image->pixelBytes;
+    size = (size + 3) & ~3U;
+    image->pixels = new u8[size];
+    image->byteCount = size;
+    image->destination->pixels = image->pixels;
+    return 1;
 }
 
 // Images referenced by an effect are normally stored inside the effect archive
@@ -670,316 +1017,905 @@ CKLBParticleAssetPlugin::loadImageFromArchive(const char* name)
     return loaded;
 }
 
-KLBParticleMovie::KLBParticleMovie(s32 particleCount)
-: TLFX::ParticleManager(particleCount, 1)
-, m_particleTextures(0)
-, m_vertexCount(0)
-, m_currentImage(0)
-, m_indexBuffer(0)
-, m_positionBuffer(0)
-, m_uvColorBuffer(0)
-, m_renderCallback()
-, m_particleCapacity(particleCount)
-{
-    m_renderCallback.context = this;
-    m_renderCallback.callback = renderCallback;
-}
 
-KLBParticleMovie::~KLBParticleMovie()
-{
-    delete [] m_particleTextures;
 
-    CKLBOGLWrapper& renderer = CKLBOGLWrapper::getInstance();
-    if (m_indexBuffer) {
-        renderer.releaseIndexBuffer(m_indexBuffer);
-    }
-    if (m_positionBuffer) {
-        renderer.releaseVertexBuffer(m_positionBuffer);
-    }
-    if (m_uvColorBuffer) {
-        renderer.releaseVertexBuffer(m_uvColorBuffer);
-    }
-}
 
-bool
-KLBParticleMovie::setup(CKLBNode* node, u32 renderOrder)
-{
-    m_particleTextures = new CTextureUsage*[m_particleCapacity];
 
-    CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
-    CKLBRenderState* renderState = renderingManager.allocateCommandState();
-    if (renderState) {
-        renderState->changeOrder(renderingManager, renderOrder);
-        renderState->setStateCallback(&m_renderCallback);
-    }
-    node->setRender(renderState);
-    m_renderNode = node;
 
-    CKLBOGLWrapper& renderer = CKLBOGLWrapper::getInstance();
-    s32 particleCount = m_particleCapacity;
-    s32 indexCount = particleCount * 6;
-    m_indexBuffer = renderer.createIndexBuffer(indexCount, false);
-    if (m_indexBuffer) {
-        u16* indices = reinterpret_cast<u16*>(m_indexBuffer->updateStart(0));
-        for (s32 particle = 0; particle < particleCount; ++particle) {
-            u16 vertex = static_cast<u16>(particle * 4);
-            *indices++ = vertex;
-            *indices++ = vertex + 1;
-            *indices++ = vertex + 3;
-            *indices++ = vertex + 1;
-            *indices++ = vertex + 2;
-            *indices++ = vertex + 3;
-        }
-        m_indexBuffer->updateComplete(indexCount);
-        m_indexBuffer->setDrawOffset(0);
-    }
 
-    s32 vertexCount = particleCount * 4;
-    m_positionBuffer = renderer.createVertexBuffer(vertexCount, particlePositionUVFormat);
-    m_uvColorBuffer = renderer.createVertexBuffer(vertexCount, particleColorFormat);
 
-    return renderState
-        && m_particleTextures
-        && m_indexBuffer
-        && m_positionBuffer
-        && m_uvColorBuffer;
-}
 
-void
-KLBParticleMovie::finishParticleBatch()
-{
-}
 
-void
-KLBParticleMovie::beginParticleBatch()
-{
-    m_particleSprite->mark(
-        CKLBDynSprite::MARK_CHANGE_XY
-        | CKLBDynSprite::MARK_CHANGE_UV
-        | FLAG_BUFFERSHIFT
-        | FLAG_COLORUPDATE
-    );
-    m_uvCursor = m_particleSprite->getSrcUVBuffer();
-    m_positionCursor = m_particleSprite->getSrcXYBuffer();
-    m_indexCursor = m_particleSprite->getSrcIndexBuffer();
-    m_colorCursor = m_particleSprite->getLocalColorBuffer();
-    m_vertexCount = 0;
-    m_currentTexture = 0;
-}
 
-void
-KLBParticleMovie::DrawSprite(
-    TLFX::AnimImage* sprite,
-    float px, float py,
-    float frame,
-    float x, float y,
-    float rotation,
-    float scaleX, float scaleY,
-    unsigned char r, unsigned char g, unsigned char b,
-    float a,
-    bool additive)
-{
-    if (m_vertexCount >= m_particleSprite->getMaxIndexCount()) {
-        return;
-    }
 
-    KLBImage* image = static_cast<KLBImage*>(sprite);
-    u32 alpha = static_cast<u32>(a * 255.0);
-    if (image->m_standardRect) {
-        s32 alphaScale = static_cast<s32>(alpha)
-                       + (static_cast<s32>(alpha) >> 7);
-        r = static_cast<unsigned char>((r * alphaScale) >> 8);
-        g = static_cast<unsigned char>((g * alphaScale) >> 8);
-        b = static_cast<unsigned char>((b * alphaScale) >> 8);
-        alpha = additive ? 0 : alpha;
-    }
 
-    u32 color = (static_cast<u32>(alpha) << 24)
-              | (static_cast<u32>(b) << 16)
-              | (static_cast<u32>(g) << 8)
-              | r;
-    for (u32 vertex = 0; vertex < 4; ++vertex) {
-        m_colorCursor[vertex] = color;
-    }
 
-    const float* imageUV;
-    if (image->_frames == 1) {
-        imageUV = image->m_uv[additive ? 1 : 0];
-    } else {
-        s32 frameIndex = static_cast<s32>(frame);
-        if (additive) {
-            frameIndex += image->_frames;
-        }
-        imageUV = image->m_frameUV + frameIndex * 8;
-    }
-    float firstUV = imageUV[0];
-    float* destinationUV = m_uvCursor;
-    destinationUV[0] = firstUV;
-    for (u32 component = 1; component < 8; ++component) {
-        destinationUV[component] = imageUV[component];
-    }
 
-    float top = -y * scaleY;
-    float bottom = (image->_height - y) * scaleY;
-    float left = -x * scaleX;
-    float right = (image->_width - x) * scaleX;
-    float angle = rotation * 0.01745329251994329577f;
-    float cosine = cosf(angle);
-    float sine = sinf(angle);
-    m_positionCursor[0] = px + left * cosine - top * sine;
-    m_positionCursor[1] = py + left * sine + top * cosine;
-    m_positionCursor[2] = px + right * cosine - top * sine;
-    m_positionCursor[3] = py + right * sine + top * cosine;
-    m_positionCursor[4] = px + right * cosine - bottom * sine;
-    m_positionCursor[5] = py + right * sine + bottom * cosine;
-    m_positionCursor[6] = px + left * cosine - bottom * sine;
-    m_positionCursor[7] = py + left * sine + bottom * cosine;
 
-    bool useMaskTexture = additive && image->_blendModes == 3;
-    CTextureUsage* texture = image->m_textureUsage[useMaskTexture ? 1 : 0];
-    m_particleTextures[m_vertexCount >> 2] = texture;
 
-    m_uvCursor += 8;
-    m_positionCursor += 8;
-    m_vertexCount += 4;
-    m_colorCursor += 4;
-    m_currentImage = image;
-}
 
-SRenderState*
-KLBParticleMovie::renderCallback(void* context)
-{
-    return static_cast<KLBParticleMovie*>(context)->renderParticles();
-}
 
-SRenderState*
-KLBParticleMovie::renderParticles()
-{
-    CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
-    SRenderState* state = 0;
-    u32 particleCount = m_vertexCount >> 2;
 
-    if (particleCount) {
-        CKLBOGLWrapper::getInstance();
 
-        KLBParticleBatch batch;
-        batch.textures[0] = 0;
-        batch.textures[1] = 0;
-        batch.buffers[0] = m_positionBuffer;
-        batch.buffers[1] = m_uvColorBuffer;
-        batch.uniformIDs[0] = 1;
-        batch.vertexCount = 0;
-        batch.state = 0;
 
-        m_uvCursor = m_particleSprite->getSrcUVBuffer();
-        m_positionCursor = m_particleSprite->getSrcXYBuffer();
-        m_colorCursor = m_particleSprite->getLocalColorBuffer();
 
-        const SMatrix2D& matrix = m_renderNode->m_composedMatrix;
-        state = renderingManager.getAlphaState();
 
-        for (u32 particle = 0; particle < particleCount; ++particle) {
-            u16 stride;
-            float* positions = m_positionBuffer->updateStart(1, 0, &stride);
-            u32* colors = reinterpret_cast<u32*>(
-                m_uvColorBuffer->updateStart(3, 0, 0)
-            );
 
-            batch.textures[0] = m_particleTextures[particle];
-            if (batch.vertexCount) {
-                submitParticleBatch(true, &batch);
-            }
 
-            batch.vertexCount = 0;
-            batch.state = state;
 
-            float* sourceUV = m_uvCursor;
-            float* sourcePosition = m_positionCursor;
-            u32* sourceColors = m_colorCursor;
-            u32* particleColors = sourceColors;
-            sourceColors += 4;
 
-            for (u32 vertex = 0; vertex < 4; ++vertex) {
-                float x = sourcePosition[0];
-                float y = sourcePosition[1];
-                positions[0] = matrix.m_matrix[MAT_A] * x
-                             + matrix.m_matrix[MAT_B] * y
-                             + matrix.m_matrix[MAT_TX];
-                positions[1] = matrix.m_matrix[MAT_C] * x
-                             + matrix.m_matrix[MAT_D] * y
-                             + matrix.m_matrix[MAT_TY];
-                positions[2] = sourceUV[0];
-                positions[3] = sourceUV[1];
-                *colors++ = particleColors[vertex];
 
-                positions += 4;
-                sourceUV += 2;
-                sourcePosition += 2;
-            }
-            m_uvCursor = sourceUV;
-            m_positionCursor = sourcePosition;
-            m_colorCursor = sourceColors;
-            batch.vertexCount += 4;
-        }
 
-        if (batch.vertexCount) {
-            submitParticleBatch(true, &batch);
-        }
-    }
 
-    return state;
-}
 
-void
-KLBParticleMovie::submitParticleBatch(bool switchState, KLBParticleBatch* batch)
-{
-    CKLBRenderingManager& renderingManager = CKLBRenderingManager::getInstance();
-    CKLBOGLWrapper& renderer = CKLBOGLWrapper::getInstance();
 
-    if (switchState) {
-        renderer.applyState(batch->state);
-    }
 
-    m_positionBuffer->updateComplete(batch->vertexCount);
-    m_positionBuffer->setDrawOffset(0);
-    m_uvColorBuffer->updateComplete(batch->vertexCount);
-    m_uvColorBuffer->setDrawOffset(0);
 
-    renderingManager.draw(
-        batch->buffers,
-        m_indexBuffer,
-        batch->textures,
-        batch->uniformIDs,
-        (batch->vertexCount >> 2) * 6
-    );
-}
 
-CKLBParticleAsset::~CKLBParticleAsset()
-{
-    delete m_library;
-}
 
-CKLBNode*
-CKLBParticleAsset::createSubTree(u32)
-{
-    return 0;
-}
 
-CKLBParticleAssetPlugin::~CKLBParticleAssetPlugin()
-{
-}
 
-void
-CKLBParticleAssetPlugin::setImageAliases(const char** aliases, s32 aliasCount)
-{
-    m_imageAliases = aliases;
-    m_imageAliasCount = aliasCount;
-}
 
-CKLBParticleAssetPlugin::CKLBParticleAssetPlugin()
-: m_atlasPixels(0)
-{
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 CKLBAbstractAsset*
 CKLBParticleAssetPlugin::loadAsset(u8* stream, size_t streamSize)
@@ -1033,6 +1969,12 @@ CKLBParticleAssetPlugin::loadAsset(u8* stream, size_t streamSize)
                                     return packLoadedImages() ? asset : NULL;
                                 }
                                 klb_assertAlways("FAIL LOADING ASSET PARTICLES SETUP");
+
+
+
+
+
+
                             }
                             unzCloseCurrentFile(archiveFile);
                         }
@@ -1047,6 +1989,41 @@ CKLBParticleAssetPlugin::loadAsset(u8* stream, size_t streamSize)
     klb_assertAlways("Fail to Load Particle Asset.");
 }
 
+CKLBParticleAsset::~CKLBParticleAsset()
+{
+    delete m_library;
+}
+
+CKLBParticleAssetPlugin::CKLBParticleAssetPlugin()
+: m_atlasPixels(0)
+{
+}
+
+CKLBParticleAssetPlugin::~CKLBParticleAssetPlugin()
+{
+}
+
+void
+CKLBParticleAssetPlugin::setImageAliases(const char** aliases, s32 aliasCount)
+{
+    m_imageAliases = aliases;
+    m_imageAliasCount = aliasCount;
+}
+
+enum {
+	UI_PARTICLE_SKIP = 0,
+	UI_PARTICLE_INFO
+};
+
+static IFactory::DEFCMD cmd[] = {
+	{ "UI_PARTICLE_SKIP", UI_PARTICLE_SKIP },
+	{ "UI_PARTICLE_INFO", UI_PARTICLE_INFO },
+	{ NULL, 0 }
+};
+
+static CKLBTaskFactory<CKLBUIParticle> factory(
+	"UI_Particle", 0x00080086, cmd);
+
 // Allowed Property Keys
 CKLBLuaPropTask::PROP_V2 CKLBUIParticle::ms_propItems[] = {
     UI_BASE_PROP,
@@ -1054,18 +2031,76 @@ CKLBLuaPropTask::PROP_V2 CKLBUIParticle::ms_propItems[] = {
     { "asset", R_STRING, NULL,                                 (getBoolT)&CKLBUIParticle::getAsset, 0 }
 };
 
-// CKLBUIParticle::initCore lives in this translation unit in the shipped
-// build: its assertions carry this file's name and line numbers, and it
-// inlines both KLBParticleMovie's constructor and the plugin's alias setter,
-// neither of which is visible from the UI task's own translation unit.
+const char*
+CKLBUIParticle::getAsset()
+{
+	return m_assetName;
+}
+
+CKLBUIParticle::CKLBUIParticle()
+: CKLBUITask(P_UIAFTER)
+, m_frameSteps(1)
+, m_assetName(NULL)
+, m_movie(NULL)
+, m_effect(NULL)
+, m_textureNames(NULL)
+, m_textureNameCount(0)
+, m_asset(NULL)
+{
+	m_newScriptModel = true;
+}
+
+CKLBUIParticle::~CKLBUIParticle()
+{
+}
+
+u32
+CKLBUIParticle::getClassID()
+{
+	return 0x00080086;
+}
+
+CKLBUIParticle*
+CKLBUIParticle::create(CKLBUITask* parent, CKLBNode* node,
+					  u32 order, float x, float y,
+					  const char* assetName, const char* effectName,
+					  u32 particleCount)
+{
+	CKLBUIParticle* task = KLBNEW(CKLBUIParticle);
+	if(!task) { return NULL; }
+
+	if(!task->init(parent, node, order, x, y,
+				   assetName, effectName, particleCount)) {
+		KLBDELETE(task);
+		return NULL;
+	}
+	return task;
+}
+
+bool
+CKLBUIParticle::init(CKLBUITask* parent, CKLBNode* node,
+					u32 order, float x, float y,
+					const char* assetName, const char* effectName,
+					u32 particleCount)
+{
+	if(!setupNode()) { return false; }
+
+	bool result = initCore(order, x, y, assetName, effectName, particleCount);
+	result = registUI(parent, result);
+	if(node) {
+		parent->getNode()->removeNode(getNode());
+		node->addNode(getNode());
+	}
+	return result;
+}
+
+
+
 bool
 CKLBUIParticle::initCore(u32 order, float x, float y,
                          const char* assetName, const char* effectName,
                          u32 particleCount)
 {
-    // Six indices per particle must stay inside a 16 bit index buffer. The
-    // shipped assertion in this rejection path repeats the order predicate of
-    // the check below while carrying the particle-count diagnostic.
     u32 indexCount = particleCount * 6;
     if (indexCount >= 0x10000) {
         klb_assert(((s32)order) >= 0, "Particle Count too big. Max 10922 (6 index, 4 vertice per particle < 65k)");
@@ -1110,6 +2145,32 @@ CKLBUIParticle::initCore(u32 order, float x, float y,
     s32 screenHeight = client.getPhysicalScreenHeight();
     m_movie->SetScreenSize(screenWidth, screenHeight);
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     m_libraryEffect = m_asset->m_library->GetEffect(effectName);
     klb_assert(m_libraryEffect, "Fail to find effect '%s'.", effectName);
 
@@ -1120,4 +2181,93 @@ CKLBUIParticle::initCore(u32 order, float x, float y,
     m_effect = effect;
 
     return (sprite != NULL) && result;
+}
+
+bool
+CKLBUIParticle::initUI(CLuaState& lua)
+{
+	int argc = lua.numArgs();
+	if(argc < 7 || argc > 8) { return false; }
+
+	float x = lua.getFloat(3);
+	float y = lua.getFloat(4);
+	if(argc >= 8) {
+		m_textureNames = (char**)replaceAssets(lua, 8, &m_textureNameCount);
+	}
+
+	u32 order = lua.getInt(2);
+	const char* assetName = lua.getString(5);
+	const char* effectName = lua.getString(6);
+	u32 particleCount = lua.getInt(7);
+	return initCore(order, x, y, assetName, effectName, particleCount);
+}
+
+int
+CKLBUIParticle::commandUI(CLuaState& lua, int argc, int cmd)
+{
+	switch(cmd)
+	{
+	case UI_PARTICLE_SKIP:
+		{
+			bool restarted = false;
+			if(argc >= 3) {
+				if(argc >= 4 && lua.getBool(4)) {
+					// Restart the effect from a fresh instance of the library template.
+					m_movie->ClearAll();
+					TLFX::Effect* library = m_libraryEffect;
+					TLFX::Effect* effect = new TLFX::Effect(*library, m_movie, false);
+					effect->SetPosition(0.0f, 0.0f);
+					m_movie->AddEffect(effect, 0);
+					m_effect = effect;
+					restarted = true;
+				}
+				s32 frameSteps = lua.getInt(3);
+				m_frameSteps = (frameSteps > 0) ? frameSteps : 1;
+			}
+			lua.retBoolean(restarted);
+		}
+		break;
+	case UI_PARTICLE_INFO:
+		lua.retInt(0);
+		lua.retFloat(0.0f);
+		return 2;
+	}
+	return 1;
+}
+
+void
+CKLBUIParticle::execute(u32)
+{
+	for (s32 frame = 0; frame < m_frameSteps; ++frame) {
+		m_movie->Update();
+	}
+	if (m_frameSteps > 1) {
+		m_frameSteps = 1;
+	}
+
+	m_movie->beginParticleBatch();
+	m_movie->DrawParticles(1.0f, -1);
+	m_movie->finishParticleBatch();
+	getNode()->markUpColor();
+}
+
+void
+CKLBUIParticle::dieUI()
+{
+	CKLBRenderingManager& render = CKLBRenderingManager::getInstance();
+	render.releaseCommand(m_movie->m_particleSprite);
+
+	delete m_movie;
+
+	if (m_asset) {
+		m_asset->decrementRefCount();
+		m_asset = NULL;
+	}
+
+	delete [] m_assetName;
+
+	for (s32 index = 0; index < (m_textureNameCount << 1); ++index) {
+		delete [] m_textureNames[index];
+	}
+	delete [] m_textureNames;
 }

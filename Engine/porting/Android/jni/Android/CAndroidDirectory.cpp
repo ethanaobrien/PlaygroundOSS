@@ -18,6 +18,27 @@
 #include <sys/stat.h>
 
 #include "CPFInterface.h"
+#include "CUnZip.h"
+
+bool
+CUnZip::IsFileExist(const char * strFilename)
+{
+	struct stat st;
+	int ret = stat(strFilename, &st);
+	return (!ret) ? true : false;
+}
+
+bool
+CUnZip::make_directory(const char * dir_name)
+{
+	// 平成24年11月27日(火)
+	// ディレクトリ下にファイル等を作成する権限がなかったため、適切な権限を付与するよう変更
+	bool ret = (!mkdir(dir_name, 0755)) ? true : false;
+	if (ret == true) {
+		CPFInterface::getInstance().platform().excludePathFromBackup(dir_name);
+	}
+	return ret;
+}
 
 bool
 KLBCreateDirectories(const char * path)

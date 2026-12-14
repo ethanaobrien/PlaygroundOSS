@@ -53,49 +53,6 @@ CKLBDbgCommunicator::~CKLBDbgCommunicator()
     close(m_clientSocket);
 }
 
-void
-CKLBDbgCommunicator::assignDebugger(CKLBDebuggerContext* debugger)
-{
-    m_debugger = debugger;
-}
-
-u8*
-CKLBDbgCommunicator::allocateResult(u32 commandID, u32 size)
-{
-    m_resultSize = size + 8;
-    m_result = new u8[m_resultSize];
-
-    m_result[0] = commandID >> 24;
-    m_result[1] = commandID >> 16;
-    m_result[2] = commandID >> 8;
-    m_result[3] = commandID;
-    m_result[4] = size >> 24;
-    m_result[5] = size >> 16;
-    m_result[6] = size >> 8;
-    m_result[7] = size;
-    return m_result + 8;
-}
-
-void
-CKLBDbgCommunicator::sendResult(u32 commandID, CKLBDebuggerContext::ERROR_TYPE error)
-{
-    writeNetworkU32(m_result, commandID);
-    writeNetworkU32(m_result + 4, m_resultSize - 8);
-
-    if (error) {
-        writeNetworkU32(m_result, 0xcafebabe);
-        writeNetworkU32(m_result + 4, 0);
-        m_resultSize = 8;
-    }
-
-    size_t sent = 0;
-    do {
-        ssize_t written = write(m_clientSocket, m_result + sent, m_resultSize - sent);
-        sent += written < 0 ? 0 : written;
-    } while (sent < m_resultSize);
-    delete [] m_result;
-}
-
 bool
 CKLBDbgCommunicator::setupSocket()
 {
@@ -244,6 +201,49 @@ CKLBDbgCommunicator::getInstance()
     return instance;
 }
 
+void
+CKLBDbgCommunicator::assignDebugger(CKLBDebuggerContext* debugger)
+{
+    m_debugger = debugger;
+}
+
+u8*
+CKLBDbgCommunicator::allocateResult(u32 commandID, u32 size)
+{
+    m_resultSize = size + 8;
+    m_result = new u8[m_resultSize];
+
+    m_result[0] = commandID >> 24;
+    m_result[1] = commandID >> 16;
+    m_result[2] = commandID >> 8;
+    m_result[3] = commandID;
+    m_result[4] = size >> 24;
+    m_result[5] = size >> 16;
+    m_result[6] = size >> 8;
+    m_result[7] = size;
+    return m_result + 8;
+}
+
+void
+CKLBDbgCommunicator::sendResult(u32 commandID, CKLBDebuggerContext::ERROR_TYPE error)
+{
+    writeNetworkU32(m_result, commandID);
+    writeNetworkU32(m_result + 4, m_resultSize - 8);
+
+    if (error) {
+        writeNetworkU32(m_result, 0xcafebabe);
+        writeNetworkU32(m_result + 4, 0);
+        m_resultSize = 8;
+    }
+
+    size_t sent = 0;
+    do {
+        ssize_t written = write(m_clientSocket, m_result + sent, m_resultSize - sent);
+        sent += written < 0 ? 0 : written;
+    } while (sent < m_resultSize);
+    delete [] m_result;
+}
+
 CKLBDebugTask::CKLBDebugTask()
 {
 }
@@ -262,13 +262,13 @@ CKLBDebugTask::create(CKLBTask* /*parentTask*/, TASK_PHASE /*phase*/, CKLBDebugg
     return task;
 }
 
-bool
-CKLBDebugTask::initScript(CLuaState& lua)
+void
+CKLBDebugTask::execute(u32 /*deltaT*/)
 {
-    return CKLBDbgCommunicator::getInstance().process();
+    CKLBDbgCommunicator::getInstance().process();
 }
 
 void
-CKLBDebugTask::execute(u32 deltaT)
+CKLBDebugTask::die()
 {
 }

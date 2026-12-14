@@ -1,19 +1,4 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-//
+﻿//
 //  CKLBLuaEnv.cpp
 //
 #include <typeinfo>
@@ -67,23 +52,6 @@ CKLBLuaEnv::getInstance()
 {
     static CKLBLuaEnv instance;
     return instance;
-}
-
-const char*
-CKLBLuaEnv::getGlobalString(const char* name)
-{
-	lua_getglobal(m_L, name);
-	if (!lua_isnil(m_L, -1) && lua_isstring(m_L, -1)) {
-		return lua_tostring(m_L, -1);
-	}
-	return NULL;
-}
-
-s32
-CKLBLuaEnv::getGlobalInt(const char* name)
-{
-	lua_getglobal(m_L, name);
-	return lua_isnumber(m_L, -1) ? (s32)lua_tonumber(m_L, -1) : 0;
 }
 
 void
@@ -157,13 +125,45 @@ CKLBLuaEnv::defineString(const char * defName, const char * string)
 	return true;
 }
 
+const char*
+CKLBLuaEnv::getGlobalString(const char* name)
+{
+	lua_getglobal(m_L, name);
+	if (!lua_isnil(m_L, -1) && lua_isstring(m_L, -1)) {
+		return lua_tostring(m_L, -1);
+	}
+	return NULL;
+}
+
+s32
+CKLBLuaEnv::getGlobalInt(const char* name)
+{
+	lua_getglobal(m_L, name);
+	return lua_isnumber(m_L, -1) ? (s32)lua_tonumber(m_L, -1) : 0;
+}
+
+float
+CKLBLuaEnv::getGlobalFloat(const char* name)
+{
+	lua_getglobal(m_L, name);
+	return lua_isnumber(m_L, -1) ? (float)lua_tonumber(m_L, -1) : 0.0f;
+}
+
+
+
+
+
+
+
+
+
+
 bool
 CKLBLuaEnv::setupLuaEnv()
 {
 	m_L = luaL_newstate();
 	if(!m_L) return false;
 
-	// Reserve enough stack space for callbacks registered by the engine.
 	if(lua_checkstack(m_L, 200) == 0) {
 		klb_assertAlways("can not setup lua stack.");
 		return false;
@@ -236,7 +236,7 @@ CKLBLuaEnv::setupLuaEnv()
 // Script names pulled in through include(). The loader keeps the list; no
 // current code path reads it back.
 static std::list<std::string> s_includedScripts;
-
+void CKLBLuaEnv_emptyPlaceholder() {} // placeholder name: shipped has an unreferenced empty function here
 int
 CKLBLuaEnv::setGCRatio(lua_State * L)
 {
@@ -292,6 +292,117 @@ CKLBLuaEnv::load(lua_State *L)
 	}
 	lua.retBoolean(bResult);
     return 1;
+}
+
+int
+CKLBLuaEnv::addExtMsg(lua_State * L)
+{
+	CLuaState lua(L);
+	CKLBLuaEnv& env = CKLBLuaEnv::getInstance();
+	if(lua.numArgs() != 3) {
+		env.errMsg("invalid arguments to addExtMsg");
+		return 0;
+	}
+	const char * key = lua.getString(1);
+	const char * value = lua.getString(2);
+	bool sendImmediately = lua.getBool(3);
+	CPFInterface::getInstance().platform().addExtMsg(key, value, sendImmediately);
+	return 0;
+}
+
+int
+CKLBLuaEnv::sendException(lua_State * L)
+{
+	CLuaState lua(L);
+	CKLBLuaEnv& env = CKLBLuaEnv::getInstance();
+	if(lua.numArgs() != 1) {
+		env.errMsg("invalid arguments to sendException");
+		return 0;
+	}
+	const char * message = lua.getString(1);
+	CPFInterface::getInstance().platform().sendException(message);
+	return 0;
+}
+
+int
+CKLBLuaEnv::copyToClipBoard(lua_State * L)
+{
+	CLuaState lua(L);
+	klb_assertNull(lua.numArgs() == 1, "need str to copy");
+	const char * text = lua.getString(1);
+	CPFInterface::getInstance().platform().copyToClipboard(text);
+	return 0;
+}
+
+int
+CKLBLuaEnv::getFreeMemorySize(lua_State * L)
+{
+	CLuaState lua(L);
+	lua.retDouble(CPFInterface::getInstance().platform().getUsedMemorySize());
+	return 1;
+}
+
+int
+CKLBLuaEnv::getUsedMemorySize(lua_State * L)
+{
+	CLuaState lua(L);
+	lua.retDouble(CPFInterface::getInstance().platform().getFreeMemorySize());
+	return 1;
+}
+
+int
+CKLBLuaEnv::requestExtensionEvent(lua_State * L)
+{
+	CLuaState lua(L);
+	int argc = lua.numArgs();
+	klb_assertNull(argc > 0, "invalid arguments");
+
+	const char * eventName = lua.getString(1);
+	IPlatformRequest::ExtensionEventArgs arguments;
+	for(int i = 2; i <= argc; ++i) {
+		klb_assertNull(lua.isString(i), "wrong argument !");
+		arguments.push_back(lua.getString(i));
+	}
+	CPFInterface::getInstance().platform().requestExtensionEvent(
+		eventName, arguments.empty() ? NULL : &arguments
+	);
+	return 0;
+}
+
+int
+CKLBLuaEnv::getSMode(lua_State * L)
+{
+	CLuaState lua(L);
+	lua.retBool(CPFInterface::getInstance().platform().getSMode());
+	return 1;
+}
+
+void
+CKLBLuaEnv::dumpLuaStack(char * buffer, u32 bufferSize, bool encode)
+{
+	if(!m_L) {
+		buffer[0] = '\n';
+		return;
+	}
+
+	lua_Debug debug;
+	std::stringstream stream("");
+	int level = 1;
+	while(lua_getstack(m_L, level, &debug)) {
+		lua_getinfo(m_L, "Sln", &debug);
+		stream << debug.short_src << "(" << debug.currentline << ")" << " : "
+			   << (debug.name ? debug.name : "?") << "\n";
+		level++;
+	}
+	stream << "\n";
+
+	if(encode) {
+		KLBNetAPI_encodeBase64(stream.str().c_str(),
+			stream.str().size() < bufferSize / 2 ? stream.str().size() : bufferSize / 2,
+			buffer, &bufferSize);
+	} else {
+		strcpy(buffer, stream.str().substr(0, bufferSize - 1).c_str());
+	}
 }
 
 int 
@@ -411,6 +522,227 @@ CKLBLuaEnv::systemInfo(lua_State * L)
     
     return 1;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 IReadStream *
 CKLBLuaEnv::openScript(const char * scriptUrl)
@@ -553,15 +885,11 @@ CKLBLuaEnv::loadScript(const char *scriptUrl)
 	buf[ ssize ] = 0;
     if(ret == 0) { return false; }
 
-	const char * installPrefix = "file://install/";
-	const size_t installPrefixLength = 15;
-	int prefixComparison = strncmp(scriptUrl, installPrefix, installPrefixLength);
-	CPFInterface& interface = CPFInterface::getInstance();
-	const bool isInstalledScript = (prefixComparison == 0);
-	interface.platform().leaveBreadcrumb(
-		scriptUrl + (isInstalledScript ? installPrefixLength : 0));
-	CPFInterface::getInstance().platform().registerScriptSource(
-		(const char *)buf, ssize, scriptUrl);
+	int cmp = strncmp(scriptUrl, "file://install/", 15);
+	CPFInterface& pfif = CPFInterface::getInstance();
+	bool installed = (cmp == 0);
+	pfif.platform().leaveBreadcrumb(scriptUrl + (installed ? 15 : 0));
+	CPFInterface::getInstance().platform().registerScriptSource((const char *)buf, ssize, scriptUrl);
     
     
 	#ifdef INTERNAL_BENCH
@@ -756,6 +1084,16 @@ CKLBLuaEnv::exitMaintenance()
 	return true;
 }
 
+bool
+CKLBLuaEnv::intoUpdate()
+{
+	if(!m_sysLoadEnable) { return true; }
+
+	sysLoad("asset://Update.lua");
+	m_sysLoadEnable = false;
+	return true;
+}
+
 void
 CKLBLuaEnv::errMsg(const char *str)
 {
@@ -767,21 +1105,27 @@ CKLBLuaEnv::errMsg(const char *str)
     // int lnum = dbg.currentline;
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 int
 CKLBLuaEnv::includefile(lua_State * L)
 {
 	CLuaState lua(L);
 	const char * modname = lua.getString(1);
 #ifndef DEBUG_LUAEDIT
-	IReadStream * pStream;
-	{
-		IPlatformRequest& platform = CPFInterface::getInstance().platform();
-		pStream = platform.openReadStream(modname, platform.useEncryption(), 8);
-	}
-	if(!pStream || pStream->getStatus() != IReadStream::NORMAL) {
-		delete pStream;
-		klb_assertAlways("SCRIPT ERROR: script not found. : %s", modname);
-	}
+	IReadStream * pStream = openScript(modname);
 	/*
 	IReadStream * pStream;
 	pStream = CPFInterface::getInstance().platform().openReadStream(modname);
@@ -838,8 +1182,10 @@ CKLBLuaEnv::includefile(lua_State * L)
         return 1;
     }
     
+
     //　グローバル域を実行
 	result = lua_pcall(L, 0, 0, 0);
+
 	bool bRet = true;
 	if(result) {
     	const char * msg = NULL;
@@ -864,140 +1210,9 @@ CKLBLuaEnv::includefile(lua_State * L)
 	return 1;
 }
 
-int
-CKLBLuaEnv::addExtMsg(lua_State * L)
-{
-	CLuaState lua(L);
-	CKLBLuaEnv& env = CKLBLuaEnv::getInstance();
-	if(lua.numArgs() != 3) {
-		env.errMsg("invalid arguments to addExtMsg");
-		return 0;
-	}
-	const char * key = lua.getString(1);
-	const char * value = lua.getString(2);
-	bool sendImmediately = lua.getBool(3);
-	CPFInterface::getInstance().platform().addExtMsg(key, value, sendImmediately);
-	return 0;
-}
-
-int
-CKLBLuaEnv::sendException(lua_State * L)
-{
-	CLuaState lua(L);
-	CKLBLuaEnv& env = CKLBLuaEnv::getInstance();
-	if(lua.numArgs() != 1) {
-		env.errMsg("invalid arguments to sendException");
-		return 0;
-	}
-	const char * message = lua.getString(1);
-	CPFInterface::getInstance().platform().sendException(message);
-	return 0;
-}
-
-int
-CKLBLuaEnv::copyToClipBoard(lua_State * L)
-{
-	CLuaState lua(L);
-	klb_assertNull(lua.numArgs() == 1, "need str to copy");
-	const char * text = lua.getString(1);
-	CPFInterface::getInstance().platform().copyToClipboard(text);
-	return 0;
-}
-
-int
-CKLBLuaEnv::getFreeMemorySize(lua_State * L)
-{
-	CLuaState lua(L);
-	lua.retDouble(CPFInterface::getInstance().platform().getUsedMemorySize());
-	return 1;
-}
-
-int
-CKLBLuaEnv::getUsedMemorySize(lua_State * L)
-{
-	CLuaState lua(L);
-	lua.retDouble(CPFInterface::getInstance().platform().getFreeMemorySize());
-	return 1;
-}
-
-int
-CKLBLuaEnv::requestExtensionEvent(lua_State * L)
-{
-	CLuaState lua(L);
-	int argc = lua.numArgs();
-	klb_assertNull(argc > 0, "invalid arguments");
-
-	const char * eventName = lua.getString(1);
-	IPlatformRequest::ExtensionEventArgs arguments;
-	for(int i = 2; i <= argc; ++i) {
-		klb_assertNull(lua.isString(i), "wrong argument !");
-		arguments.push_back(lua.getString(i));
-	}
-	CPFInterface::getInstance().platform().requestExtensionEvent(
-		eventName, arguments.empty() ? NULL : &arguments
-	);
-	return 0;
-}
-
-int
-CKLBLuaEnv::getSMode(lua_State * L)
-{
-	CLuaState lua(L);
-	lua.retBool(CPFInterface::getInstance().platform().getSMode());
-	return 1;
-}
-
-bool
-CKLBLuaEnv::intoUpdate()
-{
-	if(!m_sysLoadEnable) { return true; }
-
-	sysLoad("asset://Update.lua");
-	m_sysLoadEnable = false;
-	return true;
-}
-
-float
-CKLBLuaEnv::getGlobalFloat(const char* name)
-{
-	lua_getglobal(m_L, name);
-	return lua_isnumber(m_L, -1) ? (float)lua_tonumber(m_L, -1) : 0.0f;
-}
-
-void
-CKLBLuaEnv::dumpLuaStack(char * buffer, u32 bufferSize, bool encode)
-{
-	if(!m_L) {
-		buffer[0] = '\n';
-		return;
-	}
-
-	lua_Debug debug;
-	std::stringstream stream("");
-	int level = 1;
-	while(lua_getstack(m_L, level, &debug)) {
-		lua_getinfo(m_L, "Sln", &debug);
-		stream << debug.short_src << "(" << debug.currentline << ")" << " : "
-			   << (debug.name ? debug.name : "?") << "\n";
-		level++;
-	}
-	stream << "\n";
-
-	if(encode) {
-		KLBNetAPI_encodeBase64(stream.str().c_str(),
-			stream.str().size() < bufferSize / 2 ? stream.str().size() : bufferSize / 2,
-			buffer, &bufferSize);
-	} else {
-		strcpy(buffer, stream.str().substr(0, bufferSize - 1).c_str());
-	}
-}
-
 void 
 CKLBLuaEnv::cmdLogging(const char* msg)
 {
-	// The shipped implementation walks long script strings in 255-byte chunks.
-	// It does not forward either the chunks or the final remainder to the
-	// platform logger.
 	char buf[256];
 	const char * ptr;
 	size_t len = strlen(msg);

@@ -75,56 +75,31 @@ public:
 	bool		icreateEmptyFile(const char* name);
 	int			irename	(const char* oldName, const char* newName);
 
-	void * loadAudio(const char * url, bool is_se);
-    bool   preLoad(void * handle);
-    bool   setBufSize(void * handle, int level);
-    void   playAudio(void * handle, s32 _milisec=0, float _tgtVol=1.0f, float _startVol=1.0f);
-    void   stopAudio(void * handle, s32 _milisec=0, float _tgtVol=0.0f);
-    void   setMasterVolume(float volume, bool SEmode);
-    void   setAudioVolume(void * handle, float volume);
-    void   setAudioPan(void * handle, float pan);
-    void   releaseAudio(void * handle);
 	
-	void pauseAudio(void * handle, s32 _milisec=0, float _tgtVol=0.0f);
-    void resumeAudio(void * handle, s32 _milisec=0, float _tgtVol=1.0f);
-    void seekAudio(void * handle, s32 millisec);
-    s32  tellAudio(void * handle);
-    s32  totalTimeAudio(void * handle);
 	
-    s32 getState(void * handle);
     
     //! サウンドとミュージックの並行処理タイプ設定
-    void setAudioMultiProcessType( s32 _processType );
     
     //! サウンドの割り込み処理をエンジン側で制御するかどうか
-    void setPauseOnInterruption(bool _bPauseOnInterruption);
 	char* getDeviceIntegrityInfo(const char* request);
-	void decompressBGM(bool decompress);
     
     //! 経過時間を取得(sec)
     s64 getElapsedTime(void);
     
-    void setFadeParam(void* _handle, float _tgtVol, u32 _milisec);
 
     //! フォントオブジェクト取得
 	void * getFont(int size, const char * fontName = 0);
-	void * getFont(int size, const char * fontName, float* pAscent);
-	void * getFontSystem(int size, const char * fontName = 0);
 	void * getFontSystem();
 
     //! フォントオブジェクト破棄
     void deleteFont(void * pFont);
-    void deleteFontSystem(void * pFont);
 
-    bool getTextInfo(const char* utf8String, void * pFont, STextInfo* pReturnInfo);
 
     void* getGLExtension(const char*);
     const char* getShaderExtension(int shaderType);
 	bool isSafeAreaScreen();
 	void setSafeAreaScreen(bool isSafeArea);
 	void onKLabIdResult(int result, const char* keyValuePairs);
-    bool setFrameRate(int frameRate);
-    int getMaxFrameRate();
 	void getSafeAreaInset(float* insets);
 
     // 追加分method

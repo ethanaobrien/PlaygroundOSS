@@ -144,26 +144,10 @@ CKLBUILabel::getClassID()
 	return CLS_KLBUILABEL;
 }
 
-CKLBUILabel* CKLBUILabel::create(CKLBUITask* parent, CKLBNode* pNode, u32 order, float x, float y, u32 width, u32 height, u32 alpha, u32 color, const char* font, u32 size, const char* text, u32 align, float shadowBlur, u32 shadowColor, s32 shadowOffsetX, s32 shadowOffsetY, u32 shadowEnabled, u8 marqueeActive) {
+CKLBUILabel* CKLBUILabel::create(CKLBUITask* parent, CKLBNode* pNode, u32 order, float x, float y, u32 width, u32 height, u32 alpha, u32 color, const char* font, u32 size, const char* text, u32 align, u32 shadowColor, s32 shadowOffsetX, s32 shadowOffsetY, float shadowBlur, u32 shadowEnabled, u8 marqueeActive) {
 	CKLBUILabel* pTask = KLBNEW(CKLBUILabel);
     if(!pTask) { return NULL; }
-	if (!pTask->setupNode()) {
-		KLBDELETE(pTask);
-		return NULL;
-	}
-	pTask->m_shadowColor = shadowColor;
-	pTask->m_shadowOffsetX = shadowOffsetX;
-	pTask->m_shadowOffsetY = shadowOffsetY;
-	pTask->m_shadowBlur = shadowBlur;
-	pTask->m_shadowEnabled = shadowEnabled;
-	pTask->m_marqueeActive = marqueeActive;
-	bool bResult = pTask->initCore(order, x, y, width, height, alpha, color, font, size, text, align);
-	bResult = pTask->registUI(parent, bResult);
-	if (pNode) {
-		parent->getNode()->removeNode(pTask->getNode());
-		pNode->addNode(pTask->getNode());
-	}
-	if(!bResult) {
+	if (!pTask->init(parent, pNode, order, x, y, width, height, alpha, color, font, size, text, align, shadowColor, shadowOffsetX, shadowOffsetY, shadowBlur, shadowEnabled, marqueeActive)) {
 		KLBDELETE(pTask);
 		return NULL;
 	}
@@ -171,7 +155,7 @@ CKLBUILabel* CKLBUILabel::create(CKLBUITask* parent, CKLBNode* pNode, u32 order,
 }
 
 bool
-CKLBUILabel::init(CKLBUITask* pParent, CKLBNode* pNode, u32 order, float x, float y, u32 width, u32 height, u32 alpha, u32 color, const char* font, u32 size, const char* text, u32 align, float shadowBlur, u32 shadowColor, s32 shadowOffsetX, s32 shadowOffsetY, u32 shadowEnabled, bool marqueeActive) {
+CKLBUILabel::init(CKLBUITask* pParent, CKLBNode* pNode, u32 order, float x, float y, u32 width, u32 height, u32 alpha, u32 color, const char* font, u32 size, const char* text, u32 align, u32 shadowColor, s32 shadowOffsetX, s32 shadowOffsetY, float shadowBlur, u32 shadowEnabled, u8 marqueeActive) {
 	if (!setupNode()) return false;
 	m_shadowColor = shadowColor;
 	m_shadowOffsetX = shadowOffsetX;
@@ -211,6 +195,60 @@ CKLBUILabel::initCore(u32 order, float x, float y, u32 width, u32 height, u32 al
 	m_align = align;
 	m_update = false;
 	return setup_node();
+}
+
+bool
+CKLBUILabel::setup_node()
+{
+	bool created = false;
+	if(!m_pLabel) {
+		m_pLabel = KLBNEWC(CKLBLabelNode,(0,false,m_font,0));	// No text, No font
+		if(m_pLabel) { 
+			m_pLabel->lock(true);
+			getNode()->addNode(m_pLabel, false);
+			m_pLabel->setPriority(m_order);
+			created = true;
+		}
+	}
+
+	if(!m_pLabel) {
+		return false;
+	}
+
+	if(!created) {
+		m_pLabel->lock(true);
+	}
+
+	bool fixedSize = (m_width != 0) && (m_height != 0);
+	m_pLabel->setFontPolicy(m_useNativeFont, m_fitMode);
+	m_pLabel->setUseTextSize(!fixedSize);
+	if(fixedSize) {
+		m_pLabel->setWidth(m_width);
+		m_pLabel->setHeight(m_height);
+	}
+	m_pLabel->setMarquee(m_marqueeActive, 0, 0, 0, 0);
+	m_pLabel->setShadow(m_shadowColor, m_shadowOffsetX, m_shadowOffsetY, m_shadowBlur, m_shadowEnabled);
+
+	m_pLabel->setFont   (m_size,m_font);
+	m_pLabel->setAlign  (m_align);
+	m_pLabel->setTextEllipsis(m_textEllipsis);
+	m_pLabel->setText   (m_text);
+
+	u32 alpha = m_alpha;
+	u32 col   = m_color;
+	m_pLabel->setTextColor(col|(alpha << 24));
+
+	m_pLabel->lock(false);
+
+	//	DEBUG_PRINT("[%p] setup_node(): str = [%s] color=%08x (first)",
+	//		this, getStr(PR_TEXT), col|(alpha << 24));
+    return true;
+}
+
+CKLBNodeVirtualDocument*
+CKLBUILabel::getVirtualDocument() const
+{
+	return m_pLabel->getVirtualDocument();
 }
 
 bool
@@ -290,6 +328,31 @@ CKLBUILabel::commandUI(CLuaState& lua, int argc, int cmd)
 			ret = 1;
 		}
 		break;
+	case UI_LABEL_SET_ALIGNMENT:
+		{
+			if(argc != 3) {
+				lua.retBoolean(false);
+				return 1;
+			}
+			u32 align = lua.getInt(3);
+
+			setAlign(align);
+
+			lua.retBoolean(true);
+			ret = 1;
+		}
+		break;
+	case UI_LABEL_USENATIVE_FONT:
+		{
+			m_useNativeFont = lua.getBool(3);
+			if(!lua.isNil(4)) {
+				m_fitMode = lua.getInt(4);
+			}
+			REFRESH_A;
+			lua.retBoolean(true);
+			ret = 1;
+		}
+		break;
 	case UI_LABEL_SET_POSITION:
 		{
 			if(argc != 4) {
@@ -305,20 +368,53 @@ CKLBUILabel::commandUI(CLuaState& lua, int argc, int cmd)
 			ret = 1;
 		}
 		break;
-	case UI_LABEL_SET_ALIGNMENT:
+	case UI_LABEL_SET_SIZE:
 		{
-			if(argc != 3) {
+			if(argc != 4) {
 				lua.retBoolean(false);
 				return 1;
 			}
-			u32 align = lua.getInt(3);
-
-			setAlign(align);
-
+			s32 width = lua.getInt(3);
+			s32 height = lua.getInt(4);
+			width = (width < 0) ? 0 : width;
+			height = (height < 0) ? 0 : height;
+			m_width = width;
+			m_height = height;
+			REFRESH_B;
 			lua.retBoolean(true);
 			ret = 1;
 		}
 		break;
+	case UI_LABEL_SET_FIT:
+		{
+			if(argc <= 2) {
+				lua.retBoolean(false);
+				return 1;
+			}
+			u8 active = (u8)lua.getInt(3);
+			if(active != m_marqueeActive) {
+				m_marqueeActive = active;
+				REFRESH_A;
+			}
+			lua.retBoolean(true);
+			ret = 1;
+		}
+		break;
+	case UI_LABEL_MARQUEESETUP:
+		{
+			if(argc != 6) {
+				lua.retBoolean(false);
+				return 1;
+			}
+			s16 startDelay = (s16)lua.getInt(3);
+			s16 endDelay = (s16)lua.getInt(4);
+			float speed = (float)lua.getInt(5) / 1000.0f;
+			u8 mode = (u8)lua.getInt(6);
+			if(m_pLabel) {
+				m_pLabel->setMarquee(startDelay, endDelay, mode, speed);
+			}
+			return 1;
+		}
 	case UI_LABEL_MARQUEEACTIVATE:
 		{
 			if(argc <= 4) {
@@ -357,21 +453,6 @@ CKLBUILabel::commandUI(CLuaState& lua, int argc, int cmd)
 			ret = 1;
 		}
 		break;
-	case UI_LABEL_MARQUEESETUP:
-		{
-			if(argc != 6) {
-				lua.retBoolean(false);
-				return 1;
-			}
-			s16 startDelay = (s16)lua.getInt(3);
-			s16 endDelay = (s16)lua.getInt(4);
-			float speed = (float)lua.getInt(5) / 1000.0f;
-			u8 mode = (u8)lua.getInt(6);
-			if(m_pLabel) {
-				m_pLabel->setMarquee(startDelay, endDelay, mode, speed);
-			}
-			return 1;
-		}
 	case UI_LABEL_SET_SHADOW:
 		{
 			if(argc != 7) {
@@ -395,58 +476,9 @@ CKLBUILabel::commandUI(CLuaState& lua, int argc, int cmd)
 			ret = 1;
 		}
 		break;
-	case UI_LABEL_SET_FIT:
-		{
-			if(argc <= 2) {
-				lua.retBoolean(false);
-				return 1;
-			}
-			u8 active = (u8)lua.getInt(3);
-			if(active != m_marqueeActive) {
-				m_marqueeActive = active;
-				REFRESH_A;
-			}
-			lua.retBoolean(true);
-			ret = 1;
-		}
-		break;
-	case UI_LABEL_SET_SIZE:
-		{
-			if(argc != 4) {
-				lua.retBoolean(false);
-				return 1;
-			}
-			s32 width = lua.getInt(3);
-			s32 height = lua.getInt(4);
-			width = (width < 0) ? 0 : width;
-			height = (height < 0) ? 0 : height;
-			m_width = width;
-			m_height = height;
-			REFRESH_B;
-			lua.retBoolean(true);
-			ret = 1;
-		}
-		break;
-	case UI_LABEL_USENATIVE_FONT:
-		{
-			m_useNativeFont = lua.getBool(3);
-			if(!lua.isNil(4)) {
-				m_fitMode = lua.getInt(4);
-			}
-			REFRESH_A;
-			lua.retBoolean(true);
-			ret = 1;
-		}
-		break;
 	}
 
 	return ret;
-}
-
-CKLBNodeVirtualDocument*
-CKLBUILabel::getVirtualDocument() const
-{
-	return m_pLabel->getVirtualDocument();
 }
 
 void
@@ -485,61 +517,13 @@ CKLBUILabel::execute(u32 deltaT)
 	//m_pLabel->setViewPortPos(0, 0);
 }
 
-void CKLBUILabel::onResume()
-{
-	m_pLabel->freeFont();
-}
-
 void
 CKLBUILabel::dieUI()
 {
 	KLBDELETE(m_pLabel);
 }
 
-bool
-CKLBUILabel::setup_node()
+void CKLBUILabel::onResume()
 {
-	bool created = false;
-	if(!m_pLabel) {
-		m_pLabel = KLBNEWC(CKLBLabelNode,(0,false,m_font,0));	// No text, No font
-		if(m_pLabel) { 
-			m_pLabel->lock(true);
-			getNode()->addNode(m_pLabel, false);
-			m_pLabel->setPriority(m_order);
-			created = true;
-		}
-	}
-
-	if(!m_pLabel) {
-		return false;
-	}
-
-	if(!created) {
-		m_pLabel->lock(true);
-	}
-
-	bool fixedSize = (m_width != 0) && (m_height != 0);
-	m_pLabel->setFontPolicy(m_useNativeFont, m_fitMode);
-	m_pLabel->setUseTextSize(!fixedSize);
-	if(fixedSize) {
-		m_pLabel->setWidth(m_width);
-		m_pLabel->setHeight(m_height);
-	}
-	m_pLabel->setMarquee(m_marqueeActive, 0, 0, 0, 0);
-	m_pLabel->setShadow(m_shadowColor, m_shadowOffsetX, m_shadowOffsetY, m_shadowBlur, m_shadowEnabled);
-
-	m_pLabel->setFont   (m_size,m_font);
-	m_pLabel->setAlign  (m_align);
-	m_pLabel->setTextEllipsis(m_textEllipsis);
-	m_pLabel->setText   (m_text);
-
-	u32 alpha = m_alpha;
-	u32 col   = m_color;
-	m_pLabel->setTextColor(col|(alpha << 24));
-
-	m_pLabel->lock(false);
-
-	//	DEBUG_PRINT("[%p] setup_node(): str = [%s] color=%08x (first)",
-	//		this, getStr(PR_TEXT), col|(alpha << 24));
-    return true;
+	m_pLabel->freeFont();
 }

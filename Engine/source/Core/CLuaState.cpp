@@ -1,19 +1,4 @@
-﻿/*
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-//
+﻿//
 //  CLuaState.cpp
 //
 #include <stdio.h>
@@ -26,16 +11,6 @@
 
 namespace
 {
-
-const char*
-encodeLuaError(const char* message, size_t messageLength)
-{
-	u32 encodedCapacity = (messageLength + 1) * 2;
-	u32 encodedLength = encodedCapacity;
-	char* encoded = KLBNEWA(char, encodedCapacity);
-	KLBNetAPI_encodeBase64(message, messageLength + 1, encoded, &encodedLength);
-	return encoded;
-}
 
 int
 traceback(lua_State* L)
@@ -193,7 +168,10 @@ CLuaState::call(int args, const char * func, int nresults)
         snprintf(buffer, buff_len + 1, msg, errmsg, func);
 #endif // #if defined(_WIN32)
         CKLBLuaEnv::getInstance().errMsg(buffer);
-		const char* encoded = encodeLuaError(buffer, buff_len);
+		u32 encodedCapacity = (buff_len + 1) * 2;
+		u32 encodedLength = encodedCapacity;
+		char* encoded = KLBNEWA(char, encodedCapacity);
+		KLBNetAPI_encodeBase64(buffer, buff_len + 1, encoded, &encodedLength);
 		klb_assertAlways("%s", encoded);
         KLBDELETEA(buffer); // assert発生するとここまで来ない予感はする.
         return false;

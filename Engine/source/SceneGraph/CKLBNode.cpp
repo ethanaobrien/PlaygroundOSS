@@ -763,58 +763,6 @@ void CKLBNode::setRenderRef(CKLBRenderCommand* pRender, u32 indexRender) {
 	}
 }
 
-void CKLBNode::propagateRenderMode(u8 inheritedMode) {
-	CKLBNode* child = m_pChild;
-	while (child) {
-		child->setInheritedRenderMode(inheritedMode);
-		child = child->m_pBrother;
-	}
-}
-
-void CKLBNode::applyRenderMode(u8 mode) {
-	switch (mode) {
-	case 2:
-		for (size_t index = 0; index < m_renderCount; index++) {
-			CKLBRenderCommand* command = m_pRender[index];
-			if (command && (command->getCommandType() & RENDERCOMMAND_SPRITE)) {
-				static_cast<CKLBSprite*>(command)->setRenderState(CKLBRenderingManager::getInstance().getAdditiveState());
-			}
-		}
-		break;
-	case 1:
-		for (size_t index = 0; index < m_renderCount; index++) {
-			CKLBRenderCommand* command = m_pRender[index];
-			if (command && (command->getCommandType() & RENDERCOMMAND_SPRITE)) {
-				static_cast<CKLBSprite*>(command)->setRenderState(CKLBRenderingManager::getInstance().getAlphaState());
-			}
-		}
-		break;
-	default:
-		for (size_t index = 0; index < m_renderCount; index++) {
-			CKLBRenderCommand* command = m_pRender[index];
-			if (command && (command->getCommandType() & RENDERCOMMAND_SPRITE)) {
-				static_cast<CKLBSprite*>(command)->setRenderState(NULL);
-			}
-		}
-		break;
-	}
-}
-
-void CKLBNode::setInheritedRenderMode(u8 inheritedMode) {
-	u8 previousMode = m_renderMode;
-	u8 previousInheritedMode = previousMode & 0xF0;
-	if (previousInheritedMode != inheritedMode) {
-		u8 localMode = previousMode & 0x0F;
-		m_renderMode = inheritedMode | localMode;
-		u8 previousEffectiveMode = previousInheritedMode ? (previousMode >> 4) : localMode;
-		u8 effectiveMode = inheritedMode ? (inheritedMode >> 4) : localMode;
-		if (previousEffectiveMode != effectiveMode) {
-			applyRenderMode(effectiveMode);
-		}
-		propagateRenderMode(effectiveMode << 4);
-	}
-}
-
 /*
 void CKLBNode::rejectSub() {
 	for (u32 n=0; n<this->m_renderCount; n++) {

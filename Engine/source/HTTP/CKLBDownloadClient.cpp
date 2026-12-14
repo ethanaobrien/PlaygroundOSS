@@ -47,6 +47,25 @@ CKLBDownloadClient::CKLBDownloadClient()
 	klb_assertNull(m_manager, "CKLBDownloadClient : Failed to create CKLBDownloadManager instance");
 }
 
+void
+CKLBDownloadClient::StartDownload_(CLuaState& lua)
+{
+	m_manager->StartDownload_(lua);
+}
+
+void
+CKLBDownloadClient::RetryDownload_(CLuaState& lua)
+{
+	m_manager->RetryDownload_(lua);
+	m_finished = false;
+}
+
+void
+CKLBDownloadClient::ReUnzip_(CLuaState& lua)
+{
+	m_manager->ReUnzip_(lua);
+}
+
 CKLBDownloadClient::~CKLBDownloadClient()
 {
 	m_manager->deleteInstance();
@@ -69,44 +88,6 @@ CKLBDownloadClient::initScript(CLuaState& lua)
 	return regist(NULL, P_NORMAL);
 }
 
-int
-CKLBDownloadClient::commandScript(CLuaState& lua)
-{
-	klb_assertNull(lua.numArgs() > 1,
-		"CKLBDownloadClient : Invalid arguments for commandScript");
-	s32 command = lua.getInt(2);
-	klb_assertNull(command < 3, "Method idx over flow");
-	(this->*m_commands[command])(lua);
-	return 0;
-}
-
-void
-CKLBDownloadClient::StartDownload_(CLuaState& lua)
-{
-	m_manager->StartDownload_(lua);
-}
-
-void
-CKLBDownloadClient::RetryDownload_(CLuaState& lua)
-{
-	m_manager->RetryDownload_(lua);
-	m_finished = false;
-}
-
-void
-CKLBDownloadClient::ReUnzip_(CLuaState& lua)
-{
-	m_manager->ReUnzip_(lua);
-}
-
-void
-CKLBDownloadClient::execute(u32 deltaT)
-{
-	if (!m_finished) {
-		m_manager->execute(deltaT);
-	}
-}
-
 void
 CKLBDownloadClient::die()
 {
@@ -117,6 +98,25 @@ CKLBDownloadClient::die()
 	KLBDELETEA(m_callbacks[4]);
 	KLBDELETEA(m_callbacks[5]);
 	KLBDELETEA(m_callbacks[6]);
+}
+
+void
+CKLBDownloadClient::execute(u32 deltaT)
+{
+	if (!m_finished) {
+		m_manager->execute(deltaT);
+	}
+}
+
+int
+CKLBDownloadClient::commandScript(CLuaState& lua)
+{
+	klb_assertNull(lua.numArgs() > 1,
+		"CKLBDownloadClient : Invalid arguments for commandScript");
+	s32 command = lua.getInt(2);
+	klb_assertNull(command < 3, "Method idx over flow");
+	(this->*m_commands[command])(lua);
+	return 0;
 }
 
 void

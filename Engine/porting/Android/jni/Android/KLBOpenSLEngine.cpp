@@ -22,21 +22,17 @@
 
 extern KLBAudioImplementation* g_audioImplementation;
 
+s16 g_platformBuffers[4][4800];
 SLObjectItf g_platformEngineObject;
-SLEngineItf g_platformEngine;
 SLObjectItf g_platformOutputMixObject;
-SLObjectItf g_platformPlayerObject;
+SLEngineItf g_platformEngine;
 SLAndroidSimpleBufferQueueItf g_platformBufferQueue;
+SLObjectItf g_platformPlayerObject;
 SLPlayItf g_platformPlay;
 SLVolumeItf g_platformVolume;
-KLBOpenSLNewEngine* g_platformAudioEngine;
 u32 g_platformBufferIndex;
-s16 g_platformBuffers[4][4800];
+KLBOpenSLNewEngine* g_platformAudioEngine;
 static const size_t PLATFORM_BUFFER_BYTES = 4800;
-
-u32 KLBOpenSLNewEngine::getMixBufferSamples() const {
-	return m_mixBufferSamples;
-}
 
 KLBOpenSLOldEngine::KLBOpenSLOldEngine() :
 engineObject(NULL),
@@ -86,6 +82,18 @@ m_multiProcessType(IClientRequest::E_SOUND_MULTIPROCESS_MUSIC_CUT)
 	memset(assets_waiting_refill, 0, sizeof(assets_waiting_refill));
 }
 
+s32 KLBOpenSLOldEngine::ThreadSoundEngineParam(void * hThread, void * data)
+{
+	KLBOpenSLOldEngine* engine = (KLBOpenSLOldEngine*)data;
+    while(1)
+    {
+		engine->performRefillOnCurrentAsset();
+		engine->updateFadeRatio();
+        usleep(16000);
+    }
+    return 0; // 終了
+}
+
 KLBOpenSLOldEngine::~KLBOpenSLOldEngine()
 {
 	if (outputMixObject != NULL)
@@ -128,87 +136,6 @@ KLBOpenSLOldEngine* KLBOpenSLOldEngine::getInstance()
 	return static_cast<KLBOpenSLOldEngine*>(g_audioImplementation);
 }
 
-void KLBOpenSLOldEngine::beginAudioFrame(bool) {
-}
-
-void KLBOpenSLOldEngine::endAudioFrame() {
-}
-
-void KLBOpenSLOldEngine::terminate() {
-	delete g_audioImplementation;
-	g_audioImplementation = NULL;
-}
-
-bool KLBOpenSLOldEngine::init() {
-	return true;
-}
-
-void KLBOpenSLOldEngine::shutdown() {
-	terminate();
-}
-
-void KLBOpenSLOldEngine::seekAudio(void* opaqueHandle, s32 msec) {
-	KLBOpenSLOldSoundAsset* asset = static_cast<KLBOpenSLOldSoundAsset*>(opaqueHandle);
-	pthread_mutex_lock(&cs_mutex);
-	for (int i = 0; i < MAX_SOUND_HANDLE; ++i) {
-		KLBOpenSLOldSoundHandle* handle = soundHandles[i];
-		if (handle != NULL && handle->isInitiated()
-		 && handle->getSoundAsset() == asset) {
-			handle->seekAudio(msec);
-		}
-	}
-	pthread_mutex_unlock(&cs_mutex);
-}
-
-KLBAudioCommand* KLBOpenSLOldEngine::popAudioCommand() {
-	return NULL;
-}
-
-void KLBOpenSLOldEngine::setAudioMultiProcessType(s32 processType) {
-	m_multiProcessType = processType;
-}
-
-void KLBOpenSLOldEngine::setFormAudioVolume(void* handle, float volume, bool lockHeld) {
-	setAudioVolume(handle, volume, lockHeld);
-}
-
-void KLBOpenSLOldEngine::setAudioLoop(void*, s32, s32) {
-}
-
-bool KLBOpenSLOldEngine::preLoad(void* handle) {
-	if (!handle) {
-		return false;
-	}
-	static_cast<KLBOpenSLOldSoundAsset*>(handle)->prepare(-1);
-	return true;
-}
-
-bool KLBOpenSLOldEngine::playAudio(void* handle, s32 msec, float targetVolume, float startVolume) {
-	if (handle) {
-		static_cast<KLBOpenSLOldSoundAsset*>(handle)->play(
-			KLBOpenSLOldSoundAsset::ONCE, msec, targetVolume, startVolume);
-		return true;
-	}
-	return false;
-}
-
-s32 KLBOpenSLOldEngine::totalTimeAudio(void* handle) {
-	return handle ? static_cast<KLBOpenSLOldSoundAsset*>(handle)->totalPlayTime() : 0;
-}
-
-void KLBOpenSLOldEngine::onHeadsetActive() {
-}
-
-bool KLBOpenSLOldEngine::containsSoundHandle(KLBOpenSLOldSoundHandle *soundHandle)
-{
-	for (int i = 0; i < MAX_SOUND_HANDLE; ++i) {
-		if (soundHandles[i] == soundHandle) {
-			return true;
-		}
-	}
-	return false;
-}
-
 void KLBOpenSLOldEngine::registerAssetForRefilling(KLBOpenSLOldSoundAsset* asset) {
 	// DEBUG_PRINT("AUDIO; registering asset for vorbis samples refilling.");
 	pthread_mutex_lock(&asset_refill_mutex);
@@ -234,6 +161,10 @@ void KLBOpenSLOldEngine::updateFadeRatio() {
 	pthread_mutex_unlock(&cs_mutex);
 }
 
+void KLBOpenSLOldEngine::deferObjectDestruction(SLObjectItf object) {
+	deferredObjects.push_back(DeferredObject(object));
+}
+
 void KLBOpenSLOldEngine::performRefillOnCurrentAsset() {
 	pthread_mutex_lock(&asset_refill_mutex);
 	for (u32 i = 0; i < sizeof(assets_waiting_refill) / sizeof(assets_waiting_refill[0]); ++i) {
@@ -256,22 +187,6 @@ void KLBOpenSLOldEngine::performRefillOnCurrentAsset() {
 			++object;
 		}
 	}
-}
-
-void KLBOpenSLOldEngine::deferObjectDestruction(SLObjectItf object) {
-	deferredObjects.push_back(DeferredObject(object));
-}
-
-s32 KLBOpenSLOldEngine::ThreadSoundEngineParam(void * hThread, void * data)
-{
-	KLBOpenSLOldEngine* engine = (KLBOpenSLOldEngine*)data;
-    while(1)
-    {
-		engine->performRefillOnCurrentAsset();
-		engine->updateFadeRatio();
-        usleep(16000);
-    }
-    return 0; // 終了
 }
 
 void *KLBOpenSLOldEngine::loadAudio(char const *path, bool is_se, s32, s32)
@@ -308,6 +223,14 @@ void *KLBOpenSLOldEngine::loadAudio(char const *path, bool is_se, s32, s32)
 	return currentAsset;
 }
 
+bool KLBOpenSLOldEngine::preLoad(void* handle) {
+	if (!handle) {
+		return false;
+	}
+	static_cast<KLBOpenSLOldSoundAsset*>(handle)->prepare(-1);
+	return true;
+}
+
 s32 KLBOpenSLOldEngine::tellAudio(void* handle) {
 	KLBOpenSLOldSoundAsset* asset = static_cast<KLBOpenSLOldSoundAsset*>(handle);
 	pthread_mutex_lock(&cs_mutex);
@@ -325,6 +248,10 @@ s32 KLBOpenSLOldEngine::tellAudio(void* handle) {
 	}
 	pthread_mutex_unlock(&cs_mutex);
 	return ret_val;
+}
+
+s32 KLBOpenSLOldEngine::totalTimeAudio(void* handle) {
+	return handle ? static_cast<KLBOpenSLOldSoundAsset*>(handle)->totalPlayTime() : 0;
 }
 
 s32 KLBOpenSLOldEngine::getState(void* handle) {
@@ -394,6 +321,19 @@ void KLBOpenSLOldEngine::resumeAudio(void* opaqueHandle, bool isLockGained, floa
 	}
 }
 
+void KLBOpenSLOldEngine::seekAudio(void* opaqueHandle, s32 msec) {
+	KLBOpenSLOldSoundAsset* asset = static_cast<KLBOpenSLOldSoundAsset*>(opaqueHandle);
+	pthread_mutex_lock(&cs_mutex);
+	for (int i = 0; i < MAX_SOUND_HANDLE; ++i) {
+		KLBOpenSLOldSoundHandle* handle = soundHandles[i];
+		if (handle != NULL && handle->isInitiated()
+		 && handle->getSoundAsset() == asset) {
+			handle->seekAudio(msec);
+		}
+	}
+	pthread_mutex_unlock(&cs_mutex);
+}
+
 void KLBOpenSLOldEngine::setMasterVolume(float volume, bool is_se) {
 	if (is_se) {
 		master_volume_se = volume;
@@ -433,6 +373,29 @@ void KLBOpenSLOldEngine::setAudioVolume(void* opaqueHandle, float volume, bool i
 	if (!isLockGained) {
 		pthread_mutex_unlock(&cs_mutex);
 	}
+}
+
+void KLBOpenSLOldEngine::setFormAudioVolume(void* handle, float volume, bool lockHeld) {
+	setAudioVolume(handle, volume, lockHeld);
+}
+
+bool KLBOpenSLOldEngine::containsSoundHandle(KLBOpenSLOldSoundHandle *soundHandle)
+{
+	for (int i = 0; i < MAX_SOUND_HANDLE; ++i) {
+		if (soundHandles[i] == soundHandle) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool KLBOpenSLOldEngine::playAudio(void* handle, s32 msec, float targetVolume, float startVolume) {
+	if (handle) {
+		static_cast<KLBOpenSLOldSoundAsset*>(handle)->play(
+			KLBOpenSLOldSoundAsset::ONCE, msec, targetVolume, startVolume);
+		return true;
+	}
+	return false;
 }
 
 void KLBOpenSLOldEngine::discardCorrespondingSoundHandles(KLBOpenSLOldSoundAsset *asset, bool isLockGained) {
@@ -611,6 +574,34 @@ KLBOpenSLOldSoundHandle* KLBOpenSLOldEngine::assignSoundHandle(KLBOpenSLOldSound
 	return handle;
 }
 
+void KLBOpenSLOldEngine::beginAudioFrame(bool) {
+}
+
+void KLBOpenSLOldEngine::endAudioFrame() {
+}
+
+bool KLBOpenSLOldEngine::init() {
+	return true;
+}
+
+void KLBOpenSLOldEngine::shutdown() {
+	terminate();
+}
+
+KLBAudioCommand* KLBOpenSLOldEngine::popAudioCommand() {
+	return NULL;
+}
+
+void KLBOpenSLOldEngine::setAudioMultiProcessType(s32 processType) {
+	m_multiProcessType = processType;
+}
+
+void KLBOpenSLOldEngine::setAudioLoop(void*, s32, s32) {
+}
+
+void KLBOpenSLOldEngine::onHeadsetActive() {
+}
+
 void platformBufferQueueCallback(
 	SLAndroidSimpleBufferQueueItf queue, void*)
 {
@@ -636,6 +627,10 @@ void platformBufferQueueCallback(
 		g_platformAudioEngine->m_workerWaiting = true;
 	}
 	g_platformAudioEngine->m_workerAcknowledged = false;
+}
+
+u32 KLBOpenSLNewEngine::getMixBufferSamples() const {
+	return m_mixBufferSamples;
 }
 
 bool initializeOpenSLPlatform(KLBOpenSLNewEngine* engine) {

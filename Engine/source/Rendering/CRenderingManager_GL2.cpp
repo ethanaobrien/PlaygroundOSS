@@ -1,31 +1,8 @@
-﻿/* 
-   Copyright 2013 KLab Inc.
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
-#include "RenderingFramework.h"
+﻿#include "RenderingFramework.h"
 
 #ifdef OPENGL2
 
 #include "shaderSource.inl"
-
-const static char sh_brightnessPS[] = "varying lowp vec4 col_var;\n"
-	"varying mediump vec2 uv_var;\n"
-	"uniform lowp sampler2D texture;\n"
-	"uniform lowp vec4 colorize;\n"
-	"void main()\n"
-	"{\n"
-	"\tgl_FragColor        = colorize + (texture2D(texture,uv_var) * col_var);\n}";
 
 const char* CKLBOGLWrapper::patch(const char* shader, const char* glslTransform) {
 	return NULL;
@@ -33,16 +10,24 @@ const char* CKLBOGLWrapper::patch(const char* shader, const char* glslTransform)
 
 const char*	CKLBOGLWrapper::getShaderSource(SRenderState::RENDER_MODE mode, SHADER_TYPE type) {
 	const char* src = null;
+
 	if (type == VERTEX_SHADER) {
 		switch (mode) {
-		case SRenderState::ONLY_COLOR: src = s_vertColorOnly; break;
-		case SRenderState::ONLY_TEXTURE: src = s_vertTexture; break;
-		case SRenderState::TEXTURE_MUL_COLOR: src = sh_vertColTexture; break;
+		case SRenderState::ONLY_COLOR:
+			src = s_vertColorOnly;
+			break;
+		case SRenderState::ONLY_TEXTURE:
+			src = s_vertTexture;
+			break;
+		case SRenderState::TEXTURE_MUL_COLOR:
+			src = sh_vertColTexture;
+			break;
 		case SRenderState::ES2_BRIGHTNESS:
 		case SRenderState::ES2_COLORIZE:
 		case SRenderState::ES2_SATURATE:
 		case SRenderState::ES2_RAMP:
-			src = sh_vertColTexture; break;
+			src = sh_vertColTexture;
+			break;
 		case SRenderState::ES2_TONE:
 			if (this->support3DTexture()) {
 				src = sh_toneVS_3D;
@@ -50,17 +35,33 @@ const char*	CKLBOGLWrapper::getShaderSource(SRenderState::RENDER_MODE mode, SHAD
 				src = sh_toneVS_2D;
 			}
 			break;
-		case SRenderState::ES2_MOSAIC: src = sh_mosaicVS; break;
+		case SRenderState::ES2_MOSAIC:
+			src = sh_mosaicVS;
+			break;
 		}
 	} else {
 		switch (mode) {
-		case SRenderState::ONLY_COLOR: src = s_fragColorOnly; break;
-		case SRenderState::ONLY_TEXTURE: src = s_fragTexture; break;
-		case SRenderState::TEXTURE_MUL_COLOR: src = sh_fragColTexture; break;
-		case SRenderState::ES2_BRIGHTNESS: src = sh_brightnessPS; break;
-		case SRenderState::ES2_COLORIZE: src = sh_colorizePS; break;
-		case SRenderState::ES2_SATURATE: src = sh_saturatePS; break;
-		case SRenderState::ES2_RAMP: src = sh_curvePS; break;
+		case SRenderState::ONLY_COLOR:
+			src = s_fragColorOnly;
+			break;
+		case SRenderState::ONLY_TEXTURE:
+			src = s_fragTexture;
+			break;
+		case SRenderState::TEXTURE_MUL_COLOR:
+			src = sh_fragColTexture;
+			break;
+		case SRenderState::ES2_BRIGHTNESS:
+			src = sh_brightnessPS;
+			break;
+		case SRenderState::ES2_COLORIZE:
+			src = sh_colorizePS;
+			break;
+		case SRenderState::ES2_SATURATE:
+			src = sh_saturatePS;
+			break;
+		case SRenderState::ES2_RAMP:
+			src = sh_curvePS;
+			break;
 		case SRenderState::ES2_TONE:
 			if (this->support3DTexture()) {
 				src = sh_tonePS_3D;
@@ -68,15 +69,13 @@ const char*	CKLBOGLWrapper::getShaderSource(SRenderState::RENDER_MODE mode, SHAD
 				src = sh_tonePS_2D;
 			}
 			break;
-		case SRenderState::ES2_MOSAIC: src = sh_mosaicPS; break;
+		case SRenderState::ES2_MOSAIC:
+			src = sh_mosaicPS;
+			break;
 		}
 	}
 
 	return src;
-}
-
-CShader*	CKLBOGLWrapper::createShader(SRenderState::RENDER_MODE mode, SHADER_TYPE type, const SParam* listParam) {
-	return createShader(getShaderSource(mode, type), type, listParam);
 }
 
 // Shaders.
@@ -92,6 +91,7 @@ CShader*	CKLBOGLWrapper::createShader		(const char* source, SHADER_TYPE type, co
 			dglCompileShader(shaderID);
 			// Check the compile status
 			dglGetShaderiv(shaderID, GL_COMPILE_STATUS, &compiled);
+
 			if (compiled) {
 				//
 				// Parse the list of parameters
@@ -221,9 +221,11 @@ CShaderSet*	CKLBOGLWrapper::createShaderSet	(CShader* pVertexShader, CShader* pP
 							// Becomes UniformID
 							GLint location = dglGetUniformLocation(progID, pParam->param.name);
 							pNewShaderSet->locationArray[uniformIndex++] = location;
+
 							if (location == -1) {
-								CPFInterface::getInstance();
+								IPlatformRequest& pForm = CPFInterface::getInstance().platform();
 							}
+
 							iterator++;
 							pParam++;
 						}
@@ -244,8 +246,6 @@ CShaderSet*	CKLBOGLWrapper::createShaderSet	(CShader* pVertexShader, CShader* pP
 
 					return pNewShaderSet;
 				} else {
-					// Preserve the complete linker diagnostic before cleanup.
-					// The fixed buffer is explicitly terminated for safe logging.
 					GLsizei length;
 					GLchar log[1000];
 					dglGetProgramInfoLog(progID, sizeof(log), &length, log);
@@ -298,6 +298,7 @@ void CKLBOGLWrapper::releaseShader(CShader* pShader) {
 
 void CKLBOGLWrapper::releaseShaderSet(CShaderSet* pFullShader) {
 	klb_assertNull(pFullShader != NULL,						"null shader set");
+
 	CShaderSet* p		= this->shaderSetList;
 	CShaderSet* pPrev	= null;
 
@@ -314,7 +315,9 @@ void CKLBOGLWrapper::releaseShaderSet(CShaderSet* pFullShader) {
 	// Release all instances.
 	pFullShader->releaseAllInstances();
 	// Release open GL associated program.
+
 	dglDeleteProgram(pFullShader->programObj);
+
 	if (pFullShader->locationArray) {
 		KLBDELETE(pFullShader->locationArray);
 	}
@@ -333,9 +336,6 @@ void CKLBOGLWrapper::releaseShaderSet(CShaderSet* pFullShader) {
 	KLBDELETE(pFullShader);
 }
 
-void CKLBOGLWrapper::resetShader() {
-	m_lastShaderInstance = NULL;
-}
 
 void CKLBOGLWrapper::draw(
 			GLenum				mode, 

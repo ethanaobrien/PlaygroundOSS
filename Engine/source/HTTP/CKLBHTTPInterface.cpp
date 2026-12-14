@@ -25,10 +25,11 @@
 #ifdef USE_NEW_CURL_WRAPPER
 
 #include "curl.h"
-#include <list>
 
 // Prototypes
 int strncmpi(const char* str1, const char* str2, int len);
+bool allocateConnectionMutex();
+void releaseConnectionMutex();
 
 class ConnectionEntry {
 public:
@@ -70,7 +71,6 @@ public:
 	static void clear();
 };
 
-static std::list<ConnectionEntry*> s_connections;
 static void* s_connectionMutex = NULL;
 static char s_userAgent[256];
 static const char s_hexDigits[] = "0123456789abcdef";
@@ -173,23 +173,23 @@ sha1(const u8* input, int inputLength, u8 digest[20])
 	u32 words[80];
 	int processed = 0;
 
-	if(inputLength > 63) {
-		int lastBlockOffset = inputLength - 64;
-		do {
-			for(int i = 0; i < 16; ++i) {
-				const u8* source = input + processed + i * 4;
-				words[i] = source[3] |
-					(static_cast<u32>(source[2]) << 8) |
-					(static_cast<u32>(source[1]) << 16) |
-					(static_cast<u32>(source[0]) << 24);
-			}
-			processed += 64;
-			sha1Transform(state, words);
-		} while(processed <= lastBlockOffset);
+	// Whole 64-byte blocks are consumed straight from the input; the tail is
+	// copied into a zeroed block below, followed by the 0x80 marker and the
+	// bit length.
+	while(processed <= inputLength - 64) {
+		for(int i = 0; i < 16; ++i) {
+			const u8* source = input + processed + i * 4;
+			words[i] = source[3] |
+				(static_cast<u32>(source[2]) << 8) |
+				(static_cast<u32>(source[1]) << 16) |
+				(static_cast<u32>(source[0]) << 24);
+		}
+		processed += 64U;
+		sha1Transform(state, words);
 	}
 
 	int remaining = inputLength - processed;
-	memset(words, 0, 64);
+	memset((u8*)words, 0, 64);
 	int remainingIndex = 0;
 	for(; remainingIndex < remaining; ++remainingIndex) {
 		words[remainingIndex >> 2] |=
@@ -205,7 +205,7 @@ sha1(const u8* input, int inputLength, u8 digest[20])
 	words[15] = static_cast<u32>(inputLength) << 3;
 	sha1Transform(state, words);
 
-	for(int i = 19; i >= 0; --i) {
+	for(int i = 20; i-- > 0; ) {
 		digest[i] = static_cast<u8>(
 			state[i >> 2] >> (((3 - i) & 3) * 8));
 	}
@@ -238,36 +238,6 @@ private:
 
 typedef char CHMAC_SHA1_shipped_layout[((__SIZEOF_POINTER__ != 8) || (sizeof(CHMAC_SHA1) == 0x180)) ? 1 : -1];
 
-bool
-CHMAC_SHA1::HMAC_SHA1(u8* text, int textLength, u8* key, int keyLength, u8* digest)
-{
-	m_innerMessage = KLBNEWA(u8, static_cast<size_t>(textLength) + 64);
-	memset(m_normalizedKey, 0, sizeof(m_normalizedKey));
-	memset(m_innerPad, 0x36, sizeof(m_innerPad));
-	memset(m_outerPad, 0x5c, sizeof(m_outerPad));
-
-	if(keyLength > 64) {
-		sha1(key, keyLength, m_normalizedKey);
-	} else {
-		memcpy(m_normalizedKey, key, keyLength);
-	}
-
-	for(u32 i = 0; i < sizeof(m_innerPad); ++i) {
-		m_innerPad[i] ^= m_normalizedKey[i];
-	}
-	memcpy(m_innerMessage, m_innerPad, sizeof(m_innerPad));
-	memcpy(m_innerMessage + sizeof(m_innerPad), text, textLength);
-	sha1(m_innerMessage, textLength + sizeof(m_innerPad), m_innerDigest);
-
-	for(u32 i = 0; i < sizeof(m_outerPad); ++i) {
-		m_outerPad[i] ^= m_normalizedKey[i];
-	}
-	memcpy(m_outerMessage, m_outerPad, sizeof(m_outerPad));
-	memcpy(m_outerMessage + sizeof(m_outerPad), m_innerDigest, 20);
-	sha1(m_outerMessage, 84, digest);
-	return true;
-}
-
 ConnectionEntry::ConnectionEntry(bool pooled, const char* name, bool proxy)
 : m_state(AVAILABLE)
 , m_proxy(proxy)
@@ -286,6 +256,64 @@ ConnectionEntry::~ConnectionEntry()
 		CPFInterface::getInstance().platform().destroyNetworkOperation(m_operation);
 	}
 	KLBDELETEA(m_name);
+}
+
+// static
+bool CKLBHTTPInterface::initHTTPLib()
+{
+	if(!CPFInterface::getInstance().platform().initNetwork()) {
+		return false;
+	}
+	return allocateConnectionMutex();
+}
+
+// static
+void CKLBHTTPInterface::releaseHTTPLib() {
+	ConnectionPool::clear();
+	releaseConnectionMutex();
+	CPFInterface::getInstance().platform().shutdownNetwork();
+}
+
+bool
+CKLBHTTPInterface::isConnectionAvailable(const char* connectionName)
+{
+	return ConnectionEntry::isAvailable(connectionName);
+}
+
+static std::list<ConnectionEntry*> s_connections;
+bool allocateConnectionMutex()
+{
+	s_connectionMutex = CPFInterface::getInstance().platform().allocMutex();
+	return s_connectionMutex != NULL;
+}
+
+void
+ConnectionPool::clear()
+{
+	if(!s_connectionMutex) {
+		return;
+	}
+
+	CPFInterface::getInstance().platform().mutexLock(s_connectionMutex);
+	for(std::list<ConnectionEntry*>::iterator it = s_connections.begin();
+		it != s_connections.end(); ++it) {
+		ConnectionEntry* entry = *it;
+		if(entry->m_state == ConnectionEntry::AVAILABLE) {
+			KLBDELETE(entry);
+		} else {
+			entry->m_state = ConnectionEntry::SHUTTING_DOWN;
+		}
+	}
+	s_connections.clear();
+	CPFInterface::getInstance().platform().mutexUnlock(s_connectionMutex);
+}
+
+void releaseConnectionMutex()
+{
+	if(s_connectionMutex) {
+		CPFInterface::getInstance().platform().freeMutex(s_connectionMutex);
+		s_connectionMutex = NULL;
+	}
 }
 
 bool
@@ -314,25 +342,23 @@ ConnectionPool::unlock()
 	CPFInterface::getInstance().platform().mutexUnlock(s_connectionMutex);
 }
 
-void
-ConnectionPool::clear()
+bool
+ConnectionEntry::isAvailable(const char* name)
 {
-	if(!s_connectionMutex) {
-		return;
-	}
-
-	CPFInterface::getInstance().platform().mutexLock(s_connectionMutex);
+	bool available = true;
+	ConnectionPool::lock();
 	for(std::list<ConnectionEntry*>::iterator it = s_connections.begin();
 		it != s_connections.end(); ++it) {
 		ConnectionEntry* entry = *it;
-		if(entry->m_state == ConnectionEntry::AVAILABLE) {
-			KLBDELETE(entry);
-		} else {
-			entry->m_state = ConnectionEntry::SHUTTING_DOWN;
+		if(strcmp(name, entry->m_name) == 0) {
+			if(entry) {
+				available = (entry->m_state == AVAILABLE);
+			}
+			break;
 		}
 	}
-	s_connections.clear();
-	CPFInterface::getInstance().platform().mutexUnlock(s_connectionMutex);
+	ConnectionPool::unlock();
+	return available;
 }
 
 char*
@@ -379,25 +405,6 @@ ConnectionEntry::create(bool pooled, const char* name, bool proxy)
 		s_connections.push_back(entry);
 	}
 	return entry;
-}
-
-bool
-ConnectionEntry::isAvailable(const char* name)
-{
-	bool available = true;
-	ConnectionPool::lock();
-	for(std::list<ConnectionEntry*>::iterator it = s_connections.begin();
-		it != s_connections.end(); ++it) {
-		ConnectionEntry* entry = *it;
-		if(strcmp(name, entry->m_name) == 0) {
-			if(entry) {
-				available = (entry->m_state == AVAILABLE);
-			}
-			break;
-		}
-	}
-	ConnectionPool::unlock();
-	return available;
 }
 
 bool
@@ -626,47 +633,6 @@ ConnectionEntry::download()
 }
 
 // static
-bool CKLBHTTPInterface::initHTTPLib()
-{
-	if(!CPFInterface::getInstance().platform().initNetwork()) {
-		return false;
-	}
-	s_connectionMutex = CPFInterface::getInstance().platform().allocMutex();
-	return s_connectionMutex != NULL;
-}
-
-// static
-void CKLBHTTPInterface::releaseHTTPLib() {
-	ConnectionPool::clear();
-	if(s_connectionMutex) {
-		CPFInterface::getInstance().platform().freeMutex(s_connectionMutex);
-		s_connectionMutex = NULL;
-	}
-	CPFInterface::getInstance().platform().shutdownNetwork();
-}
-
-bool allocateConnectionMutex()
-{
-	s_connectionMutex = CPFInterface::getInstance().platform().allocMutex();
-	return s_connectionMutex != NULL;
-}
-
-void releaseConnectionMutex()
-{
-	if(s_connectionMutex) {
-		CPFInterface::getInstance().platform().freeMutex(s_connectionMutex);
-		s_connectionMutex = NULL;
-	}
-}
-
-// static
-void
-CKLBHTTPInterface::setUserAgent(const char* userAgent)
-{
-	strncpy(s_userAgent, userAgent, sizeof(s_userAgent) - 1);
-}
-
-// static
 void
 CKLBHTTPInterface::formatMessageCode(const u8 digest[20], char messageCode[41])
 {
@@ -675,131 +641,6 @@ CKLBHTTPInterface::formatMessageCode(const u8 digest[20], char messageCode[41])
 		messageCode[i * 2 + 1] = s_hexDigits[digest[i] & 0xf];
 	}
 	messageCode[40] = 0;
-}
-
-//_______________________________________________________________________
-//  Thread
-//_______________________________________________________________________
-
-// static
-s32 CKLBHTTPInterface::HTTPConnectionThread(void * /*hThread*/, void * data) 
-{
-	((CKLBHTTPInterface*)data)->download();
-	return 1;
-}
-
-void CKLBHTTPInterface::download() {
-	CURL* curl = curl_easy_init();
-	if(curl)
-	{
-		curl_slist* headerlist = NULL;
-		if (m_post) {
-			headerlist = curl_slist_append(headerlist, "Expect:");
-		}
-
-		for (u32 n = 0; n < m_headerEntryCount; n++) {
-			// printf("Hdr : %s\n",m_headerEntry[n]);
-			headerlist = curl_slist_append(headerlist, m_headerEntry[n]);
-		}
-
-		curl_httppost* formpost = NULL;
-		curl_httppost* lastptr  = NULL;
-		if (m_post && m_postForm) {
-			for(u32 i = 0; m_postForm[i]; i++) {
-				char * formItem = (char*)m_postForm[i]; // We need to put back as writable.
-
-				// split into two strings.
-				// Search for first "=" and patch with 0.
-				char * ptr = formItem;
-				while (*ptr != 0 && *ptr != '=') { ptr++; }
-
-				if (*ptr != 0) {
-					*ptr = 0;
-					// printf("Form : %s = %s\n",formItem,&ptr[1]);
-					curl_formadd(
-						&formpost,
-						&lastptr,
-						CURLFORM_COPYNAME, formItem,
-						CURLFORM_CONTENTSLENGTH, strlen(&ptr[1]),
-						CURLFORM_COPYCONTENTS, &ptr[1],
-						CURLFORM_END
-					);
-					// Restore array in case of reuse...
-					*ptr = '=';
-				}
-			}
-		}
-
-		curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerlist);
-		if (m_post) {
-			curl_easy_setopt(curl, CURLOPT_HTTPPOST, formpost);
-		}
-
-		curl_easy_setopt(curl, CURLOPT_URL,				m_url			);
-		curl_easy_setopt(curl, CURLOPT_WRITEDATA,		(void*)this		);
-		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION,	write_func		);
-//		curl_easy_setopt(curl, CURLOPT_READFUNCTION,		my_read_func	);
-		curl_easy_setopt(curl, CURLOPT_NOPROGRESS,		0L				);
-		curl_easy_setopt(curl, CURLOPT_NOSIGNAL,			1				);
-		curl_easy_setopt(curl, CURLOPT_PROGRESSFUNCTION,	progress_func	);
-		curl_easy_setopt(curl, CURLOPT_PROGRESSDATA,		(void*)this		);
-		curl_easy_setopt(curl, CURLOPT_WRITEHEADER,		(void*)this		);
-		curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION,	headerReceive_func);
-#ifndef _WIN32
-		curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING,	"gzip,deflate");
-#endif
-		CURLcode res = curl_easy_perform(curl);
-		if (res == CURLE_OK) {
-			curl_easy_getinfo (curl, CURLINFO_RESPONSE_CODE, &m_errorCode);
-			// WARNING : IN THAT ORDER, because of multithreading, flag set LAST, after everything else.
-			m_receivedData	= m_buffer;
-			m_receivedSize	= m_writeIndex;
-			m_bDataComplete = true;
-		} else {
-			// printf("HTTP FAIL\n");
-			
-			// In some cases, the server cut the connection, resulting in a CURL error
-			// But there is 0 byte of data and the error code is valid.
-			// In this case, we allow the upper layer to consider returning a safe error code.
-			if ((this->m_receivedSize == 0) && (
-				((m_tmpErrorCode >= 500) && (m_tmpErrorCode <= 599)) || (m_tmpErrorCode == 204)
-				)) {
-				m_errorCode = m_tmpErrorCode;
-			}
-		}
-
-		if (formpost) {
-			curl_formfree(formpost);
-		}
-
-		if (headerlist) {
-			curl_slist_free_all(headerlist);
-		}
-
-		// always cleanup
-		curl_easy_cleanup(curl);
-
-		if (m_bDownload) {
-			// Close file anyway
-			if (m_pTmpFile) {
-				delete m_pTmpFile; // No macro, get alloc from porting layer.
-				m_pTmpFile = NULL;
-			}
-		}
-	}
-}
-
-int strncmpi(const char* str1, const char* str2, int len) {
-	while ((*str1 != 0) && (*str2 != 0) && (tolower(*str1++)) == (tolower(*str2++)) && (len-- != 0)) {
-	}
-
-	if ((len == 0) || ((*str1 == 0) && (*str2 == 0))) {
-		return 0;
-	} else {
-		str1--;
-		str2--;
-		return tolower(*str1) < tolower(*str2) ? -1 : +1; 
-	}
 }
 
 // static
@@ -874,19 +715,24 @@ size_t CKLBHTTPInterface::headerReceive_func( void *ptr, size_t size, size_t nme
 	}
 }
 
-bool CKLBHTTPInterface::hasHeader(const char* header, const char** value) {
-	if (strcmp("Server-Version", header) == 0) {
-		// IPlatformRequest& pForm = CPFInterface::getInstance().platform();
-		// pForm.logging("HTTPInterface::hasHeader %s %8X",header,m_pServerVersion);
-		if (value) {
-			// pForm.logging("Value:%s",m_pServerVersion);
-			*value = m_pServerVersion;
-		}
-		return (m_pServerVersion != NULL);
-	} else {
-		klb_assertAlways("Does not support other header for now than 'Server-Version'");
-		return false;
+int strncmpi(const char* str1, const char* str2, int len) {
+	while ((*str1 != 0) && (*str2 != 0) && (tolower(*str1++)) == (tolower(*str2++)) && (len-- != 0)) {
 	}
+
+	if ((len == 0) || ((*str1 == 0) && (*str2 == 0))) {
+		return 0;
+	} else {
+		str1--;
+		str2--;
+		return tolower(*str1) < tolower(*str2) ? -1 : +1; 
+	}
+}
+
+// static
+void
+CKLBHTTPInterface::setUserAgent(const char* userAgent)
+{
+	strncpy(s_userAgent, userAgent, sizeof(s_userAgent) - 1);
 }
 
 
@@ -907,14 +753,14 @@ int CKLBHTTPInterface::progress_func(	void* ctx,
 	}
 }
 
-void CKLBHTTPInterface::progress(u64 /*total*/, u64 download) {
-	m_receivedSize = download;
-}
-
 // static
 size_t CKLBHTTPInterface::write_func(char *ptr, size_t size, size_t nmemb, void *userdata)
 {
 	return ((CKLBHTTPInterface*)userdata)->write(ptr, size, nmemb);
+}
+
+void CKLBHTTPInterface::progress(u64 /*total*/, u64 download) {
+	m_receivedSize = download;
 }
 
 size_t CKLBHTTPInterface::write(char* ptr, size_t size, size_t nmemb)
@@ -990,6 +836,32 @@ CKLBHTTPInterface::CKLBHTTPInterface()
 	init();
 }
 
+void CKLBHTTPInterface::init() {
+	m_tmpErrorCode      = -1;
+	m_errorCode         = -1;
+	m_bDataComplete	    = false;
+	m_bDownload         = false;
+	m_pTmpFile          = NULL;
+	m_receivedSize      = 0;
+	m_writeIndex        = 0;
+	m_receivedData      = NULL;
+	m_buffer            = NULL;
+	m_bothFileAndMem    = true;
+	m_pMessageSign      = NULL;
+	m_messageSignLen    = 0;
+	m_headers           = NULL;
+	m_headerEntry       = NULL;
+	m_headerEntryLen    = NULL;
+	m_hdrlen            = 0;
+	m_headerEntryCount  = 0;
+	m_update            = false;
+	m_url               = NULL;
+	m_postForm          = NULL;
+	m_pServerVersion    = NULL;
+	m_maintenance       = false;
+	m_stopThread        = false;
+}
+
 // virtual
 CKLBHTTPInterface::~CKLBHTTPInterface()
 {
@@ -1006,6 +878,32 @@ CKLBHTTPInterface::~CKLBHTTPInterface()
 	} */
 
 	clear();
+}
+
+void CKLBHTTPInterface::clear() {
+	// Force file closing if necessary.
+	delete m_pTmpFile;
+	m_pTmpFile = NULL;
+
+	KLBDELETEA(m_url);
+	KLBDELETEA(m_buffer);
+	KLBDELETEA(m_headers);
+	KLBDELETEA(m_headerEntry);
+	KLBDELETEA(m_headerEntryLen);
+	KLBDELETEA(m_pServerVersion);
+	KLBDELETEA(m_pMessageSign);
+
+	if (m_postForm) {
+		u32 i = 0;
+		while (m_postForm[i]) {
+			KLBDELETEA(m_postForm[i]);
+			i++;
+		}
+		KLBDELETEA(m_postForm);
+		m_postForm = NULL;
+	}
+
+	init();
 }
 
 // 追加HTTPヘッダの持
@@ -1082,68 +980,21 @@ void CKLBHTTPInterface::reuse() {
 	clear();
 }
 
-void CKLBHTTPInterface::init() {
-	m_tmpErrorCode      = -1;
-	m_errorCode         = -1;
-	m_bDataComplete	    = false;
-	m_bDownload         = false;
-	m_pTmpFile          = NULL;
-	m_receivedSize      = 0;
-	m_writeIndex        = 0;
-	m_receivedData      = NULL;
-	m_buffer            = NULL;
-	m_bothFileAndMem    = true;
-	m_pMessageSign      = NULL;
-	m_messageSignLen    = 0;
-	m_headers           = NULL;
-	m_headerEntry       = NULL;
-	m_headerEntryLen    = NULL;
-	m_hdrlen            = 0;
-	m_headerEntryCount  = 0;
-	m_update            = false;
-	m_url               = NULL;
-	m_postForm          = NULL;
-	m_pServerVersion    = NULL;
-	m_maintenance       = false;
-	m_stopThread        = false;
-}
-
-void CKLBHTTPInterface::clear() {
-	// Force file closing if necessary.
-	delete m_pTmpFile;
-	m_pTmpFile = NULL;
-
-	KLBDELETEA(m_url);
-	KLBDELETEA(m_buffer);
-	KLBDELETEA(m_headers);
-	KLBDELETEA(m_headerEntry);
-	KLBDELETEA(m_headerEntryLen);
-	KLBDELETEA(m_pServerVersion);
-	KLBDELETEA(m_pMessageSign);
-
-	if (m_postForm) {
-		u32 i = 0;
-		while (m_postForm[i]) {
-			KLBDELETEA(m_postForm[i]);
-			i++;
-		}
-		KLBDELETEA(m_postForm);
-		m_postForm = NULL;
-	}
-
-	init();
-}
-
-bool
-CKLBHTTPInterface::isConnectionAvailable(const char* connectionName)
-{
-	return ConnectionEntry::isAvailable(connectionName);
-}
-
-bool
+inline bool
 CKLBHTTPInterface::startConnection(const char* connectionName, bool isProxy)
 {
 	return ConnectionEntry::start(this, connectionName, isProxy);
+}
+
+// 受信スチEタス
+bool CKLBHTTPInterface::httpRECV()
+{
+	return m_bDataComplete;
+}
+
+void CKLBHTTPInterface::stop()
+{
+	m_stopThread = true;
 }
 
 // GET発衁
@@ -1194,17 +1045,6 @@ bool CKLBHTTPInterface::isDataComplete()
 	return m_bDataComplete;
 }
 
-// 受信スチEタス
-bool CKLBHTTPInterface::httpRECV()
-{
-	return m_bDataComplete;
-}
-
-void CKLBHTTPInterface::stop()
-{
-	m_stopThread = true;
-}
-
 int CKLBHTTPInterface::getHttpStatus()
 {
 	return (int)m_tmpErrorCode;
@@ -1214,6 +1054,36 @@ int CKLBHTTPInterface::getHttpStatus()
 int CKLBHTTPInterface::getHttpState()
 {
 	return m_errorCode;
+}
+
+bool
+CHMAC_SHA1::HMAC_SHA1(u8* text, int textLength, u8* key, int keyLength, u8* digest)
+{
+	m_innerMessage = KLBNEWA(u8, static_cast<size_t>(textLength) + 64);
+	memset(m_normalizedKey, 0, sizeof(m_normalizedKey));
+	memset(m_innerPad, 0x36, sizeof(m_innerPad));
+	memset(m_outerPad, 0x5c, sizeof(m_outerPad));
+
+	if(keyLength > 64) {
+		sha1(key, keyLength, m_normalizedKey);
+	} else {
+		memcpy(m_normalizedKey, key, keyLength);
+	}
+
+	for(u32 i = 0; i < sizeof(m_innerPad); ++i) {
+		m_innerPad[i] ^= m_normalizedKey[i];
+	}
+	memcpy(m_innerMessage, m_innerPad, sizeof(m_innerPad));
+	memcpy(m_innerMessage + sizeof(m_innerPad), text, textLength);
+	sha1(m_innerMessage, textLength + sizeof(m_innerPad), m_innerDigest);
+
+	for(u32 i = 0; i < sizeof(m_outerPad); ++i) {
+		m_outerPad[i] ^= m_normalizedKey[i];
+	}
+	memcpy(m_outerMessage, m_outerPad, sizeof(m_outerPad));
+	memcpy(m_outerMessage + sizeof(m_outerPad), m_innerDigest, 20);
+	sha1(m_outerMessage, 84, digest);
+	return true;
 }
 
 #else

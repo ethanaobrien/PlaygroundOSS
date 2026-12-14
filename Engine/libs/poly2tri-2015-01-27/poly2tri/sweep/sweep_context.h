@@ -94,11 +94,6 @@ void MeshClean(Triangle& triangle);
 std::vector<Triangle*> GetTriangles();
 std::list<Triangle*> GetMap();
 
-const std::vector<Triangle*>& GetTrianglesRef() const
-{
-  return triangles_;
-}
-
 std::vector<Edge*> edge_list;
 
 struct Basin {
