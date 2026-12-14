@@ -1,4 +1,4 @@
-﻿/* 
+﻿/*
    Copyright 2013 KLab Inc.
 
    Licensed under the Apache License, Version 2.0 (the "License");
@@ -24,6 +24,8 @@
 #import <UIKit/UIKit.h>
 #import <GLKit/GLKit.h>
 #import <StoreKit/StoreKit.h>
+#import <MessageUI/MessageUI.h>
+#import <SafariServices/SafariServices.h>
 #import <OpenGLES/EAGL.h>
 #import <AVFoundation/AVFoundation.h>
 
@@ -43,27 +45,26 @@
 #endif
 #endif
 #import "CKLBTouchEventUI.h"
-#define FPS_AVERAGE ( 5 )   // FPS計測用
 #define USE_DEPTH_BUFFER ( 1 ) // whether enable depth buffer or not
-#define IS_OPAQUE_VIEW ( NO ) // whether base view is opaque or not (ObjC bool style; i.e. YES / NO)
+#define IS_OPAQUE_VIEW ( YES ) // whether base view is opaque or not (ObjC bool style; i.e. YES / NO)
 
 /*
 This class wraps the CAEAGLLayer from CoreAnimation into a convenient UIView subclass.
 The view content is basically an EAGL surface you render your OpenGL scene into.
 Note that setting the view non-opaque will only work if the EAGL surface has an alpha channel.
 */
-@interface EAGLView : UIView<UITextFieldDelegate, UITextViewDelegate, UIWebViewDelegate> {
-    
+@interface EAGLView : UIView<UITextFieldDelegate, UITextViewDelegate> {
+
 @private
     /* The pixel dimensions of the backbuffer */
     GLint backingWidth;
     GLint backingHeight;
-    
+
     EAGLContext *context;
-    
+
     /* OpenGL names for the renderbuffer and framebuffers used to render to this view */
     GLuint viewRenderbuffer, viewFramebuffer;
-    
+
     /* OpenGL name for the depth buffer that is attached to viewFramebuffer, if it exists (0 if it does not exist) */
     GLuint depthRenderbuffer;
     GLuint program;
@@ -75,33 +76,30 @@ Note that setting the view non-opaque will only work if the EAGL surface has an 
     int frame;
 	int touch_alloc_cursor;
 
-#if ( DEBUG == 1 )
-    CFTimeInterval fpsArray[ FPS_AVERAGE ]; // FPS計測時に平均を出すための保存配列
-    int fpsCnt;                             // FPS値を保存する配列のインデックス
-#endif
-    
     // マルチタッチのUITouch割当を
     UITouch * pTouch[ CKLBTouchEventUIMgr::MAX_TOUCH_POINT ];  // 押されたポイントごとにインスタンスが作られる
 
 	// CGame game;
     Boolean isInitiated;
-    
+
     // キーボードのサイズ
     CGRect keyboardFrameEnd;
     UITextField * targetTextField;
     UITextView  * targetTextView;
-    
+
     Boolean bContinue;
-    UIViewController<UIAlertViewDelegate,SKProductsRequestDelegate,SKPaymentTransactionObserver>   *   viewCtrl;
+    UIViewController<UIAlertViewDelegate,SKProductsRequestDelegate,SKPaymentTransactionObserver,MFMailComposeViewControllerDelegate,SFSafariViewControllerDelegate>   *   viewCtrl;
 }
 
 @property NSTimeInterval animationInterval;
+@property (nonatomic) BOOL isActive;
 
 - (void)startAnimation;
 - (void)stopAnimation;
 - (void)drawView;
 - (void)setTimePrev:(CFTimeInterval)value;
-- (void)setViewController:(UIViewController<SKProductsRequestDelegate> *)viewController;
+- (void)setViewController:(UIViewController<UIAlertViewDelegate,SKProductsRequestDelegate,SKPaymentTransactionObserver,MFMailComposeViewControllerDelegate,SFSafariViewControllerDelegate> *)viewController;
+- (UIViewController<UIAlertViewDelegate,SKProductsRequestDelegate,SKPaymentTransactionObserver,MFMailComposeViewControllerDelegate,SFSafariViewControllerDelegate> *)getViewController;
 - (void)textTouchDown:(id)sender;
 - (void)textTouchUp:(id)sender;
 

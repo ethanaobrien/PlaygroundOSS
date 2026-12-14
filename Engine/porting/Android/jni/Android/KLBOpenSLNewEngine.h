@@ -48,29 +48,13 @@ private:
 	friend class KLBOpenSLNewEngine;
 	friend class KLBOpenSLVoice;
 
-	struct PlaybackState {
-		u32				sampleRate;
-		u32				sampleCount;
-		s16*				pcmReadCursor;
-		s16*				pcmBufferBegin;
-		s16*				pcmBufferHalf;
-		IAudioCodecInstance*	decoder;
-		void*				mutex;
-		const char*			sourcePath;
-		const char*			resolvedPath;
-		const char*			archivePath;
-		bool				decodeComplete;
-		bool				isSE;
-		bool				fullyBuffered;
-		bool				loadingFailed;
-	};
-
 	KLBOpenSLNewSoundAsset();
 	~KLBOpenSLNewSoundAsset();
 	void decode(u32 sampleOffset, s32 sampleCount, s16* output);
 	void decodeLoaderChunk();
 	void resolvePcmPointer(u32 sampleOffset, u32 channel, s16** output);
 	bool initialize(const char* path, bool isSE, s32 bufferSamples);
+	bool setupPlayback(IAudioCodecInstance* decoder, s32 bufferSamples);
 	void startLoader(s32 workUnit);
 	void stopLoader();
 	static s32 loaderThread(void* thread, void* data);
@@ -78,8 +62,8 @@ private:
 		// Loading policy follows this range and deliberately survives a
 		// decoder-state reset.
 		memset(&m_source.playbackSampleRate, 0,
-			sizeof(m_source.playbackSampleRate)
-			+ offsetof(PlaybackState, isSE));
+			reinterpret_cast<u8*>(&m_isSE)
+			- reinterpret_cast<u8*>(&m_source.playbackSampleRate));
 	}
 
 	u16					m_referenceCount;
@@ -97,7 +81,20 @@ private:
 	volatile s32			m_loaderWorkUnit;
 	KLBOpenSLNewSoundAsset*	m_next;
 	AudioCodecSource		m_source;
-	PlaybackState		m_playback;
+	u32				m_sampleRate;
+	u32				m_sampleCount;
+	s16*				m_pcmReadCursor;
+	s16*				m_pcmBufferBegin;
+	s16*				m_pcmBufferHalf;
+	IAudioCodecInstance*	m_decoder;
+	void*				m_mutex;
+	const char*			m_sourcePath;
+	const char*			m_resolvedPath;
+	const char*			m_archivePath;
+	bool				m_decodeComplete;
+	bool				m_isSE;
+	bool				m_fullyBuffered;
+	bool				m_loadingFailed;
 };
 
 class KLBOpenSLVoice
@@ -125,15 +122,36 @@ private:
 	friend class KLBOpenSLNewEngine;
 
 	void reset();
+	void startPlayback() {
+		m_state = 0x10;
+		m_callbackEnabled = false;
+		m_queuedBufferCount = m_bufferCapacity;
+		m_clock->elapsedTime = 0;
+		m_playbackStarted = true;
+		m_pendingCommands |= 1;
+		m_outputVolume = static_cast<s16>(m_assetVolume * m_channelVolume * m_masterVolume * m_fadeCurrentVolume);
+		m_volumeDirty = false;
+	}
+	void resumePlayback() {
+		if (m_state != 0x10) {
+			m_state = 0x10;
+			m_callbackEnabled = false;
+			m_queuedBufferCount = m_bufferCapacity;
+			m_pendingCommands |= 0x20;
+			m_outputVolume = static_cast<s16>(m_assetVolume * m_channelVolume * m_masterVolume * m_fadeCurrentVolume);
+			m_volumeDirty = false;
+		}
+	}
 	bool configureFade(
 		s16 command,
-		s32 duration,
 		float targetVolume,
-		float startVolume,
-		u16 step);
+		s32 duration,
+		u16 step,
+		float startVolume);
 	s32 queryDecodedPosition();
 	s32 queryPlatformPosition();
 	static u32 s_positionQueryIndex;
+	static const s16 s_streamBufferZERO[4000];
 
 	struct PlaybackClock {
 		volatile u64			startTime;
@@ -172,16 +190,15 @@ private:
 	volatile s32			m_lifecycleState;
 	s32				m_playbackMode;
 	volatile s32			m_loopStart;
-	s32				m_loopEnd;
+	volatile s32			m_loopEnd;
 	s16				m_state;
 	u16				m_pendingCommands;
 	KLBOpenSLNewSoundAsset*	m_asset;
 	u32				m_queuedBufferCount;
 	u32				m_bufferCapacity;
 	u64				m_playbackSampleLimit;
-	PlaybackClock			m_primaryClock;
-	PlaybackClock			m_secondaryClock;
-	PlaybackClock* volatile		m_clock;
+	PlaybackClock			m_clocks[2];
+	PlaybackClock*			m_clock;
 	s16				m_outputVolume;
 	u16				m_previousOutputVolume;
 	bool				m_volumeDirty;
@@ -189,9 +206,8 @@ private:
 	float				m_assetVolume;
 	float				m_channelVolume;
 	u32				m_sourceChannel;
-	PlaybackBufferState		m_primaryBufferState;
-	PlaybackBufferState		m_secondaryBufferState;
-	PlaybackBufferState* volatile	m_bufferState;
+	PlaybackBufferState		m_bufferStates[2];
+	PlaybackBufferState*		m_bufferState;
 	const s16*			m_currentPcmBuffer;
 	u8*				m_stagingBuffer;
 	bool				m_reusable;
@@ -288,8 +304,8 @@ private:
 	volatile bool			m_workerStopped;
 	volatile bool			m_workerEnabled;
 	KLBAudioCommand			m_commands[128];
-	u16				m_commandReadIndex;
-	u16				m_commandWriteIndex;
+	volatile u16			m_commandReadIndex;
+	volatile u16			m_commandWriteIndex;
 	volatile bool			m_workerWaiting;
 	volatile bool			m_workerAcknowledged;
 };

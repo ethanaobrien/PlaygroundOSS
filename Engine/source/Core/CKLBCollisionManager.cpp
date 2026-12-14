@@ -89,16 +89,16 @@ CKLBCollisionManager::CollisionObject::CollisionObject(s32 identifier,
 	cpSpaceAddShape(this->space, this->shape);
 }
 
-void
-CKLBCollisionManager::removeObject(CollisionObject* object)
+
+CKLBCollisionManager::CollisionObject::~CollisionObject()
 {
-	cpSpaceRemoveShape(object->space, object->shape);
-	if (object->shape) {
-		cpShapeFree(object->shape);
+	cpSpaceRemoveShape(space, shape);
+	if (shape) {
+		cpShapeFree(shape);
 	}
-	cpSpaceRemoveBody(object->space, object->body);
-	if (object->body) {
-		cpBodyFree(object->body);
+	cpSpaceRemoveBody(space, body);
+	if (body) {
+		cpBodyFree(body);
 	}
 }
 
@@ -169,23 +169,23 @@ CKLBCollisionManager::initScript(CLuaState& lua)
 	}
 
 	m_objectCapacities[STATIC_OBJECTS] = 32;
-	s32 staticCapacity = 32;
 	if(argc >= 5) {
-		if(lua.isNil(5)) {
-			staticCapacity = m_objectCapacities[STATIC_OBJECTS];
-		} else {
-			staticCapacity = lua.getInt(5);
-			m_objectCapacities[STATIC_OBJECTS] = staticCapacity;
+		if(!lua.isNil(5)) {
+			m_objectCapacities[STATIC_OBJECTS] = lua.getInt(5);
 		}
 	}
 
-	m_objects[DYNAMIC_OBJECTS] = KLBNEWA(
-		CollisionObject*, m_objectCapacities[DYNAMIC_OBJECTS]);
-	memset(m_objects[DYNAMIC_OBJECTS], 0,
-		(size_t)m_objectCapacities[DYNAMIC_OBJECTS] * sizeof(CollisionObject*));
-	m_objects[STATIC_OBJECTS] = KLBNEWA(CollisionObject*, staticCapacity);
-	memset(m_objects[STATIC_OBJECTS], 0,
-		(size_t)staticCapacity * sizeof(CollisionObject*));
+	for(s32 set = 0; set < OBJECT_SET_COUNT; ++set) {
+		m_objects[set] = KLBNEWA(CollisionObject*, m_objectCapacities[set]);
+		memset(m_objects[set], 0,
+			(size_t)m_objectCapacities[set] * sizeof(CollisionObject*));
+	}
+
+
+
+
+
+
 
 	m_commands[CM_SET_ACTIVE] = &CKLBCollisionManager::cmdSetActive;
 	m_commands[CM_ADD_OBJ] = &CKLBCollisionManager::cmdAddObject;
@@ -223,6 +223,7 @@ CKLBCollisionManager::cmdAddObject(CLuaState& lua)
 	cpFloat rotation = -angle;
 	y = (cpFloat)screenHeight - y;
 
+	s32 attempts = 0;
 	s32* capacity;
 	CollisionObject** objects = m_objects[DYNAMIC_OBJECTS];
 	s32* cursor = &m_objectIndices[DYNAMIC_OBJECTS];
@@ -234,37 +235,31 @@ CKLBCollisionManager::cmdAddObject(CLuaState& lua)
 	}
 
 	s32 objectCapacity = *capacity;
-	if(objectCapacity > 0) {
+	for(;;) {
+		klb_assertNull(attempts < objectCapacity, "There are too many objects !");
 		s32 index = *cursor;
-		s32 attempts = 0;
-		do {
-			if(!objects[index]) {
-				CollisionObject* object;
-				if(shapeKind == 0) {
-					object = KLBNEWC(CollisionObject, (index + 1, m_space,
-						isStatic, x, y, width, height, rotation, mass, friction));
-				} else if(shapeKind == 1) {
-					object = KLBNEWC(CollisionObject, (index + 1, m_space,
-						isStatic, x, y, width * 0.5, rotation, mass, friction));
-				} else {
-					klb_assertAlways("impossible to reach here");
-					return 0;
-				}
-
-				s32 slot = *cursor;
-				objects[slot] = object;
-				lua.retInt(slot + 1);
-				*cursor = *cursor + 1;
-				return 1;
+		if(!objects[index]) {
+			CollisionObject* object;
+			if(shapeKind == 0) {
+				object = KLBNEWC(CollisionObject, (index + 1, m_space,
+					isStatic, x, y, width, height, rotation, mass, friction));
+			} else if(shapeKind == 1) {
+				object = KLBNEWC(CollisionObject, (index + 1, m_space,
+					isStatic, x, y, width * 0.5, rotation, mass, friction));
+			} else {
+				klb_assertAlways("impossible to reach here");
+				return 0;
 			}
-			++attempts;
-			index = (index + 1) % objectCapacity;
-			*cursor = index;
-		} while(attempts < objectCapacity);
-	}
 
-	klb_assertNull(false, "There are too many objects !");
-	return 0;
+			s32 slot = *cursor;
+			objects[slot] = object;
+			lua.retInt(slot + 1);
+			*cursor = *cursor + 1;
+			return 1;
+		}
+		++attempts;
+		*cursor = (index + 1) % objectCapacity;
+	}
 }
 
 int

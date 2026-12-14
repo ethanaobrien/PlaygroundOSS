@@ -124,7 +124,7 @@ CKLBUITouchPad::execute(u32 /*deltaT*/)
 	if(fGrp.isWorking(&m_ctrlList, this)) {
 		bGroupEnable = (m_fingerMask != 0);
 	}
-	bEnable &= bGroupEnable;	// locker 指定により、自分以外のロックのみを見る
+	bEnable = bEnable && bGroupEnable;	// locker 指定により、自分以外のロックのみを見る
 
 	// モーダル状態と、グループによる排他制御状態で反応を返すべきか判断する
     if(bEnable != true) { return; }    // どちらかにより無効にされていたら処理しない。

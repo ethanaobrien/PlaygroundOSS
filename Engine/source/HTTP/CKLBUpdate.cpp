@@ -183,19 +183,19 @@ CKLBLuaLibASSET::pauseDownloads(bool paused)
 		s_downloadsPaused = true;
 	} else {
 		s_downloadsPaused = false;
-		do {
-			CKLBUpdate* update = s_waitingUpdates;
-			if(!update) {
-				break;
-			}
-			s_waitingUpdates = update->m_nextUpdate;
-			update->m_nextUpdate = s_activeUpdates;
-			s_activeUpdates = update;
-			update->regist(NULL, CKLBTask::P_NORMAL);
-			++s_activeUpdateCount;
-		} while(s_activeUpdateCount < 3);
+		CKLBUpdate::startWaitingUpdates();
 	}
 }
+
+
+
+
+
+
+
+
+
+
 
 void
 CKLBUpdate::startWaitingUpdates()
@@ -216,11 +216,11 @@ CKLBUpdate::startWaitingUpdates()
 CKLBUpdate::CKLBUpdate(bool createConnection)
 : CKLBLuaTask   ()
 {
+	m_httpIF                = NULL;
 	m_progress.step         = S_INIT_DL;
 	m_zipOnly               = false;
 	m_dlSize                = 0;
 	m_zipEntry              = 0;
-	m_httpIF                = NULL;
 	m_unzip                 = NULL;
 	m_subThreadUnzip        = NULL;
 	m_zipURL                = NULL;
@@ -565,10 +565,9 @@ CKLBUpdate::exec_download(u32 deltaT)
 
 	int httpState = m_httpIF->getHttpState();
 	int httpStatus = m_httpIF->getHttpStatus();
-	bool success = (httpState == 0) && (httpStatus == 200);
 
 	if(m_zipOnly) {
-		if(success) {
+		if((httpState == 0) && (httpStatus == 200)) {
 			m_downloadComplete = true;
 		}
 		m_httpStatusCode = httpStatus;
@@ -576,7 +575,7 @@ CKLBUpdate::exec_download(u32 deltaT)
 		return;
 	}
 
-	if(success && (size == m_zipSize)) {
+	if((httpState == 0) && (httpStatus == 200) && (size == m_zipSize)) {
 		char buf[64];
 		CKLBUtility::numString64(buf, size);
 		CKLBScriptEnv::getInstance().call_eventUpdateDownload(m_callbackDL, this, 1.0, buf);
@@ -841,11 +840,7 @@ CKLBUpdate::exec_complete(u32 /*deltaT*/)
 			m_downloadComplete, m_httpStatusCode);
 		--s_activeUpdateCount;
 		startWaitingUpdates();
-		kill();
-		return;
-	}
-
-	if(m_downloadComplete && m_unzipComplete) {
+	} else if(m_downloadComplete && m_unzipComplete) {
 		CKLBScriptEnv::getInstance().call_eventUpdateComplete(
 			m_callbackFinish, this);
 	}

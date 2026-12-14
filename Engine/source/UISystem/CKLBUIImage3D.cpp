@@ -82,35 +82,6 @@ mulMatrix(const float* left, const float* right, float* result)
 void
 CKLBUIImage3D::makeMatrix(const float* rotation, float* matrix)
 {
-	float cosineX = cosf(rotation[0]);
-	float sineX = sinf(rotation[0]);
-	float cosineY = cosf(rotation[1]);
-	float sineY = sinf(rotation[1]);
-	float cosineZ = cosf(rotation[2]);
-	float sineZ = sinf(rotation[2]);
-
-	float negativeSineX = -sineX;
-	float rotateX[4][4] = {
-		{ 1.0f, 0.0f, 0.0f, 0.0f },
-		{ 0.0f, cosineX, negativeSineX, 0.0f },
-		{ 0.0f, sineX, cosineX, 0.0f },
-		{ 0.0f, 0.0f, 0.0f, 1.0f }
-	};
-	float negativeSineY = -sineY;
-	float rotateY[4][4] = {
-		{ cosineY, 0.0f, sineY, 0.0f },
-		{ 0.0f, 1.0f, 0.0f, 0.0f },
-		{ negativeSineY, 0.0f, cosineY, 0.0f },
-		{ 0.0f, 0.0f, 0.0f, 1.0f }
-	};
-	float negativeSineZ = -sineZ;
-	float rotateZ[4][4] = {
-		{ cosineZ, negativeSineZ, 0.0f, 0.0f },
-		{ sineZ, cosineZ, 0.0f, 0.0f },
-		{ 0.0f, 0.0f, 1.0f, 0.0f },
-		{ 0.0f, 0.0f, 0.0f, 1.0f }
-	};
-
 	struct MatrixElements {
 		float m00, m01, m02, m03;
 		float m10, m11, m12, m13;
@@ -121,11 +92,40 @@ CKLBUIImage3D::makeMatrix(const float* rotation, float* matrix)
 		float values[16];
 		MatrixElements elements;
 	};
-	Matrix4 combined;
-	float temporary[16];
-	mulMatrix(&rotateX[0][0], &rotateY[0][0], temporary);
-	mulMatrix(temporary, &rotateZ[0][0], combined.values);
 
+	float cosineX = cosf(rotation[0]);
+	float sineX = sinf(rotation[0]);
+	float cosineY = cosf(rotation[1]);
+	float sineY = sinf(rotation[1]);
+	float cosineZ = cosf(rotation[2]);
+	float sineZ = sinf(rotation[2]);
+
+	float negativeSineX = -sineX;
+	Matrix4 rotateX = { {
+		1.0f, 0.0f, 0.0f, 0.0f,
+		0.0f, cosineX, negativeSineX, 0.0f,
+		0.0f, sineX, cosineX, 0.0f,
+		0.0f, 0.0f, 0.0f, 1.0f
+	} };
+	float negativeSineY = -sineY;
+	Matrix4 rotateY = { {
+		cosineY, 0.0f, sineY, 0.0f,
+		0.0f, 1.0f, 0.0f, 0.0f,
+		negativeSineY, 0.0f, cosineY, 0.0f,
+		0.0f, 0.0f, 0.0f, 1.0f
+	} };
+	float negativeSineZ = -sineZ;
+	Matrix4 rotateZ = { {
+		cosineZ, negativeSineZ, 0.0f, 0.0f,
+		sineZ, cosineZ, 0.0f, 0.0f,
+		0.0f, 0.0f, 1.0f, 0.0f,
+		0.0f, 0.0f, 0.0f, 1.0f
+	} };
+
+	Matrix4 combined;
+	Matrix4 temporary;
+	mulMatrix(rotateX.values, rotateY.values, temporary.values);
+	mulMatrix(temporary.values, rotateZ.values, combined.values);
 	matrix[0] = combined.elements.m00;
 	matrix[1] = combined.elements.m01;
 	matrix[2] = combined.elements.m02;
@@ -151,12 +151,12 @@ CKLBUIImage3D::projectPoint(float* projectedX, float* projectedY,
 	float numeratorX = matrix[0] * x + matrix[1] * y;
 	float numeratorY = matrix[4] * x + matrix[5] * y;
 	float depth = matrix[8] * x + matrix[9] * y;
-	float denominator = distance - depth;
-	float resultX = (numeratorX * distance) / denominator;
-	float resultY = (numeratorY * distance) / denominator;
+	float resultX = (numeratorX * distance) / (distance - depth);
+	float resultY = (numeratorY * distance) / (distance - depth);
 	*projectedX = resultX;
 	*projectedY = resultY;
 }
+
 
 CKLBUIImage3D::CKLBUIImage3D()
 : CKLBUITask(P_UIAFTER)
@@ -306,7 +306,7 @@ CKLBUIImage3D::notifyAssetUpdate(const char* sourceName, CKLBAsset* replacement)
 }
 
 bool
-CKLBUIImage3D::allocMesh(float x, float y, const char* assetName, int vertexCount, int indexCount)
+CKLBUIImage3D::allocMesh(const char* assetName, int vertexCount, int indexCount, float x, float y)
 {
 	if (vertexCount <= 2 || indexCount <= 2 || !assetName) {
 		return false;
@@ -359,9 +359,9 @@ CKLBUIImage3D::createMesh(const char* assetName, float x, float y,
 			CKLBAssetManager::getInstance().getPlugin('T'));
 	texturePlugin->setDisableImageSizeOptimization(true);
 
-	bool result = allocMesh(x, y, assetName,
+	bool result = allocMesh(assetName,
 		(divisionWidth + 1) * (divisionHeight + 1),
-		divisionWidth * divisionHeight * 6);
+		divisionWidth * divisionHeight * 6, x, y);
 	if (result) {
 		buildMesh(divisionWidth, divisionHeight,
 			offsetX, offsetY, countX, countY);
@@ -392,108 +392,108 @@ CKLBUIImage3D::releaseMesh()
 void
 CKLBUIImage3D::updateColor(CKLBDynSprite* sprite)
 {
-	int divisionWidth = m_divisionWidth;
-	if (divisionWidth < 0) {
-		return;
+	float blue[4];
+	float green[4];
+	float red[4];
+	float alpha[4];
+	for (int corner = 0; corner < 4; corner++) {
+		u32 color = m_colors[corner];
+		int a = (color >> 24) & 0xff;
+		int r = (color >> 16) & 0xff;
+		int g = (color >> 8) & 0xff;
+		int b = color & 0xff;
+		blue[corner]	= (float)b;
+		green[corner]	= (float)g;
+		red[corner]		= (float)r;
+		alpha[corner]	= (float)a;
 	}
 
-	const u32 topLeft = m_colors[0];
-	const u32 topRight = m_colors[1];
-	const u32 topLeftAlphaChannel = topLeft >> 24;
-	const u32 topLeftRedChannel = (topLeft >> 16) & 0xff;
-	const u32 topLeftGreenChannel = (topLeft >> 8) & 0xff;
-	const u32 topLeftBlueChannel = topLeft & 0xff;
-	const float topLeftBlue = static_cast<float>(topLeftBlueChannel);
-	const float topLeftGreen = static_cast<float>(topLeftGreenChannel);
-	const float topLeftRed = static_cast<float>(topLeftRedChannel);
-	const float topLeftAlpha = static_cast<float>(topLeftAlphaChannel);
-	const u32 topRightAlphaChannel = topRight >> 24;
-	const u32 topRightRedChannel = (topRight >> 16) & 0xff;
-	const u32 topRightGreenChannel = (topRight >> 8) & 0xff;
-	const u32 topRightBlueChannel = topRight & 0xff;
-	const float topRightBlue = static_cast<float>(topRightBlueChannel);
-	const float topRightGreen = static_cast<float>(topRightGreenChannel);
-	const float topRightRed = static_cast<float>(topRightRedChannel);
-	const float topRightAlpha = static_cast<float>(topRightAlphaChannel);
+	float blueTop		= blue[1]	- blue[0];
+	float blueBottom	= blue[2]	- blue[3];
+	float greenTop		= green[1]	- green[0];
+	float greenBottom	= green[2]	- green[3];
+	float redTop		= red[1]	- red[0];
+	float redBottom		= red[2]	- red[3];
+	float alphaTop		= alpha[1]	- alpha[0];
+	float alphaBottom	= alpha[2]	- alpha[3];
 
-	const u32 bottomLeft = m_colors[2];
-	const u32 bottomLeftAlphaChannel = bottomLeft >> 24;
-	const u32 bottomLeftRedChannel = (bottomLeft >> 16) & 0xff;
-	const u32 bottomLeftGreenChannel = (bottomLeft >> 8) & 0xff;
-	const u32 bottomLeftBlueChannel = bottomLeft & 0xff;
-	const float bottomLeftBlue = static_cast<float>(bottomLeftBlueChannel);
-	const float bottomLeftGreen = static_cast<float>(bottomLeftGreenChannel);
-	const float bottomLeftRed = static_cast<float>(bottomLeftRedChannel);
-	const float bottomLeftAlpha = static_cast<float>(bottomLeftAlphaChannel);
-	const u32 bottomRight = m_colors[3];
-	const u32 bottomRightAlphaChannel = bottomRight >> 24;
-	const u32 bottomRightRedChannel = (bottomRight >> 16) & 0xff;
-	const u32 bottomRightGreenChannel = (bottomRight >> 8) & 0xff;
-	const u32 bottomRightBlueChannel = bottomRight & 0xff;
-	const float bottomRightBlue = static_cast<float>(bottomRightBlueChannel);
-	const float bottomRightGreen = static_cast<float>(bottomRightGreenChannel);
-	const float bottomRightRed = static_cast<float>(bottomRightRedChannel);
-	const float bottomRightAlpha = static_cast<float>(bottomRightAlphaChannel);
-	const float topBlueDelta = topRightBlue - topLeftBlue;
-	const float bottomBlueDelta = bottomLeftBlue - bottomRightBlue;
-	const float topGreenDelta = topRightGreen - topLeftGreen;
-	const float bottomGreenDelta = bottomLeftGreen - bottomRightGreen;
-	const float topRedDelta = topRightRed - topLeftRed;
-	const float bottomRedDelta = bottomLeftRed - bottomRightRed;
-	const float topAlphaDelta = topRightAlpha - topLeftAlpha;
-	const float bottomAlphaDelta = bottomLeftAlpha - bottomRightAlpha;
-
-	int divisionHeight = static_cast<int>(m_divisionHeight);
-	int y = 0;
-	int base = 0;
-	bool continueRows;
-	do {
-		if (divisionHeight >= 0) {
-			float yRatio = static_cast<float>(y) / static_cast<float>(divisionWidth);
-			float topBlue = topBlueDelta * yRatio + topLeftBlue;
-			float topGreen = topGreenDelta * yRatio + topLeftGreen;
-			float topRed = topRedDelta * yRatio + topLeftRed;
-			float topAlpha = topAlphaDelta * yRatio + topLeftAlpha;
-			float bottomBlue = bottomBlueDelta * yRatio + bottomRightBlue;
-			float bottomGreen = bottomGreenDelta * yRatio + bottomRightGreen;
-			float bottomRed = bottomRedDelta * yRatio + bottomRightRed;
-			float bottomAlpha = bottomAlphaDelta * yRatio + bottomRightAlpha;
-			u32 x = 0;
-			int column;
-			do {
-				column = static_cast<int>(x);
-				float xRatio = static_cast<float>(column) / static_cast<float>(divisionHeight);
-				float inverseX = 1.0f - xRatio;
-
-				float interpolatedBlue =
-					topBlue * inverseX + bottomBlue * xRatio;
-				float interpolatedGreen =
-					topGreen * inverseX + bottomGreen * xRatio;
-				float interpolatedRed =
-					topRed * inverseX + bottomRed * xRatio;
-				float interpolatedAlpha =
-					topAlpha * inverseX + bottomAlpha * xRatio;
-
-				int blue = static_cast<int>(interpolatedBlue);
-				int green = static_cast<int>(interpolatedGreen);
-				int red = static_cast<int>(interpolatedRed);
-				int alpha = static_cast<int>(interpolatedAlpha);
-
-				sprite->setVertexColor(m_renderNode, base + column,
-					((static_cast<u32>(alpha) & 0xff) << 24)
-					| ((static_cast<u32>(red) & 0xff) << 16)
-					| ((static_cast<u32>(green) & 0xff) << 8)
-					| (static_cast<u32>(blue) & 0xff));
-				x++;
-				divisionHeight = static_cast<int>(m_divisionHeight);
-			} while (column < divisionHeight);
-			base += 1 + column;
-			divisionWidth = m_divisionWidth;
+	int vertex = 0;
+	for (int y = 0; y <= m_divisionWidth; y++) {
+		float ratioY = (float)y / (float)m_divisionWidth;
+		float topBlue		= blue[0]	+ blueTop		* ratioY;
+		float topGreen		= green[0]	+ greenTop		* ratioY;
+		float topRed		= red[0]	+ redTop		* ratioY;
+		float topAlpha		= alpha[0]	+ alphaTop		* ratioY;
+		float bottomBlue	= blue[3]	+ blueBottom	* ratioY;
+		float bottomGreen	= green[3]	+ greenBottom	* ratioY;
+		float bottomRed		= red[3]	+ redBottom		* ratioY;
+		float bottomAlpha	= alpha[3]	+ alphaBottom	* ratioY;
+		for (int x = 0; x <= m_divisionHeight; x++) {
+			float ratioX = (float)x / (float)m_divisionHeight;
+			float inverseX = 1.0f - ratioX;
+			float fb = topBlue	* inverseX + bottomBlue		* ratioX;
+			float fg = topGreen	* inverseX + bottomGreen	* ratioX;
+			float fr = topRed	* inverseX + bottomRed		* ratioX;
+			float fa = topAlpha	* inverseX + bottomAlpha	* ratioX;
+			int b = (int)fb;
+			int g = (int)fg;
+			int r = (int)fr;
+			int a = (int)fa;
+			sprite->setVertexColor(m_renderNode, vertex++,
+				((a & 0xff) << 24) | ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff));
 		}
-		continueRows = y < divisionWidth;
-		y++;
-	} while (continueRows);
+	}
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 bool
 CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
@@ -511,10 +511,10 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 	SKLBRect* imageSize = asset->getSize();
 	const int imageWidth = imageSize->getWidth();
 	const int imageHeight = imageSize->getHeight();
-	float duDx;
 	float dvDx;
-	float duDy;
+	float duDx;
 	float dvDy;
+	float duDy;
 	float baseU;
 	float baseV;
 
@@ -534,8 +534,8 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 		 * coordinates, then retain the corresponding sign.
 		 */
 		CKLBTextureAsset* texture = asset->getTexture();
-		const float boundWidth = asset->m_boundWidth;
-		const float boundHeight = asset->m_boundHeight;
+		const bool landscape = asset->m_boundWidth > asset->m_boundHeight;
+		const bool square = asset->m_boundWidth == asset->m_boundHeight;
 		float uAtMinimumU = 9999.0f;
 		float minimumU = 9999.0f;
 		float maximumU = -9999.0f;
@@ -581,16 +581,19 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 		const float uSpan = maximumU - minimumU;
 		const float vSpan = maximumV - minimumV;
 		bool transposed = uSpan > vSpan;
-		transposed ^= boundWidth > boundHeight;
-		transposed &= boundWidth != boundHeight;
-		const float inverseTextureWidth =
-			1.0f / static_cast<float>(texture->m_width);
-		const float inverseTextureHeight =
-			1.0f / static_cast<float>(texture->m_height);
-		duDy = transposed ? inverseTextureWidth : 0.0f;
-		dvDy = transposed ? 0.0f : inverseTextureHeight;
-		duDx = transposed ? 0.0f : inverseTextureWidth;
-		dvDx = transposed ? inverseTextureHeight : 0.0f;
+		transposed ^= landscape;
+		transposed &= !square;
+		if (transposed) {
+			duDy = 1.0f / static_cast<float>(texture->m_width);
+			dvDx = 1.0f / static_cast<float>(texture->m_height);
+			duDx = 0.0f;
+			dvDy = 0.0f;
+		} else {
+			duDx = 1.0f / static_cast<float>(texture->m_width);
+			dvDy = 1.0f / static_cast<float>(texture->m_height);
+			duDy = 0.0f;
+			dvDx = 0.0f;
+		}
 		baseU = uAtMinimumU - (minimumX * duDx + minimumY * duDy);
 		baseV = vAtMinimumV - (minimumX * dvDx + minimumY * dvDy);
 	}
@@ -599,7 +602,7 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 	if (countX < 0) {
 		countX = (availableWidth > 0) ? availableWidth : 1;
 	} else {
-		countX = (availableWidth <= countX)
+		countX = (availableWidth < countX)
 			? availableWidth
 			: countX;
 		if (countX <= 0) {
@@ -610,7 +613,7 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 	if (countY < 0) {
 		countY = (availableHeight > 0) ? availableHeight : 1;
 	} else {
-		countY = (availableHeight <= countY)
+		countY = (availableHeight < countY)
 			? availableHeight
 			: countY;
 		if (countY <= 0) {
@@ -648,64 +651,61 @@ CKLBUIImage3D::buildMesh(int divisionWidth, u32 divisionHeight,
 	m_divisionWidth = divisionWidth;
 	m_divisionHeight = divisionHeight;
 
-	if (divisionWidth < 0) {
-		updateColor(sprite);
-	} else {
-		const float stepX = static_cast<float>(countX)
-			/ static_cast<float>(divisionWidth);
-		const float stepY = static_cast<float>(countY)
-			/ static_cast<float>(static_cast<int>(divisionHeight));
-		const float imageOffsetX = static_cast<float>(offsetX);
-		const float imageOffsetY = static_cast<float>(offsetY);
-		const int rowStride = static_cast<int>(divisionHeight) + 1;
-		int vertexIndex = 0;
-		for (int column = 0; column <= divisionWidth; ++column) {
-			if (static_cast<int>(divisionHeight) >= 0) {
-				const float imageX =
-					static_cast<float>(column) * stepX
-					+ imageOffsetX;
-				const float localX = imageX - imageOffsetX;
-				const float textureU = imageX * duDx + baseU;
-				const float textureV = imageX * dvDx + baseV;
-				for (int row = 0; row <= static_cast<int>(divisionHeight); ++row) {
-					const float imageY =
-						static_cast<float>(row) * stepY
-						+ imageOffsetY;
-					SVertex& vertex = m_vertexBuffer[vertexIndex];
-					const float localY = imageY - imageOffsetY;
-					vertex.z = textureU + imageY * duDy;
-					vertex.w = textureV + imageY * dvDy;
-					vertex.u = localX + m_textureU;
-					vertex.v = localY + m_textureV;
-					sprite->setVertexUV(
-						vertexIndex, vertex.z, vertex.w);
-					++vertexIndex;
-				}
-			}
+	const float stepX = static_cast<float>(countX) / static_cast<float>(divisionWidth);
+	const float stepY = static_cast<float>(countY) / static_cast<float>(static_cast<int>(divisionHeight));
+	const float imageOffsetX = static_cast<float>(offsetX);
+	const float imageOffsetY = static_cast<float>(offsetY);
+	int vertexIndex = 0;
+	for (int column = 0; column <= divisionWidth; ++column) {
+		const float imageX = static_cast<float>(column) * stepX + imageOffsetX;
+		for (int row = 0; row <= static_cast<int>(divisionHeight); ++row) {
+			const float imageY = static_cast<float>(row) * stepY + imageOffsetY;
+			SVertex& vertex = m_vertexBuffer[vertexIndex];
+			vertex.u = imageX - imageOffsetX + m_textureU;
+			vertex.v = imageY - imageOffsetY + m_textureV;
+			vertex.z = baseU + imageX * duDx + imageY * duDy;
+			vertex.w = baseV + imageX * dvDx + imageY * dvDy;
+			sprite->setVertexUV(vertexIndex, vertex.z, vertex.w);
+			++vertexIndex;
 		}
+	}
 
-		updateColor(sprite);
-		u16* indices = sprite->getSrcIndexBuffer();
-		int indexBase = 0;
-		for (int column = 0; column < divisionWidth; ++column) {
-			for (int row = 0; row < static_cast<int>(divisionHeight); ++row) {
-				const int topLeft = indexBase + row;
-				*indices++ = static_cast<u16>(topLeft);
-				const int bottomLeft = topLeft + static_cast<int>(divisionHeight) + 1;
-				*indices++ = static_cast<u16>(bottomLeft);
-				*indices++ = static_cast<u16>(topLeft + 1);
-				*indices++ = static_cast<u16>(bottomLeft);
-				*indices++ = static_cast<u16>(bottomLeft + 1);
-				*indices++ = static_cast<u16>(topLeft + 1);
-			}
-			indexBase += rowStride;
+	updateColor(sprite);
+	u16* indices = sprite->getSrcIndexBuffer();
+	int indexBase = 0;
+	for (int column = 0; column < divisionWidth; ++column) {
+		for (int row = 0; row < static_cast<int>(divisionHeight); ++row) {
+			const int topLeft = indexBase + row;
+			*indices++ = static_cast<u16>(topLeft);
+			const int bottomLeft = topLeft + static_cast<int>(divisionHeight) + 1;
+			*indices++ = static_cast<u16>(bottomLeft);
+			*indices++ = static_cast<u16>(topLeft + 1);
+			*indices++ = static_cast<u16>(bottomLeft);
+			*indices++ = static_cast<u16>(bottomLeft + 1);
+			*indices++ = static_cast<u16>(topLeft + 1);
 		}
+		indexBase += divisionHeight + 1;
 	}
 
 	sprite->mark(0x0b);
 	m_renderNode->markUpMatrix();
 	return true;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 void
 CKLBUIImage3D::executeProjection()
@@ -824,7 +824,8 @@ CKLBUIImage3D::commandUI(CLuaState& lua, int argc, int cmd)
 			REFRESH_A;
 			result = true;
 		}
-		break;
+		lua.retBoolean(result);
+		return 1;
 	case UI_IMAGE3D_SETROTATION:
 		if (argc >= 5) {
 			float x = static_cast<float>(lua.getFloat(3) / 180.0 * 3.1415926);
@@ -834,14 +835,16 @@ CKLBUIImage3D::commandUI(CLuaState& lua, int argc, int cmd)
 			REFRESH_A;
 			result = true;
 		}
-		break;
+		lua.retBoolean(result);
+		return 1;
 	case UI_IMAGE3D_SETFOV:
 		if (argc >= 3) {
 			setDistance(lua.getFloat(3));
 			REFRESH_A;
 			result = true;
 		}
-		break;
+		lua.retBoolean(result);
+		return 1;
 	case UI_IMAGE3D_SETIMAGE:
 		if (argc >= 7) {
 			const char* assetName = lua.getString(3);
@@ -855,7 +858,8 @@ CKLBUIImage3D::commandUI(CLuaState& lua, int argc, int cmd)
 			REFRESH_A;
 			result = true;
 		}
-		break;
+		lua.retBoolean(result);
+		return 1;
 	case UI_IMAGE3D_SETSUBIMAGE:
 		if (argc >= 11) {
 			const char* assetName = lua.getString(3);
@@ -873,15 +877,16 @@ CKLBUIImage3D::commandUI(CLuaState& lua, int argc, int cmd)
 			REFRESH_A;
 			result = true;
 		}
-		break;
+		lua.retBoolean(result);
+		return 1;
 	case UI_IMAGE3D_SETCOLORS:
 		{
 			bool colorsSet = false;
 			if (argc >= 6) {
-				m_colors[0] = static_cast<u32>(lua.getDoubleUnchecked(3));
-				m_colors[1] = static_cast<u32>(lua.getDoubleUnchecked(4));
-				m_colors[2] = static_cast<u32>(lua.getDoubleUnchecked(5));
-				m_colors[3] = static_cast<u32>(lua.getDoubleUnchecked(6));
+				m_colors[0] = (s64)lua.getDoubleUnchecked(3);
+				m_colors[1] = (s64)lua.getDoubleUnchecked(4);
+				m_colors[2] = (s64)lua.getDoubleUnchecked(5);
+				m_colors[3] = (s64)lua.getDoubleUnchecked(6);
 				bool refresh = true;
 				if (argc >= 7) {
 					refresh = lua.getBool(7);
@@ -933,13 +938,12 @@ CKLBUIImage3D::commandUI(CLuaState& lua, int argc, int cmd)
 			REFRESH_A;
 			result = true;
 		}
-		break;
+		lua.retBoolean(result);
+		return 1;
 	default:
 		lua.retBoolean(false);
 		return 1;
 	}
-	lua.retBoolean(result);
-	return 1;
 }
 
 u32

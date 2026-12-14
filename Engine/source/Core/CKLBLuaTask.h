@@ -56,7 +56,7 @@ public:
 
 	// Optional secondary factory entry. Tasks which do not need a distinct
 	// secondary initialization path accept it by default.
-	virtual bool initScriptSecondary(CLuaState& /*lua*/) { return true; }
+	virtual bool initScript2(CLuaState& /*lua*/) { return true; }
     
     // lua script から動作中に送られるコマンドの受付メソッド。
     // コマンドを必要としないタスクもあるので、デフォルトでは何もしない処理が実装されている。
@@ -116,9 +116,9 @@ template <class T>
 class CKLBTaskFactory : public IFactory
 {
 public:
-	CKLBTaskFactory(const char * luaFuncName, u32 classID, DEFCMD * arrCmdItem = 0, const char * secondaryLuaFuncName = NULL) {
+	CKLBTaskFactory(const char * luaFuncName, u32 classID, DEFCMD * arrCmdItem = 0, const char * secondaryLuaFuncName = NULL, DEFCMD * secondaryArrCmdItem = NULL) {
 		addLink(luaFuncName, CKLBTaskFactory<T>::createFactory, arrCmdItem, classID,
-				secondaryLuaFuncName, CKLBTaskFactory<T>::createFactorySecondary);
+				secondaryLuaFuncName, CKLBTaskFactory<T>::createFactory2);
 	}
     ~CKLBTaskFactory() {}
 
@@ -149,7 +149,7 @@ public:
         return 1;
     }
 
-    static int createFactorySecondary(lua_State * L) {
+    static int createFactory2(lua_State * L) {
         CLuaState lua(L);
 #ifdef INTERNAL_BENCH
 		s64 startCreate = CPFInterface::getInstance().platform().nanotime();
@@ -159,7 +159,7 @@ public:
         bool bResult = false;
         if(pTask) {
 			CKLBTaskMgr::getInstance().setCurrentTask(pTask);
-		    bResult = pTask->initScriptSecondary(lua);
+		    bResult = pTask->initScript2(lua);
 			CKLBTaskMgr::getInstance().setCurrentTask(NULL);
 #ifdef INTERNAL_BENCH
 			logTime('T', CPFInterface::getInstance().platform().nanotime() - startCreate, pTask->getClassID());

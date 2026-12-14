@@ -36,13 +36,13 @@ class JSonDataParser;
 class CKLBDataTask;
 struct yajl_handle_t;
 
-class DataSourceSubscription {
+class IDataConsumer {
 public:
 	typedef void (*UpdateCallback)(void* context, s64 firstRecord, s64 lastRecord, u32 updateType);
 
-	DataSourceSubscription();
-	~DataSourceSubscription();
-	void setNotifier(bool subscribe, IDataSourceUpdateNotifier* notifier);
+	IDataConsumer();
+	~IDataConsumer();
+	void onLink(bool subscribe, IDataSourceUpdateNotifier* notifier);
 	void notify(s64 afterRecordID, s64 firstRecordID, u32 recordCount);
 
 	void configure(UpdateCallback callback, void* context) {
@@ -67,8 +67,8 @@ private:
 
 class IDataProducer {
 public:
-	virtual BaseRealDataProducer* getDataSource() = 0;
-	virtual void setSubscription(bool subscribe, DataSourceSubscription* subscription) = 0;
+	virtual BaseRealDataProducer* getRecords() = 0;
+	virtual void onLink(bool subscribe, IDataConsumer* subscription) = 0;
 };
 
 class IDataSource {
@@ -138,7 +138,7 @@ public:
 
 	union RecordValue {
 		s64 integer;
-		const StoredString* string;
+		const void* string;
 		float real;
 		bool boolean;
 	};
@@ -160,23 +160,23 @@ public:
 	static BaseRealDataProducer* create();
 	static void release(BaseRealDataProducer* producer);
 
-	void clear();
-	void* allocateStorage(size_t size);
+	void releaseData();
+	void* localMalloc(size_t size);
 	const char* copyString(const char* source, u32 length);
 	s32 addField(const char* name, u32 length);
 	void setFieldType(u32 index, u8 type);
 	bool reset();
 	s64 insertRecord(u64 beforeRecordID);
-	s64 insertRecord(Record* after);
+	s64 insertRecordInternal(Record* after);
 	s64 appendRecord();
 	Record* getLastRecord() const;
 	Record* findRecord(s64 recordID) const;
-	s64 getCurrentRecordID() const;
+	s64 getCurrentRecord() const;
 	s64 moveToRecord(s64 recordID);
-	void setAsInt(u32 index, s64 value);
-	void setAsFloat(u32 index, float value);
-	void setAsBool(u32 index, bool value);
-	void setAsString(u32 index, const char* value, size_t length);
+	void setInt64(u32 index, s64 value);
+	void setFloat(u32 index, float value);
+	void setBool(u32 index, bool value);
+	void setString(u32 index, const char* value, size_t length);
 	bool hasFields() const;
 	void beginRecord();
 	void commitRecord();
@@ -184,14 +184,14 @@ public:
 	s64 moveToFirstRecord();
 	s64 selectRecord(s64 recordID);
 	s32 getFieldIndex(const char* fieldName, size_t length = 0xffffffffU) const;
-	s64 getAsInt(u32 index) const;
-	float getAsFloat(u32 index) const;
-	bool getAsBool(u32 index) const;
-	const char* getAsString(u32 index, u32& length) const;
+	s64 getInt64(u32 index) const;
+	float getFloat(u32 index) const;
+	bool getBool(u32 index) const;
+	const char* getString(u32 index, u32& length) const;
 	u32 getFieldType(u32 index) const;
-	s32 getKeyFieldIndex() const;
+	s32 getFieldIDIndex() const;
 	void commitRecordKey();
-	void setKeyName(const char* keyName);
+	void setFieldID(const char* keyName);
 
 private:
 	friend class JSonDataParser;
@@ -213,7 +213,7 @@ private:
 	s64 restoreFirstRecord() {
 		s64 recordID = m_savedFirstRecordID;
 		m_savedFirstRecordID = INVALID_RECORD_ID;
-		m_currentRecord = findRecordInternal(recordID);
+		selectRecord(recordID);
 		return recordID;
 	}
 
@@ -284,18 +284,18 @@ private:
 		producer->m_fieldTypes[fieldIndex] = type;
 	}
 
-	EMOVECODE					m_result;
-	const char*					m_keyFieldName;
-	u32						m_currentRecordIndex;
+	// 20 bytes of state that no shipped function reads or writes.
+	u32						m_reserved0[5];
 	u32						m_mapDepth;
 	u32						m_arrayDepth;
+	u32						m_reserved1;
 	yajl_handle_t*				m_parser;
 	u32						m_fieldIndex;
 	bool						m_schemaComplete;
 	bool						m_insertByID;
 	BaseRealDataProducer*		m_producer;
 	s64						m_beforeRecordID;
-	ParseState					m_state;
+	u32						m_state;
 	u32						m_recordCount;
 };
 

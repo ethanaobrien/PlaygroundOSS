@@ -362,7 +362,7 @@ public:
 									 s32* uniformIDs,
 									 s32 indexCount);
 	void		drawOverdraw			();
-	void		onResume				();
+	void		restoreAfterSleep				();
 
 	CKLBRenderCommand*
 				drawClick				(u32 x, u32 y);

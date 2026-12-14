@@ -55,16 +55,16 @@ CKLBLuaLibCRYPTO::luaPublicEncrypt(lua_State* L)
 	int result = CPFInterface::getInstance().platform().publicKeyEncrypt(
 		reinterpret_cast<unsigned char*>(const_cast<char*>(input)),
 		inputLength, output, sizeof(output));
-	if (result > 0) {
-		lua.retString(reinterpret_cast<const char*>(output), result);
-		return 1;
+	if (result <= 0) {
+		char error[1000];
+		sprintf(error, "public_encrypt: error in publicKeyEncrypt %d", result);
+		lua.retBool(false);
+		lua.retString(error);
+		return 2;
 	}
 
-	char error[1000];
-	sprintf(error, "public_encrypt: error in publicKeyEncrypt %d", result);
-	lua.retBool(false);
-	lua.retString(error);
-	return 2;
+	lua.retString(reinterpret_cast<const char*>(output), result);
+	return 1;
 }
 
 int
@@ -83,7 +83,7 @@ CKLBLuaLibCRYPTO::luaRandomBytes(lua_State* L)
 	}
 
 	unsigned char* output = KLBNEWA(unsigned char, length);
-	if (CPFInterface::getInstance().platform().randomBytes(output, length)) {
+	if (CPFInterface::getInstance().platform().getRandomBytes(output, length)) {
 		lua.retString(reinterpret_cast<const char*>(output), length);
 	} else {
 		lua.retBool(false);
@@ -101,10 +101,10 @@ CKLBLuaLibCRYPTO::luaSha1(lua_State* L)
 		const char* input = lua.getString(1, &inputLength);
 		if (input) {
 			unsigned char output[20];
-			if (cryptoSHA1(output, input, inputLength, sizeof(output))) {
-				lua.retString(reinterpret_cast<const char*>(output), sizeof(output));
-			} else {
+			if (!cryptoSHA1(output, input, inputLength, sizeof(output))) {
 				lua.retBool(false);
+			} else {
+				lua.retString(reinterpret_cast<const char*>(output), sizeof(output));
 			}
 		} else {
 			lua.retBool(false);
@@ -126,10 +126,10 @@ CKLBLuaLibCRYPTO::luaHmacSha1(lua_State* L)
 		const char* key = lua.getString(2, &keyLength);
 		if (key && input) {
 			unsigned char output[20];
-			if (cryptoHmacSHA1(output, input, inputLength, key, keyLength)) {
-				lua.retString(reinterpret_cast<const char*>(output), sizeof(output));
-			} else {
+			if (!cryptoHmacSHA1(output, input, inputLength, key, keyLength)) {
 				lua.retBool(false);
+			} else {
+				lua.retString(reinterpret_cast<const char*>(output), sizeof(output));
 			}
 		} else {
 			lua.retBool(false);
@@ -225,9 +225,8 @@ CKLBLuaLibCRYPTO::luaKey(lua_State* L)
 {
 	CLuaState lua(L);
 	if (lua.numArgs() == 0) {
-		const char* key = getApplicationCryptoKeyData();
-		int length = getApplicationCryptoKeyLength();
-		lua.retString(key, length);
+		lua.retString(getApplicationCryptoKeyData(), getApplicationCryptoKeyLength());
+
 	} else {
 		lua.retBool(false);
 	}

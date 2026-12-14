@@ -256,19 +256,19 @@ CKLBListDrag::~CKLBListDrag()
 s32
 CKLBListDrag::callback(PAD_ITEM::TYPE type, int tap_x, int tap_y, int mv_x, int mv_y)
 {
-	CKLBUIList * parent = m_pParent;
-	s32 dragArea[4];
-	s32 x;
-	s32 y;
-	parent->getDragArea(dragArea, x, y);
-	x = tap_x + mv_x - x;
-	y = tap_y + mv_y - y;
-
+	s32 originX;
+	s32 originY;
+	CKLBUIList::DRAG_AREA dragArea;
+	m_pParent->getDragScreenRect(&dragArea, originX, originY);
+	s32 x = tap_x + mv_x - originX;
+	s32 y = tap_y + mv_y - originY;
 	s32 outsideClip = 0;
 	if(m_eventClip) {
-		outsideClip = ((x >= dragArea[0]) & (x < dragArea[1])
-			& (y >= dragArea[2]) & (y < dragArea[3])) ^ 1;
+		if (x < dragArea.left || x >= dragArea.right || y < dragArea.top || y >= dragArea.bottom) {
+			outsideClip = 1;
+		}
 	}
+
 
 	m_pParent->m_scrBar.setCtrlStatus(type != PAD_ITEM::RELEASE);
 	execCallback((void *)m_pParent, type, tap_x, tap_y, mv_x, mv_y);
@@ -320,7 +320,7 @@ CKLBUIList::CKLBUIList()
 	m_scrBar = this;
 	m_formIF = this;
 	m_newScriptModel = true;
-	m_dataSourceSubscription.configure(dataSourceUpdateCallback, this);
+	m_dataSourceSubscription.configure(s_onDataInsertion, this);
 }
 
 CKLBUIList::~CKLBUIList() 
@@ -504,15 +504,15 @@ CKLBUIList::initCore(u32 base_order, u32 max_order,
 }
 
 void
-CKLBUIList::dataSourceUpdateCallback(void* context, s64 afterRecordID, s64 firstRecordID, u32 recordCount)
+CKLBUIList::s_onDataInsertion(void* context, s64 afterRecordID, s64 firstRecordID, u32 recordCount)
 {
-	static_cast<CKLBUIList*>(context)->dataSourceUpdate(afterRecordID, firstRecordID, recordCount);
+	static_cast<CKLBUIList*>(context)->onDataInsertion(afterRecordID, firstRecordID, recordCount);
 }
 
 void
-CKLBUIList::dataSourceUpdate(s64 afterRecordID, s64 firstRecordID, u32 recordCount)
+CKLBUIList::onDataInsertion(s64 afterRecordID, s64 firstRecordID, u32 recordCount)
 {
-	BaseRealDataProducer* source = m_dataSourceSubscription.m_notifier->getDataSource();
+	BaseRealDataProducer* source = m_dataSourceSubscription.m_notifier->getRecords();
 	LISTITEM* posItem = NULL;
 	int itemPos = 0;
 
@@ -529,14 +529,14 @@ CKLBUIList::dataSourceUpdate(s64 afterRecordID, s64 firstRecordID, u32 recordCou
 	klb_assert(templateAsset, "Template Asset is not binded");
 	int step = m_vertical ? templateAsset->get_height() : templateAsset->get_width();
 	if(firstRecordID != BaseRealDataProducer::INVALID_RECORD_ID) {
-		int keyFieldIndex = source->getKeyFieldIndex();
+		int keyFieldIndex = source->getFieldIDIndex();
 		bool result = true;
 		int addLen = 0;
 
 		do {
 			s64 itemID = firstRecordID;
 			if(keyFieldIndex >= 0) {
-				itemID = source->getAsInt(keyFieldIndex);
+				itemID = source->getInt64(keyFieldIndex);
 			}
 			result = result && itemInsert(posItem, step, NULL, 0, itemID, templateAsset, source);
 			addLen += step;
@@ -555,14 +555,14 @@ CKLBUIList::dataSourceUpdate(s64 afterRecordID, s64 firstRecordID, u32 recordCou
 }
 
 void
-CKLBUIList::bindDataTask(CKLBDataTask* dataTask)
+CKLBUIList::setDataTask(CKLBDataTask* dataTask)
 {
-	m_dataSourceSubscription.setNotifier(true, dataTask);
-	itemCleanUp();
+	m_dataSourceSubscription.onLink(true, dataTask);
+	clearList();
 
-	BaseRealDataProducer* source = dataTask->getDataSource();
+	BaseRealDataProducer* source = dataTask->getRecords();
 	s64 firstRecordID = source->selectRecord(BaseRealDataProducer::APPEND_RECORD_ID);
-	dataSourceUpdate(BaseRealDataProducer::INVALID_RECORD_ID, firstRecordID, 999999999);
+	onDataInsertion(BaseRealDataProducer::INVALID_RECORD_ID, firstRecordID, 999999999);
 }
 
 
@@ -610,13 +610,13 @@ CKLBUIList::setItemMode(int mode, const char * dynamicCallback)
 }
 
 s64
-getLuaItemId(CLuaState& lua, int index)
+getID64FromLUA(CLuaState& lua, int index)
 {
 	u64 id = (u64)-1LL;
 	if(index <= lua.numArgs()) {
 		if(lua.isString(index)) {
 			const char * string = lua.getString(index);
-			return CKLBUtility::stringNum(string);
+			return CKLBUtility::stringNumU64(string);
 		} else {
 			id = (u64)lua.getDouble(5);
 		}
@@ -631,7 +631,7 @@ CKLBUIList::cmdItemAdd(CLuaState& lua, int argc)
 	if(argc >= 3 && argc <= 5) {
 		int step = (m_vertical) ? m_stepY : m_stepX;
 		if(argc >= 4) step = lua.getInt(4);
-		s64 id = getLuaItemId(lua, 5);
+		s64 id = getID64FromLUA(lua, 5);
 		bResult = itemInsertUniversal(0, step, lua, 3, id);	// 最後に追加するのでNULLを指定
 	}
 	lua.retBoolean(bResult);
@@ -676,7 +676,7 @@ CKLBUIList::cmdItemInsert(CLuaState& lua, int argc)
 	bool bResult = false;
 	if(argc >= 4 && argc <= 5) {
 		int idx = lua.getInt(4);
-		s64 id = getLuaItemId(lua, 5);
+		s64 id = getID64FromLUA(lua, 5);
 		int step = (m_vertical) ? m_stepY : m_stepX;
 		LISTITEM * posItem = getItemByIndex(idx);
 		// Safe against NULL posItem
@@ -907,7 +907,7 @@ CKLBUIList::cmdAddRecords(int insIdx, const char* tpform, size_t sizeTemplate, c
 	u8 bResult = true;
 	while(recordID != BaseRealDataProducer::INVALID_RECORD_ID) {
 		addLen += step;
-		bResult = bResult && itemInsert(posItem, step, tpform, sizeTemplate, pSource->getCurrentRecordID(), pAsset, pSource);
+		bResult = bResult && itemInsert(posItem, step, tpform, sizeTemplate, pSource->getCurrentRecord(), pAsset, pSource);
 		recordID = pSource->moveNextRecord();
 	}
 
@@ -1383,7 +1383,7 @@ CKLBUIList::commandUI(CLuaState& lua, int argc, int cmd)
 	case UI_LIST_SET_ITEM_ID:
 		if(argc == 4) {
 			int index	= lua.getInt(3);
-			s64 id		= getLuaItemId(lua, 4);
+			s64 id		= getID64FromLUA(lua, 4);
 			cmdSetItemID(index,id);
 			result = true;
 		}
@@ -1391,7 +1391,7 @@ CKLBUIList::commandUI(CLuaState& lua, int argc, int cmd)
 		break;
 	case UI_LIST_SEARCH_ID:
 		if(argc == 3) {
-			s64 id = getLuaItemId(lua, 3);
+			s64 id = getID64FromLUA(lua, 3);
 			int idx = cmdSearchID(id);
 			if(idx < 0) {
 				lua.retNil();
@@ -1696,8 +1696,8 @@ CKLBUIList::commandUI(CLuaState& lua, int argc, int cmd)
 		break;
 	case UI_LIST_GET_DYNAMICIDSTRING:
 		if(m_pDynamicCurrentItem) {
-			char id[64];
-			CKLBUtility::numStringS64(id, m_pDynamicCurrentItem->id);
+			char id[50];
+			CKLBUtility::Int64ToString(id, m_pDynamicCurrentItem->id);
 			lua.retString(id);
 		} else {
 			lua.retString("");
@@ -1877,7 +1877,7 @@ CKLBUIList::itemCleanUp(bool kill_child)
 }
 
 void
-CKLBUIList::itemCleanUp()
+CKLBUIList::clearList()
 {
 	itemCleanUp(false);
 
@@ -1892,12 +1892,12 @@ CKLBUIList::itemCleanUp()
 void
 CKLBUIList::dieUI()
 {
-	m_dataSourceSubscription.setNotifier(false, NULL);
+	m_dataSourceSubscription.onLink(false, NULL);
 	m_modalStack.remove();
 
 	// 削除予約リストにアイテムが残っていれば、先に破棄する。
 	// 子タスクのkillは行わずともよい。
-	itemCleanUp();
+	clearList();
 
 	// スクロールコントロールノードの破棄
 	KLBDELETE(m_pCtrlNode);
@@ -1968,7 +1968,7 @@ CKLBUIList::load_itemform(CKLBUIList::LISTITEM * pItem, const char * json, size_
 			pSource->selectRecord(pItem->id);
 		}
 	}
-	pAsset->setFormSize(m_vertical ? m_clipWidth : (u32)-1,
+	pAsset->forceSize(m_vertical ? m_clipWidth : (u32)-1,
 		m_vertical ? (u32)-1 : m_clipHeight);
 	pAsset->setRecordID(pItem->id);
 	pAsset->setDirectComposite(true);
@@ -1979,7 +1979,7 @@ CKLBUIList::load_itemform(CKLBUIList::LISTITEM * pItem, const char * json, size_
 	mgr.setRegistedTaskList(NULL);
 
 	// コントロールノード記録終了
-	CKLBUISystem::resetFormList();
+	CKLBUISystem::popFormList();
 
 	// グループ名が指定されていたら、自動的にグループに所属させる。
 	if(m_pGroupName) {
@@ -2789,7 +2789,7 @@ CKLBUIList::resetClip(u32 orderBegin, u32 orderEnd, s16 clipX, s16 clipY, s16 cl
 
 // ドラッグ判定領域をノードのスケールを反映した実座標系に変換する
 void
-CKLBUIList::getDragArea(s32* area, s32& originX, s32& originY)
+CKLBUIList::getDragScreenRect(DRAG_AREA* area, s32& originX, s32& originY)
 {
 	float nodeX;
 	float nodeY;
@@ -2803,24 +2803,24 @@ CKLBUIList::getDragArea(s32* area, s32& originX, s32& originY)
 	s32 right    = m_rightDrag;
 	s32 top      = m_topDrag;
 	s32 bottom   = m_bottomDrag;
-	area[0] = (s32)(left   * scaleX);
-	area[1] = (s32)(right  * scaleX);
-	area[2] = (s32)(top    * scaleY);
-	area[3] = (s32)(bottom * scaleY);
+	area->left   = (s32)(left   * scaleX);
+	area->right  = (s32)(right  * scaleX);
+	area->top    = (s32)(top    * scaleY);
+	area->bottom = (s32)(bottom * scaleY);
 }
 
 void
 CKLBUIList::touchpadEvent()
 {
 	CKLBTouchPadQueue& tpq = CKLBTouchPadQueue::getInstance();
+	DRAG_AREA dragArea;
 	int x, y, rx, ry;
-	s32 dragArea[4];
-	getDragArea(dragArea, x, y);
+	getDragScreenRect(&dragArea, x, y);
 
-	int left   = dragArea[0];
-	int right  = dragArea[1];
-	int top    = dragArea[2];
-	int bottom = dragArea[3];
+
+
+
+
 
 	const PAD_ITEM * item;
 	tpq.startItem();
@@ -2832,7 +2832,7 @@ CKLBUIList::touchpadEvent()
 				// タップ位置がリストの範囲内に入っていれば自身に対する操作とみなす。
 				rx = item->x - x;
 				ry = item->y - y;
-				if((rx < left) || (rx >= right) || ry < top || ry >= bottom) {
+				if((rx < dragArea.left) || (rx >= dragArea.right) || ry < dragArea.top || ry >= dragArea.bottom) {
 					// クリップ外なのであずかり知らぬイベント。
 					break;
 				}
@@ -2860,7 +2860,7 @@ CKLBUIList::touchpadEvent()
 				if(m_eventClipRect) {
 					rx = item->x - x;
 					ry = item->y - y;
-					if((rx < left) || (rx >= right) || (ry < top) || (ry >= bottom)) {
+					if((rx < dragArea.left) || (rx >= dragArea.right) || (ry < dragArea.top) || (ry >= dragArea.bottom)) {
 						m_dragID = -1;
 					}
 				}

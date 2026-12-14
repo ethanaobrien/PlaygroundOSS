@@ -32,6 +32,8 @@ private:
 	static int lua2json		(lua_State * L);
 	static int json2lua		(lua_State * L);
 	static int jsonfile2lua	(lua_State * L);
+	static int base64_encode	(lua_State * L);
+	static int base64_decode	(lua_State * L);
 };
 
 

@@ -618,7 +618,7 @@ CKLBLuaLibMatrix::luaSqrt(lua_State * L)
 {
 	CLuaState lua(L);
 	float value = lua.getFloat(1);
-	lua.retFloat((float)sqrt((double)value));
+	lua.retFloat(sqrt(value));
 	return 1;
 }
 
@@ -627,7 +627,7 @@ CKLBLuaLibMatrix::luaISqrt(lua_State * L)
 {
 	CLuaState lua(L);
 	float value = lua.getFloat(1);
-	lua.retFloat((float)(1.0 / sqrt((double)value)));
+	lua.retFloat(1.0 / sqrt(value));
 	return 1;
 }
 
@@ -636,7 +636,7 @@ CKLBLuaLibMatrix::luaSin(lua_State * L)
 {
 	CLuaState lua(L);
 	float value = lua.getFloat(1);
-	lua.retFloat((float)sin((double)value));
+	lua.retFloat(sin(value));
 	return 1;
 }
 
@@ -645,7 +645,7 @@ CKLBLuaLibMatrix::luaCos(lua_State * L)
 {
 	CLuaState lua(L);
 	float value = lua.getFloat(1);
-	lua.retFloat((float)cos((double)value));
+	lua.retFloat(cos(value));
 	return 1;
 }
 
@@ -657,12 +657,12 @@ CKLBLuaLibMatrix::luaPolar3D2Cartesian(lua_State * L)
 	if(argc >= 2) {
 		float azimuth = lua.getFloat(1);
 		float elevation = lua.getFloat(2);
-		float sinElevation = (float)sin((double)elevation);
-		float cosElevation = (float)cos((double)elevation);
-		float xCosAzimuth = (float)cos((double)azimuth);
-		float xSinAzimuth = (float)sin((double)azimuth);
-		float zSinAzimuth = (float)sin((double)azimuth);
-		float zCosAzimuth = (float)cos((double)azimuth);
+		float sinElevation = sin(elevation);
+		float cosElevation = cos(elevation);
+		float xCosAzimuth = cos(azimuth);
+		float xSinAzimuth = sin(azimuth);
+		float zSinAzimuth = sin(azimuth);
+		float zCosAzimuth = cos(azimuth);
 
 		const float sourceX = 0.0f;
 		const float sourceY = 0.0f;

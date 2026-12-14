@@ -89,7 +89,7 @@ public:
 				const u8* extendedHeader, const char* path);
 
 	u16		getHeaderSize() const { return m_headerSize; }
-	bool		isUserEncrypted() const;
+	bool		isUserEncrypt() const;
 };
 
 namespace NMAsset {

@@ -21,13 +21,13 @@
 #include "TextureManagement.h"
 #include "encryptFile.h"
 #include <dirent.h>
-#ifdef __ANDROID__
+
 #include "CAndroidPathConv.h"
-#endif
+
 
 // Encoding codes a script gives to the grid texture loader.  Three and four
 // are the raw channel counts TextureAssetPixelFormat uses; five and six select
-// the two compressed decoders CKLBGridTextureObject::updateCell dispatches on.
+// the two compressed decoders CKLBGridTextureObject::updateTexture dispatches on.
 enum {
 	ASSET_ENCODING_RGB	= 3,
 	ASSET_ENCODING_RGBA	= 4,
@@ -56,32 +56,12 @@ returnPointerOrFalse(CLuaState& lua, void* pointer)
 	}
 }
 
-// Asset information queries must observe a real miss rather than a configured
-// not-found replacement. Link streams remain enabled so an existing link can
-// still resolve; the manager's probe sentinel is released and reported as a
-// miss before returning to Lua.
-static CKLBAsset*
-loadAssetInfoProbe(const char* asset, u32* handle)
-{
-	static const u16 ASSET_INFO_PROBE_ID = 0xFFFE;
-	CKLBAssetManager& manager = CKLBAssetManager::getInstance();
-	manager.setAssetNotFoundEnable(false);
-	manager.setKeepLinkStream(true);
-	CKLBImageAsset* result = (CKLBImageAsset*)CKLBUtility::loadAsset(asset, handle);
-	manager.setAssetNotFoundEnable(true);
-	manager.setKeepLinkStream(false);
-	if(result && result->getAssetID() == ASSET_INFO_PROBE_ID) {
-		result->resetAssetID();
-		result->decrementRefCount();
-		result = NULL;
-	}
-	return result;
-}
+CKLBAsset* loadAssetInfoProbe(const char* asset, u32* handle);
 
 CKLBLuaLibASSET::CKLBLuaLibASSET(DEFCONST * arrConstDef) : ILuaFuncLib(arrConstDef) {}
 CKLBLuaLibASSET::~CKLBLuaLibASSET() {}
 
-int xorString(lua_State* L);
+int xor_string(lua_State* L);
 int hexlify(lua_State* L);
 
 // Lua関数の追加
@@ -113,7 +93,7 @@ CKLBLuaLibASSET::addLibrary()
 	addFunction("ASSET_enableTextureBorderPatch", CKLBLuaLibASSET::luaEnableTextureBorderPatch);
 	addFunction("Asset_getNMAssetSize",		CKLBLuaLibCRYPTO::luaRandomBytes);
 	addFunction("Asset_setNMAssetSize",		hexlify);
-	addFunction("Asset_setNMAsset",			xorString);
+	addFunction("Asset_setNMAsset",			xor_string);
 	addFunction("Asset_getNMAsset",			CKLBLuaLibCRYPTO::luaKey);
 }
 
@@ -126,9 +106,7 @@ CKLBLuaLibASSET::luaSetPlaceHolder(lua_State * L)
 		return 1;
 	}
 
-	CKLBAssetManager& manager = CKLBAssetManager::getInstance();
-	const char* asset = lua.getString(1);
-	lua.retBool(manager.setPlaceHolder(asset));
+	lua.retBool(CKLBAssetManager::getInstance().setPlaceHolder(lua.getString(1)));
 	return 1;
 }
 
@@ -242,9 +220,9 @@ CKLBLuaLibASSET::luaDelExternal(lua_State * L)
 	}
 	const char * asset_name = lua.getString(1);
 	bool res = CPFInterface::getInstance().platform().removeFileOrFolder(asset_name);
-#ifdef __ANDROID__
+
 	CKLBPathConv::getInstance().ensureExternalDirectory();
-#endif
+
 	lua.retBool(res);
 	return 1;
 }
@@ -295,10 +273,10 @@ CKLBLuaLibASSET::luaGetAssetPathIfNotExist(lua_State* L)
 					}
 				} else if(isTexture) {
 					sprintf(assetPath, "asset://%s", filePath);
-					if(!CKLBUtility::isFileExist(assetPath)) {
-						lua.retString(filePath);
-					} else {
+					if(CKLBUtility::isFileExist(assetPath)) {
 						lua.retNil();
+					} else {
+						lua.retString(filePath);
 					}
 					return 1;
 				}
@@ -377,18 +355,12 @@ CKLBLuaLibASSET::luaCreateImageTexture(lua_State* L)
 		return 1;
 	}
 
-	s32 cellWidth = lua.getInt(1);
-	s32 cellHeight = lua.getInt(2);
-	s32 cellCount = lua.getInt(3);
-	bool rgba = lua.getBool(4);
-	bool border = argc >= 5 ? lua.getBool(5) : false;
-
 	CKLBGridTextureObject* texture = CKLBGridTextureObject::create(
-		cellWidth,
-		cellHeight,
-		cellCount,
-		rgba,
-		border
+		lua.getInt(1),
+		lua.getInt(2),
+		lua.getInt(3),
+		lua.getBool(4),
+		argc >= 5 ? lua.getBool(5) : false
 	);
 	returnPointerOrFalse(lua, texture);
 	return 1;
@@ -397,7 +369,6 @@ CKLBLuaLibASSET::luaCreateImageTexture(lua_State* L)
 s32
 CKLBLuaLibASSET::luaGridRequestCache(lua_State* L)
 {
-	AssetGridSource source;
 	CLuaState lua(L);
 	int argc = lua.numArgs();
 	if(argc < 4) {
@@ -406,19 +377,18 @@ CKLBLuaLibASSET::luaGridRequestCache(lua_State* L)
 	}
 
 	bool decoded = argc >= 5 ? lua.getBool(5) : false;
-	size_t stringLength;
 	u32 sourceLength;
 	const char* sourceData;
 	if(decoded) {
 		sourceData = lua.getString(2);
 		sourceLength = static_cast<u32>(strlen(sourceData));
 	} else {
-		stringLength = 0;
+		size_t stringLength = 0;
 		sourceData = lua.getString(2, &stringLength);
 		sourceLength = static_cast<u32>(stringLength);
 	}
 
-	int cached = 0;
+	bool cached = false;
 	if(sourceLength) {
 		u32 dataLength = sourceLength;
 		if(decoded) {
@@ -427,17 +397,16 @@ CKLBLuaLibASSET::luaGridRequestCache(lua_State* L)
 			sourceData = decodedData;
 		}
 		if(sourceData) {
+			ASSET_StreamDesc source;
+
 			source.option = 0;
 			source.data = reinterpret_cast<u8*>(const_cast<char*>(sourceData));
 			source.length = dataLength;
 			source.option = static_cast<u8>(lua.getInt(4));
-			void* grid = const_cast<void*>(lua.getPointer(1));
-			const char* name = lua.getString(3);
-			bool cacheResult = gridRequestCache(grid, &source, name);
+			cached = ASSET_GridRequestCache(const_cast<void*>(lua.getPointer(1)), &source, lua.getString(3));
 			if(decoded) {
 				delete [] sourceData;
 			}
-			cached = cacheResult;
 		}
 	}
 
@@ -448,7 +417,6 @@ CKLBLuaLibASSET::luaGridRequestCache(lua_State* L)
 s32
 CKLBLuaLibASSET::luaLoadImage(lua_State* L)
 {
-	AssetGridSource source;
 	CLuaState lua(L);
 	int argc = lua.numArgs();
 	if(argc < 5) {
@@ -457,18 +425,18 @@ CKLBLuaLibASSET::luaLoadImage(lua_State* L)
 	}
 
 	bool decoded = argc >= 6 ? lua.getBool(6) : false;
-	size_t stringLength;
 	u32 sourceLength;
 	const char* sourceData;
 	if(decoded) {
 		sourceData = lua.getString(2);
 		sourceLength = static_cast<u32>(strlen(sourceData));
 	} else {
-		stringLength = 0;
+		size_t stringLength = 0;
 		sourceData = lua.getString(2, &stringLength);
 		sourceLength = static_cast<u32>(stringLength);
 	}
 
+	u32 image = 0xffff;
 	if(sourceLength) {
 		u32 dataLength = sourceLength;
 		if(decoded) {
@@ -477,25 +445,23 @@ CKLBLuaLibASSET::luaLoadImage(lua_State* L)
 			sourceData = decodedData;
 		}
 		if(sourceData) {
+			ASSET_StreamDesc source;
 			source.option = 0;
 			source.data = reinterpret_cast<u8*>(const_cast<char*>(sourceData));
 			source.length = dataLength;
 			source.option = static_cast<u8>(lua.getInt(5));
-			void* grid = const_cast<void*>(lua.getPointer(1));
-			const char* name = lua.getString(3);
-			bool reload = lua.getBool(4);
-			u32 image = gridLoadImage(grid, &source, name, reload);
+			image = ASSET_LoadImage(const_cast<void*>(lua.getPointer(1)), &source, lua.getString(3), lua.getBool(4));
 			if(decoded) {
 				delete [] sourceData;
-			}
-			if(image != 0xffff) {
-				lua.retInt(image);
-				return 1;
 			}
 		}
 	}
 
-	lua.retBool(false);
+	if(image != 0xffff) {
+		lua.retInt(image);
+	} else {
+		lua.retBool(false);
+	}
 	return 1;
 }
 
@@ -509,8 +475,7 @@ CKLBLuaLibASSET::luaGridLock(lua_State * L)
 		return 1;
 	}
 	const void* grid = lua.getPointer(1);
-	bool locked = lua.getBool(2);
-	lua.retBool(setGridLocked(grid, locked));
+	lua.retBool(setGridLocked(grid, lua.getBool(2)));
 	return 1;
 }
 
@@ -520,7 +485,8 @@ CKLBLuaLibASSET::luaGridError(lua_State * L)
 	CLuaState lua(L);
 	int argc = lua.numArgs();
 	bool clear = (argc > 0) ? lua.getBool(1) : false;
-	lua.retInt(getGridError(clear));
+	s32 error = getGridError(clear);
+	lua.retInt(error);
 	return 1;
 }
 
@@ -541,16 +507,11 @@ s32
 CKLBLuaLibASSET::luaGridSetDieCallback(lua_State * L)
 {
 	CLuaState lua(L);
-	int argc = lua.numArgs();
-	if(argc <= 0) {
+	if(lua.numArgs() <= 0) {
 		lua.retBool(false);
 		return 1;
 	}
-	const char* callback = NULL;
-	if(lua.isString(1)) {
-		callback = lua.getString(1);
-	}
-	setGridDieCallback(callback);
+	setGridDieCallback(lua.isString(1) ? lua.getString(1) : NULL);
 	lua.retBool(true);
 	return 1;
 }
@@ -564,9 +525,7 @@ CKLBLuaLibASSET::luaRegisterNotFound(lua_State * L)
 		return 1;
 	}
 
-	CKLBAssetManager& manager = CKLBAssetManager::getInstance();
-	const char* callback = lua.getString(1);
-	lua.retBool(manager.setAssetNotFoundHandler(callback));
+	lua.retBool(CKLBAssetManager::getInstance().setAssetNotFoundHandler(lua.getString(1)));
 	return 1;
 }
 
@@ -578,19 +537,16 @@ CKLBLuaLibASSET::luaStartDownload(lua_State * L)
 	if(argc >= 3) {
 		const char* callback = lua.isString(1) ? lua.getString(1) : NULL;
 		const char* expectedSize = NULL;
-		u32 timeout = 10000;
 		if(argc >= 4 && !lua.isNil(4)) {
 			expectedSize = lua.getString(4);
 		}
+		u32 timeout = 10000;
 		if(argc >= 5 && !lua.isNil(5)) {
 			timeout = lua.getInt(5);
 		}
 
-		const char* targetName = lua.getString(2);
-		const char* url = lua.getString(3);
-		CKLBUpdate* update = CKLBUpdate::createAssetDownload(
-			callback, targetName, url, expectedSize, timeout);
-		lua.retBool(update != NULL);
+		lua.retBool(CKLBUpdate::createAssetDownload(
+			callback, lua.getString(2), lua.getString(3), expectedSize, timeout) != NULL);
 	} else {
 		lua.retBool(false);
 	}
@@ -615,9 +571,10 @@ s32
 CKLBLuaLibASSET::luaKillDownload(lua_State * L)
 {
 	CLuaState lua(L);
-	lua.numArgs();
+	int argc = lua.numArgs();
+	bool result = true;
 	teardownUpdateLists();
-	lua.retBool(true);
+	lua.retBool(result);
 	return 1;
 }
 
@@ -629,14 +586,14 @@ CKLBLuaLibASSET::luaBGFilterSetup(lua_State * L)
 	bool valid = (argc == 7);
 	lua.retBool(valid);
 	if(valid) {
-		setupTextureBackgroundFilter(
-			lua.getFloat(1),
-			lua.getFloat(2),
-			lua.getFloat(3),
-			lua.getFloat(4),
-			lua.getInt(5),
-			lua.getInt(6),
-			lua.getInt(7));
+		float offsetX = lua.getFloat(1);
+		float offsetY = lua.getFloat(2);
+		float extent = lua.getFloat(3);
+		float opacity = lua.getFloat(4);
+		u32 red = lua.getInt(5);
+		u32 green = lua.getInt(6);
+		u32 blue = lua.getInt(7);
+		setupTextureBackgroundFilter(offsetX, offsetY, extent, opacity, red, green, blue);
 	}
 	return 1;
 }
@@ -676,6 +633,28 @@ CKLBLuaLibASSET::luaEnableTextureBorderPatch(lua_State * L)
 	}
 	lua.retBool(argc == 1);
 	return 1;
+}
+
+// Asset information queries must observe a real miss rather than a configured
+// not-found replacement. Link streams remain enabled so an existing link can
+// still resolve; the manager's probe sentinel is released and reported as a
+// miss before returning to Lua.
+CKLBAsset*
+loadAssetInfoProbe(const char* asset, u32* handle)
+{
+	static const u16 ASSET_INFO_PROBE_ID = 0xFFFE;
+	CKLBAssetManager& manager = CKLBAssetManager::getInstance();
+	manager.setAssetNotFoundEnable(false);
+	manager.setKeepLinkStream(true);
+	CKLBImageAsset* result = (CKLBImageAsset*)CKLBUtility::loadAsset(asset, handle);
+	manager.setAssetNotFoundEnable(true);
+	manager.setKeepLinkStream(false);
+	if(result && result->getAssetID() == ASSET_INFO_PROBE_ID) {
+		result->resetAssetID();
+		result->decrementRefCount();
+		result = NULL;
+	}
+	return result;
 }
 
 void CKLBLuaLibASSET::cmdGetImageSize(const char* asset_name, s32* pReturnWidth, s32* pReturnHeight)

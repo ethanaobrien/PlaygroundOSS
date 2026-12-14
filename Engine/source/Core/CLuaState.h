@@ -178,7 +178,6 @@ public:
 	inline void setGlobal	(const char * name) { lua_setglobal(m_L, name);					}
 	inline void getGlobal	(const char * name) { lua_getglobal(m_L, name);					}
 	inline int  getType		(int pos = -1)		{ return lua_type(m_L, pos);				}
-	inline bool getBoolUnchecked(int pos)      { return lua_toboolean(m_L, pos) ? true : false; }
 	void errorMsg	(const char * type_name, int argnum);
 
     // 現在実行されている行番号とファイル名を得る

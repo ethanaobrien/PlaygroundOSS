@@ -39,7 +39,8 @@ class TexturePacker {
 	friend class CKLBLuaLibPackerControl;
 public:
 	struct SurfaceHandle {
-		SurfaceHandle(u16 value) : value(value) {}
+		SurfaceHandle() : value(NULL_IDX) {}
+		SurfaceHandle(u32 value) : value(value) {}
 		operator u16() const { return value; }
 		SurfaceHandle& operator|=(u16 marker) {
 			value |= marker;

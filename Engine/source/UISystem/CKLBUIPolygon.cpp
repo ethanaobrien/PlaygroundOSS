@@ -20,12 +20,12 @@
 #include "TextureManagement.h"
 #include "poly2tri/poly2tri.h"
 
-// The shipped build compiles poly2tri here, ahead of the polygon task: its
-// bodies sit between the polyline and the polygon in the shipped .text, and
-// its template instances come after the cover unit's last functions. The
-// Android build's source list takes only *.c and *.cpp files, so poly2tri's
-// .cc sources reach the build only through this include.
-#include "poly2tri/poly2tri_unity.cc"
+#include "poly2tri/common/shapes.cc.inl"
+#include "poly2tri/sweep/advancing_front.cc.inl"
+#include "poly2tri/sweep/sweep_context.cc.inl"
+#include "poly2tri/sweep/sweep.cc.inl"
+#include "poly2tri/sweep/cdt.cc.inl"
+
 
 #include <cstddef>
 #include <vector>
@@ -101,6 +101,8 @@ class CKLBPolygonBuilder {
 public:
 	CKLBPolygonBuilder()
 	: m_currentBlock(NULL)
+	, m_contourCount(0)
+	, m_pointCount(0)
 	{}
 
 	~CKLBPolygonBuilder();
@@ -117,7 +119,7 @@ public:
 		}
 	}
 
-	void reset() {
+	inline void reset() {
 		for(s32 index = 0; index < m_contourCount; ++index) {
 			m_contours[index].clear();
 		}
@@ -271,7 +273,7 @@ CKLBUIPolygon::createBuilder()
 {
 	if(!m_builder) {
 		m_builder = KLBNEW(CKLBPolygonBuilder);
-		m_builder->rewind();
+		resetBuilder();
 	}
 }
 
@@ -323,16 +325,16 @@ CKLBUIPolygon::bindTexture(const char* assetName, float scale)
 		SKLBRect* size = asset->getSize();
 		s32 width = size->getWidth();
 		s32 height = size->getHeight();
-		float originU = uv[0];
-		float originV = uv[1];
-		float edgeU = uv[2];
-		float edgeV = uv[3];
-		float lowerU = uv[6];
-		float lowerV = uv[7];
-		float horizontalU = (edgeU - originU) / width;
-		float horizontalV = (edgeV - originV) / width;
-		float verticalU = (lowerU - originU) / height;
-		float verticalV = (lowerV - originV) / height;
+		float textureWidth = (float)width;
+		float textureHeight = (float)height;
+		float horizontalU = (uv[2] - uv[0]) / textureWidth;
+		float horizontalV = (uv[3] - uv[1]) / textureWidth;
+		float verticalU = (uv[6] - uv[0]) / textureHeight;
+		float verticalV = (uv[7] - uv[1]) / textureHeight;
+
+
+
+
 		float inverseScale = 1.0f / scale;
 		m_textureMapping.scale[0] = horizontalU * inverseScale;
 		m_textureMapping.scale[1] = horizontalV * inverseScale;
@@ -383,14 +385,14 @@ CKLBUIPolygon::commandUI(CLuaState& lua, int argc, int cmd)
 				point->x = lua.getInt(3);
 				point->y = lua.getInt(4);
 
-				point->client_data.polygon.has_color = argc >= 6;
+				point->has_color = argc >= 6;
 				u32 color = 0xffffffff;
-				if(point->client_data.polygon.has_color) {
+				if(point->has_color) {
 					u32 rgb = static_cast<u32>(lua.getInt(5));
 					u32 alpha = static_cast<u32>(lua.getInt(6));
 					color = convertVertexColor(rgb | (alpha << 24));
 				}
-				point->client_data.polygon.color = color;
+				point->color = color;
 				builder->m_contours[
 					builder->m_contourCount - 1].push_back(point);
 				++builder->m_pointCount;
@@ -436,27 +438,34 @@ CKLBUIPolygon::commandUI(CLuaState& lua, int argc, int cmd)
 					p2t::Point* point0 = triangle->GetPoint(0);
 					p2t::Point* point1 = triangle->GetPoint(1);
 					p2t::Point* point2 = triangle->GetPoint(2);
+					bool counterClockwise =
+						triangle->PointCCW(*point0) == point1;
 					u32 index0 = appendVertex(
 						static_cast<float>(point0->x),
 						static_cast<float>(point0->y),
-						point0->client_data.polygon.has_color
-							? point0->client_data.polygon.color
+						point0->has_color
+							? point0->color
 							: color);
 					u32 index1 = appendVertex(
 						static_cast<float>(point1->x),
 						static_cast<float>(point1->y),
-						point1->client_data.polygon.has_color
-							? point1->client_data.polygon.color
+						point1->has_color
+							? point1->color
 							: color);
 					u32 index2 = appendVertex(
 						static_cast<float>(point2->x),
 						static_cast<float>(point2->y),
-						point2->client_data.polygon.has_color
-							? point2->client_data.polygon.color
+						point2->has_color
+							? point2->color
 							: color);
 					indices.push_back(index0);
-					indices.push_back(index1);
-					indices.push_back(index2);
+					if(counterClockwise) {
+						indices.push_back(index1);
+						indices.push_back(index2);
+					} else {
+						indices.push_back(index2);
+						indices.push_back(index1);
+					}
 					++triangleCount;
 				}
 				delete triangulation;
@@ -530,17 +539,18 @@ CKLBUIPolygon::updateTextureCoordinates()
 	float* uv = m_render->getSrcUVBuffer();
 	if(m_textureAsset) {
 		float* vertices = m_render->getSrcXYBuffer();
-		for(s64 index = 0; index < static_cast<s64>(m_geometry.vertexCount); ++index) {
-			float x = vertices[static_cast<s32>(index) * 2];
-			float y = vertices[static_cast<s32>(index) * 2 + 1];
-			uv[index * 2] =
+		for(s32 index = 0; index < m_geometry.vertexCount; ++index) {
+			float x = vertices[index * 2];
+			float y = vertices[index * 2 + 1];
+			uv[0] =
 				m_textureMapping.scale[0] * x +
 				m_textureMapping.scale[1] * y +
 				m_textureMapping.origin[0];
-			uv[index * 2 + 1] =
+			uv[1] =
 				m_textureMapping.scale[2] * x +
 				m_textureMapping.scale[3] * y +
 				m_textureMapping.origin[1];
+			uv += 2;
 		}
 	} else {
 		for(s32 index = 0; index < m_geometry.vertexCount; ++index) {
@@ -567,9 +577,9 @@ CKLBUIPolygon::releaseResources(bool releaseTexture)
 		m_textureHandle = 0;
 	}
 
+	resetBuilder();
 	if(m_builder) {
-		m_builder->reset();
-		PolygonPointBlock* block = m_builder->m_firstBlock.next;
+		PolygonPointBlock* block = m_builder->m_currentBlock->next;
 		while(block) {
 			PolygonPointBlock* next = block->next;
 			KLBDELETE(block);

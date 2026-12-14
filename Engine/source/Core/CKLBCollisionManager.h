@@ -92,9 +92,7 @@ public:
 			cpFloat x, cpFloat y, cpFloat width, cpFloat height,
 			cpFloat angle, cpFloat mass, cpFloat friction);
 
-		~CollisionObject() {
-			CKLBCollisionManager::removeObject(this);
-		}
+		~CollisionObject();
 
 		int			identifier;
 		int			shapeKind;
@@ -112,8 +110,6 @@ protected:
 	virtual ~CKLBCollisionManager();
 
 public:
-	static void removeObject(CollisionObject* object);
-
 	u32 getClassID();
 	bool initScript(CLuaState& lua);
 	int commandScript(CLuaState& lua);

@@ -1,4 +1,4 @@
-﻿/* 
+﻿/*
    Copyright 2013 KLab Inc.
 
    Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,14 +20,10 @@
 //
 
 #import <UIKit/UIKit.h>
-#import <UIKit/UIApplication.h>
-#import <SystemConfiguration/SCNetworkReachability.h>
 #include <iostream>
 #include "CiOSSysResource.h"
-#define PUSH_NOTIFICATION_TIMEOUT (10.0f)
+#include "CiOSPlatform.h"
 
-;
-CiOSSysResource::CiOSSysResource() : m_size_devId(0), m_devId_received(false) {}
 CiOSSysResource::~CiOSSysResource() {}
 
 CiOSSysResource&
@@ -40,55 +36,25 @@ CiOSSysResource::getInstance()
 void
 CiOSSysResource::requestDevID()
 {
-    m_devId_received = false;
-    UIRemoteNotificationType types = (UIRemoteNotificationType)((int)UIRemoteNotificationTypeBadge |
-                                                                (int)UIRemoteNotificationTypeSound |
-                                                                (int)UIRemoteNotificationTypeAlert);
-    [[UIApplication sharedApplication] registerForRemoteNotificationTypes:types];
-	// avoid iOS 7's "no delegate called when user doesn't permit us push notification alerts" issue
-    [NSTimer scheduledTimerWithTimeInterval:PUSH_NOTIFICATION_TIMEOUT
-                                     target:[NSBlockOperation blockOperationWithBlock:^{ failedDevID(); }]
-                                   selector:@selector(main)
-                                   userInfo:nil
-                                    repeats:NO];
-}
-
-bool
-CiOSSysResource::failedDevID()
-{
-    // don't overwrite devID unless "received" flag is false (i.e. resetted by re-running requestDevID())
-    if (m_devId_received) {
-        return false;
+    // 端末IDはキーチェーンに保存しておき、なければUUIDを生成して保存する
+    CiOSPlatform& platform = (CiOSPlatform&)CPFInterface::getInstance().platform();
+    m_size_devId = platform.getDeviceToken(m_devId, sizeof(m_devId));
+    if (!m_size_devId) {
+        NSString * uuid = [[NSUUID UUID] UUIDString];
+        m_size_devId = [uuid length];
+        const char * devId = [uuid UTF8String];
+        platform.setDeviceToken(devId);
+        strncpy(m_devId, devId, m_size_devId);
     }
+    m_devId[m_size_devId] = 0;
     m_devId_received = true;
-    m_devId_succeed = false;
-    return false;
-}
-
-bool
-CiOSSysResource::setDevID(const void * devToken)
-{
-    // don't overwrite devID unless "received" flag is false (i.e. resetted by re-running requestDevID())
-    if (m_devId_received) {
-        return false;
-    }
-    unsigned char * ptr = (unsigned char *)devToken;
-    for(int i = 0; i < 32; i++) {
-        m_devId[i] = ptr[i];
-    }
-    m_size_devId = 32;
-    m_devId_received = true;
-    m_devId_succeed = true;
-    return true;
 }
 
 int
 CiOSSysResource::getDevID(char * retBuf, int maxlen)
 {
-    char * ptr = retBuf;
-    for(int i = 0; i < 32 && i * 2 + 2 < maxlen; i++) {
-        sprintf(ptr, "%02x", (int)m_devId[i]);
-        ptr += strlen(ptr);
-    }
+    int len = (m_size_devId < maxlen) ? m_size_devId : maxlen - 1;
+    strncpy(retBuf, m_devId, len);
+    retBuf[len] = 0;
     return strlen(retBuf);
 }

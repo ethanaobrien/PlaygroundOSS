@@ -19,9 +19,9 @@
 #include "KLBBase64.h"
 
 
-static int base64Encode(lua_State* L);
-static int base64Decode(lua_State* L);
-int xorString(lua_State* L);
+
+
+int xor_string(lua_State* L);
 int hexlify(lua_State* L);
 
 static CKLBLuaLibCONV libdef(0);
@@ -36,14 +36,14 @@ CKLBLuaLibCONV::addLibrary()
 	addFunction("CONV_Lua2Json",     CKLBLuaLibCONV::lua2json);
 	addFunction("CONV_Json2Lua",     CKLBLuaLibCONV::json2lua);
 	addFunction("CONV_JsonFile2Lua", CKLBLuaLibCONV::jsonfile2lua);
-	addFunction("CONV_base64_encode", base64Encode);
-	addFunction("CONV_base64_decode", base64Decode);
-	addFunction("CONV_xor_string",    xorString);
+	addFunction("CONV_base64_encode", CKLBLuaLibCONV::base64_encode);
+	addFunction("CONV_base64_decode", CKLBLuaLibCONV::base64_decode);
+	addFunction("CONV_xor_string",    xor_string);
 	addFunction("CONV_hexlify",       hexlify);
 }
 
-static int
-base64Encode(lua_State* L)
+int
+CKLBLuaLibCONV::base64_encode(lua_State* L)
 {
 	CLuaState lua(L);
 	if (lua.numArgs() == 1) {
@@ -69,8 +69,8 @@ base64Encode(lua_State* L)
 	return 1;
 }
 
-static int
-base64Decode(lua_State* L)
+int
+CKLBLuaLibCONV::base64_decode(lua_State* L)
 {
 	CLuaState lua(L);
 	if (lua.numArgs() == 1) {
@@ -92,7 +92,7 @@ base64Decode(lua_State* L)
 }
 
 int
-xorString(lua_State* L)
+xor_string(lua_State* L)
 {
 	CLuaState lua(L);
 	if (lua.numArgs() == 2) {
@@ -102,7 +102,7 @@ xorString(lua_State* L)
 		const char* right = lua.getString(2, &rightLength);
 		if (left && right && leftLength == rightLength) {
 			char* output = KLBNEWA(char, leftLength);
-			for (size_t i = 0; i < leftLength; ++i) {
+			for (int i = 0; i < leftLength; ++i) {
 				output[i] = left[i] ^ right[i];
 			}
 			lua.retString(output, leftLength);
@@ -125,12 +125,10 @@ hexlify(lua_State* L)
 		const char* input = lua.getString(1, &inputLength);
 		if (input) {
 			char* output = KLBNEWA(char, inputLength * 2 + 1);
-			size_t outputLength = 0;
 			for (size_t i = 0; i < inputLength; ++i) {
 				sprintf(output + i * 2, "%02x", static_cast<unsigned char>(input[i]));
 			}
-			outputLength = inputLength * 2;
-			lua.retString(output, outputLength);
+			lua.retString(output, inputLength * 2);
 			KLBDELETEA(output);
 		} else {
 			lua.retBool(false);
@@ -174,8 +172,8 @@ CKLBLuaLibCONV::jsonfile2lua(lua_State * L)
 	IReadStream * pStream;
 
 	IPlatformRequest& pltf = CPFInterface::getInstance().platform();
-	const u32 allowedEncryptionFormats = 0x0e;
-	pStream = pltf.openReadStream(asset, pltf.useEncryption(), allowedEncryptionFormats);
+	pStream = pltf.openReadStream(asset, pltf.useEncryption(), 0x0e);
+
 	if(!pStream || pStream->getStatus() != IReadStream::NORMAL) {
 		delete pStream;
 		lua.retNil();

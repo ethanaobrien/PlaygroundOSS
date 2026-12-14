@@ -38,7 +38,7 @@ private:
 	void releaseStrokeTexture();
 	void prepareStrokeTexture(
 		float width, float* u, float* upperV, float* lowerV);
-	void build(u32 color, bool close, float width, bool antialias);
+	void build(u32 color, float width, bool close, bool antialias);
 
 public:
 	static CKLBUIPolyline2* create(
@@ -60,7 +60,6 @@ private:
 	float					m_textureUScale;
 	float					m_textureVScale;
 	float					m_textureVOffset;
-	float					m_textureCoverageScale;
 	CTexture*				m_strokeTexture;
 	CTextureUsage*			m_strokeTextureUsage;
 	CKLBDynSprite*		m_pMesh;

@@ -33,8 +33,8 @@ public:
 	virtual int commandScript(CLuaState& lua);
 	virtual void execute(u32 deltaT);
 	virtual void die();
-	virtual BaseRealDataProducer* getDataSource() { return m_dataSource; }
-	virtual void setSubscription(bool subscribe, DataSourceSubscription* subscription);
+	virtual BaseRealDataProducer* getRecords() { return m_dataSource; }
+	virtual void onLink(bool subscribe, IDataConsumer* subscription);
 
 	// Reported to the script callback, so the values are part of the Lua API.
 	enum DataEvent {
@@ -44,12 +44,12 @@ public:
 	};
 
 private:
-	bool init(const char* callback, const char* keyFieldName);
+	bool initCore(const char* callback, const char* keyFieldName);
 	// Loads a data source named by scheme. Local schemes are read and parsed
 	// immediately; "http://" starts an asynchronous request whose records are
 	// appended by execute(). Returns true only when records were added here.
-	bool addData(const char* url, s64 beforeRecordID);
-	s32 addJSON(const u8* source, size_t sourceLength, s64 beforeRecordID);
+	bool createQuery(const char* url, s64 beforeRecordID);
+	s32 insertRecords(const u8* source, size_t sourceLength, s64 beforeRecordID);
 
 	enum UserValueType {
 		USER_VALUE_NIL		= 0,
@@ -72,7 +72,7 @@ private:
 	};
 
 	UserValue					m_userValues[5];
-	DataSourceSubscription*		m_subscription;
+	IDataConsumer*		m_subscription;
 	CKLBHTTPInterface*			m_request;
 	BaseRealDataProducer*		m_dataSource;
 	u32							m_callbackEvent;

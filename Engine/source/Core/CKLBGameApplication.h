@@ -109,9 +109,9 @@ protected:
 	bool	initLocalSystem		(CKLBAssetManager& mgrAsset);
 	virtual 
 	void	localFinish			();
-	void	dumpScene			(CKLBNode* node);
+	void	dumpPriority			(CKLBNode* node);
 	void	resumeUITasks		(CKLBNode* node);
-	void	resumeTextInputTasks	(CKLBNode* node);
+	void	reCreateFont	(CKLBNode* node);
 	void	allocateCallbackMutex	();
 	void	releaseCallbackMutex	();
 	void	lockCallbackMutex		();

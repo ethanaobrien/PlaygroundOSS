@@ -22,6 +22,6 @@
 #define iOSFileLocation_h
 
 #define PATH_EXTERN     "/Library/Application Support/"
-#define PATH_INSTALL    "/"
+#define PATH_INSTALL    "/ProjectResources/"
 
 #endif

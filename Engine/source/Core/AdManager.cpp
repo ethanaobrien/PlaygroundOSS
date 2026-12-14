@@ -116,16 +116,18 @@ CKLBAdManager::getClassID()
 bool
 CKLBAdManager::initScript(CLuaState& lua)
 {
-	m_callbackSuccess = CKLBUtility::copyString(lua.getString(1));
-	m_callbackFailure = CKLBUtility::copyString(lua.getString(2));
+	for(u32 index = 0, arg = 1; index < 2; ++index, ++arg) {
+		m_callbacks[index] = CKLBUtility::copyString(lua.getString(arg));
+	}
 	return regist(NULL, P_NORMAL);
 }
 
 void
 CKLBAdManager::die()
 {
-	KLBDELETEA(m_callbackSuccess);
-	KLBDELETEA(m_callbackFailure);
+	for(u32 index = 0; index < 2; ++index) {
+		KLBDELETEA(m_callbacks[index]);
+	}
 }
 
 void
@@ -137,7 +139,7 @@ CKLBAdManager::execute(u32 /*deltaT*/)
 
 		klb_assertNull((u32)result->command < 2,
 			"CKLBAdManager : Invalid Callback index");
-		const char* callback = (&m_callbackSuccess)[result->command];
+		const char* callback = m_callbacks[result->command];
 		CKLBScriptEnv::getInstance().call_adReward(
 			callback, result->parameter, result->message);
 		KLBDELETE(result);

@@ -18,21 +18,21 @@
 
 #include "CKLBTexturePacker.h"
 
-int s_verticalBlurSums[3000];
+int sumVX[3000];
 u32 s_documentCount = 0;
 u8* s_outlineBuffer = NULL;
 u32 s_outlineBufferSize = 0;
 
-class DocumentLifetimeRelease {
-public:
-	~DocumentLifetimeRelease() {
-		if (--s_documentCount == 0) {
-			delete[] s_outlineBuffer;
-			s_outlineBuffer = NULL;
-			s_outlineBufferSize = 0;
-		}
-	}
-};
+
+
+
+
+
+
+
+
+
+
 
 static u32 convertARGB32_RGBA8(u32 argb) {
 	u32 dst;
@@ -324,7 +324,7 @@ void RenderContext::fillRect(s32 x0, s32 y0, s32 x1, s32 y1, u32 color, bool for
 	}
 }
 
-struct VDocClipContext {
+struct RectSurface {
 	u32 outcode[5];
 	int left;
 	int top;
@@ -334,22 +334,21 @@ struct VDocClipContext {
 	int stride;
 };
 
-void VDocHorizontalBlur(u8* source, u8* destination, int width, int stride,
+void blurDrawH(u8* source, u8* destination, int width, int stride,
 					   int height, u32 blur) {
 	const int radius = blur >> 6;
 	const int fraction = blur & 0x3f;
 	const int diameter = radius * 2;
 	const int rewind = diameter + 1;
 	const int rewindOffset = -rewind;
-	const int fractionalRewindOffset = -(radius + 1) * 2;
+	const int fractionalRewindOffset = -(rewind + 1);
 	const int normalization = 0x800000 / (int)(blur * 2 + 0x40);
 	const int rowEnd = height + 4;
-	if (rowEnd < -3) {
-		return;
-	}
 
-	int row = -4;
-	do {
+
+
+
+	for (int row = -4; row < rowEnd; ++row) {
 		const int rowOffset = row * stride - radius;
 		const u8* input = source + rowOffset;
 		u8* output = destination + rowOffset;
@@ -403,98 +402,85 @@ void VDocHorizontalBlur(u8* source, u8* destination, int width, int stride,
 				sum -= *input++;
 			}
 		}
-		++row;
-	} while (row != rowEnd);
+
+	}
+
 }
 
-void VDocVerticalBlur(u8* source, u8* destination, int width, int stride,
-					 int height, u32 blur) {
+void blurDrawV(u8* source, u8* destination, int width, int stride, int height, u32 blur) {
 	const u32 radius = blur >> 6;
 	const u32 fraction = blur & 0x3f;
-	const u32 margin = radius + (fraction != 0);
+	const u32 partialRow = fraction ? 1 : 0;
+	const int border = radius * 2 + partialRow * 2;
 	const int normalization = 0x800000 / (int)(blur * 2 + 0x40);
-	const int columnCount = width + margin * 2;
+	const int columnCount = width + border;
 	klb_assertNull(columnCount < 3000, "LABEL LARGER THAN 2 KB");
 
 	if (columnCount >= 0) {
-		memset(s_verticalBlurSums, 0,
-			   (size_t)columnCount * sizeof(s_verticalBlurSums[0]));
+		memset(sumVX, 0,
+			   (size_t)columnCount * sizeof(sumVX[0]));
 	}
 
-	const int firstRow = -(int)margin;
+	const int firstRow = -(int)(radius + partialRow);
 	for (int row = firstRow; row < 0; ++row) {
-		const int rowOffset = row * stride - margin;
-		const u8* input = source + rowOffset;
-		int* sum = s_verticalBlurSums;
+		const int rowOffset = row * stride + firstRow;
+		int* sum = sumVX;
 		const int* const sumEnd = sum + columnCount;
+		const u8* input = source + rowOffset;
 		while (sum < sumEnd) {
 			*sum++ += *input++;
 		}
 	}
 	const int firstFollowingRow = ((int)radius + 1) * stride;
 	const int firstIncludedRow = -(int)radius * stride;
-	const int fractionalLeadingRow = -(int)(radius + 1) * stride;
+	const int fractionalLeadingRow = firstIncludedRow - stride;
 	int row = firstRow;
-	while (row < height + (int)margin) {
-		const int rowOffset = row * stride - margin;
-		const u8* input = source + rowOffset;
-		u8* output = destination + rowOffset;
-		const int outputWidth = width - 2 * firstRow;
+	while (row < height - firstRow) {
+		const int rowOffset = row * stride + firstRow;
+		int* sum;
+		u8* out;
+		const u8* input;
+		sum = sumVX;
+		input = source + rowOffset;
+		out = destination + rowOffset;
+		u8* const outEnd = out + (width - 2 * firstRow);
 		if (fraction != 0) {
 			if (row < 0) {
-				u8* out = output;
-				int* sum = s_verticalBlurSums;
-				const u8* const outEnd = out + outputWidth;
-				for (; out < outEnd; ++out, ++sum, ++input) {
-					const u32 edge = ((u32)input[firstFollowingRow] * fraction) >> 6;
-					*out = (u8)(((*sum + edge) * normalization) >> 17);
+				for (; out < outEnd; ++sum, ++input) {
+					const u32 edge = (u32)input[firstFollowingRow] * fraction;
+					*out++ = (u8)(((*sum + (edge >> 6)) * normalization) >> 17);
 					*sum += input[firstFollowingRow];
 				}
-			} else if (row < height) {
-				u8* out = output;
-				int* sum = s_verticalBlurSums;
-				const u8* const outEnd = out + outputWidth;
+			} else if (row >= height) {
 				for (; out < outEnd; ++input) {
 					const u32 edge =
-						((u32)(input[fractionalLeadingRow] + input[firstFollowingRow]) * fraction) >> 6;
-					*out++ = (u8)(((*sum + edge) * normalization) >> 17);
-					*sum++ += (u32)input[firstFollowingRow] - (u32)input[firstIncludedRow];
+						(u32)input[fractionalLeadingRow] * fraction;
+					*out++ = (u8)(((*sum + (edge >> 6)) * normalization) >> 17);
+					*sum++ -= input[firstIncludedRow];
 				}
 			} else {
-				u8* out = output;
-				int* sum = s_verticalBlurSums;
-				const u8* const outEnd = out + outputWidth;
 				for (; out < outEnd; ++input) {
 					const u32 edge =
-						((u32)input[fractionalLeadingRow] * fraction) >> 6;
-					*out++ = (u8)(((*sum + edge) * normalization) >> 17);
-					*sum++ -= input[firstIncludedRow];
+						(u32)(input[firstFollowingRow] + input[fractionalLeadingRow]) * fraction;
+					*out++ = (u8)(((*sum + (edge >> 6)) * normalization) >> 17);
+					*sum++ += (u32)input[firstFollowingRow] - (u32)input[firstIncludedRow];
 				}
 			}
 		} else {
 			if (row < 0) {
-				u8* out = output;
-				int* sum = s_verticalBlurSums;
-				const u8* const outEnd = out + outputWidth;
-				for (; out < outEnd; ++out, ++sum, ++input) {
-					*out = (u8)((*sum * normalization) >> 17);
+				for (; out < outEnd; ++sum, ++input) {
+					*out++ = (u8)((*sum * normalization) >> 17);
 					*sum += input[firstFollowingRow];
 				}
-			} else if (row < height) {
-				u8* out = output;
-				int* sum = s_verticalBlurSums;
-				const u8* const outEnd = out + outputWidth;
-				for (; out < outEnd; ++input) {
-					*out++ = (u8)((*sum * normalization) >> 17);
-					*sum++ += (u32)input[firstFollowingRow] - (u32)input[firstIncludedRow];
-				}
-			} else {
-				u8* out = output;
-				int* sum = s_verticalBlurSums;
-				const u8* const outEnd = out + outputWidth;
+			} else if (row >= height) {
 				while (out < outEnd) {
 					*out++ = (u8)((*sum * normalization) >> 17);
 					*sum++ -= input[firstIncludedRow];
+				}
+			} else {
+				for (; out < outEnd; ++input) {
+					*out++ = (u8)((*sum * normalization) >> 17);
+					*sum++ += (u32)input[firstFollowingRow] - (u32)input[firstIncludedRow];
 				}
 			}
 		}
@@ -512,9 +498,23 @@ void VDocVerticalBlur(u8* source, u8* destination, int width, int stride,
 
 
 
-void VDocIntersectClip(VDocClipContext* base,
-					  const VDocClipContext* clip,
-					  VDocClipContext* result) {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+void VDocIntersectClip(RectSurface* base,
+					  const RectSurface* clip,
+					  RectSurface* result) {
 	const int clipLeft = clip->left;
 	const int clipTop = clip->top;
 	const int clipRight = clip->right;
@@ -574,7 +574,7 @@ union VDocPixel {
 			+ ((l) - alphaMask->left);											\
 	}
 
-static u32 VDocClassifyPoint(const VDocClipContext* clip, int x, int y) {
+static inline u32 VDocClassifyPoint(const RectSurface* clip, int x, int y) {
 	u32 code = clip->outcode[0];
 	if (x < clip->left) {
 		code |= clip->outcode[1];
@@ -589,8 +589,8 @@ static u32 VDocClassifyPoint(const VDocClipContext* clip, int x, int y) {
 	return code;
 }
 
-void VDocFillClipMargins(VDocClipContext* covered, u32 color,
-						 VDocClipContext* alphaMask, u8* destination,
+void VDocFillClipMargins(RectSurface* covered, u32 color,
+						 RectSurface* alphaMask, u8* destination,
 						 int destinationStride) {
 	const u32 startCode = VDocClassifyPoint(alphaMask, covered->left, covered->top);
 	const u32 endCode = VDocClassifyPoint(alphaMask, covered->right, covered->bottom);
@@ -696,9 +696,9 @@ void VDocFillClipMargins(VDocClipContext* covered, u32 color,
 	}
 }
 
-static void VDocIntersectCompositeClip(VDocClipContext* base,
-									  const VDocClipContext* clip,
-									  VDocClipContext* result) {
+static void VDocIntersectCompositeClip(RectSurface* base,
+									  const RectSurface* clip,
+									  RectSurface* result) {
 	const int clipLeft = clip->left;
 	const int clipTop = clip->top;
 	const int clipRight = clip->right;
@@ -706,19 +706,19 @@ static void VDocIntersectCompositeClip(VDocClipContext* base,
 	const int baseLeft = base->left;
 	const int baseTop = base->top;
 
-	int left = (clipLeft >= baseLeft) ? clipLeft : baseLeft;
-	int top = (clipTop >= baseTop) ? clipTop : baseTop;
-
+	int left, top, right, bottom;
+	left = (clipLeft >= baseLeft) ? clipLeft : baseLeft;
+	top = (clipTop >= baseTop) ? clipTop : baseTop;
 	const int baseRight = base->right;
-	int right = (clipRight <= baseRight) ? clipRight : baseRight;
+	right = (clipRight <= baseRight) ? clipRight : baseRight;
 	const int baseBottom = base->bottom;
-	int bottom = (clipBottom <= baseBottom) ? clipBottom : baseBottom;
-
-	const bool empty = (right < left) || (bottom < top);
-	top = empty ? baseTop : top;
-	right = empty ? baseLeft : right;
-	bottom = empty ? baseTop : bottom;
-	left = empty ? baseLeft : left;
+	bottom = (clipBottom <= baseBottom) ? clipBottom : baseBottom;
+	if ((right < left) || (bottom < top)) {
+		left = baseLeft;
+		top = baseTop;
+		right = baseLeft;
+		bottom = baseTop;
+	}
 
 	if (!result) {
 		result = base;
@@ -727,16 +727,13 @@ static void VDocIntersectCompositeClip(VDocClipContext* base,
 	result->top = top;
 	result->right = right;
 	result->bottom = bottom;
-	int offset = left - baseLeft;
-	const int stride = base->stride;
-	offset += (top - baseTop) * stride;
-	result->pixels = &base->pixels[offset];
-	result->stride = stride;
+	result->pixels = &base->pixels[(left - baseLeft) + base->stride * (top - baseTop)];
+	result->stride = base->stride;
 }
 
-void VDocCompositeAlphaLayers(VDocClipContext* destination,
-							  VDocClipContext* body,
-							  VDocClipContext* shadow,
+void compositing(RectSurface* destination,
+							  RectSurface* body,
+							  RectSurface* shadow,
 							  u32 bodyColor,
 							  u32 shadowColor) {
 	const u8 bodyBlue = bodyColor & 0xff;
@@ -753,26 +750,35 @@ void VDocCompositeAlphaLayers(VDocClipContext* destination,
 	VDocIntersectCompositeClip(body, destination, NULL);
 	VDocIntersectCompositeClip(shadow, destination, NULL);
 
-	VDocClipContext bodyOverlap = { { 0, 1, 2, 4, 8 } };
-	VDocClipContext shadowOverlap = { { 0, 1, 2, 4, 8 } };
+	RectSurface bodyOverlap;
+	RectSurface shadowOverlap;
+	bodyOverlap.outcode[0] = 0;
+	bodyOverlap.outcode[1] = 1;
+	bodyOverlap.outcode[2] = 2;
+	bodyOverlap.outcode[3] = 4;
+	bodyOverlap.outcode[4] = 8;
+	shadowOverlap.outcode[0] = 0;
+	shadowOverlap.outcode[1] = 1;
+	shadowOverlap.outcode[2] = 2;
+	shadowOverlap.outcode[3] = 4;
+	shadowOverlap.outcode[4] = 8;
 	VDocIntersectCompositeClip(body, shadow, &bodyOverlap);
 	VDocIntersectCompositeClip(shadow, body, &shadowOverlap);
 
-	const int overlapWidth = bodyOverlap.right - bodyOverlap.left;
 	const int overlapHeight = bodyOverlap.bottom - bodyOverlap.top;
 	const int bodySpan = overlapHeight * bodyOverlap.stride;
-	u8* output = destination->pixels
-			   + (bodyOverlap.top * destination->stride + bodyOverlap.left * 4);
-
 	const u8* bodyRow = bodyOverlap.pixels;
 	const u8* shadowRow = shadowOverlap.pixels;
 	const u8* const bodyEnd = bodyRow + bodySpan;
+	u8* output = destination->pixels
+			   + (bodyOverlap.left * 4 + bodyOverlap.top * destination->stride);
+
 
 	while (bodyRow < bodyEnd) {
 		const u8* bodyPixel = bodyRow;
 		const u8* shadowPixel = shadowRow;
 		u8* outputPixel = output;
-		const u8* const bodyRowEnd = bodyPixel + overlapWidth;
+		const u8* const bodyRowEnd = bodyPixel + (bodyOverlap.right - bodyOverlap.left);
 		while (bodyPixel < bodyRowEnd) {
 			const u8 bodyCoverage = *bodyPixel++;
 			const u8 shadowCoverage = *shadowPixel++;
@@ -826,14 +832,14 @@ void VDocRasterizeGlyphShadow(RenderContext* context,
 	const int blurMargin = (int)((blurAmount + 0x3f) >> 6);
 	const int paddedStride = width + 8;
 	const int alphaPlaneSize = (height + 8) * paddedStride;
-	const int allocationSize = alphaPlaneSize + 0x20 + width * 4;
+	const int allocationSize = alphaPlaneSize + paddedStride * 4;
 
 	u8* shadowAllocation = new u8[allocationSize];
 	u8* blurAllocation = new u8[allocationSize];
-	const int clearOffset = width * 2 + 0x10;
+	const int clearOffset = paddedStride * 2;
 	u8* shadowClearStart = shadowAllocation + clearOffset;
 	u8* blurClearStart = blurAllocation + clearOffset;
-	const int coverageOffset = width * 4 + 0x24;
+	const int coverageOffset = paddedStride * 4 + 4;
 	u8* shadowCoverage = shadowClearStart + coverageOffset;
 	u8* blurCoverage = blurClearStart + coverageOffset;
 	memset(shadowClearStart, 0, alphaPlaneSize);
@@ -855,9 +861,9 @@ void VDocRasterizeGlyphShadow(RenderContext* context,
 
 		if (blurPasses != 0) {
 			do {
-				VDocHorizontalBlur(shadowCoverage, blurCoverage, width,
+				blurDrawH(shadowCoverage, blurCoverage, width,
 								   paddedStride, height, blurAmount);
-				VDocVerticalBlur(blurCoverage, shadowCoverage, width,
+				blurDrawV(blurCoverage, shadowCoverage, width,
 								 paddedStride, height, blurAmount);
 				--blurPasses;
 			} while (blurPasses != 0);
@@ -865,9 +871,9 @@ void VDocRasterizeGlyphShadow(RenderContext* context,
 		bodyCoverage = bodyClearStart + coverageOffset;
 	}
 
-	VDocClipContext destinationContext;
-	VDocClipContext shadowContext;
-	VDocClipContext bodyContext;
+	RectSurface destinationContext;
+	RectSurface shadowContext;
+	RectSurface bodyContext;
 	destinationContext.outcode[0] = 0;
 	destinationContext.outcode[1] = 1;
 	destinationContext.outcode[2] = 2;
@@ -882,14 +888,14 @@ void VDocRasterizeGlyphShadow(RenderContext* context,
 	const int originY = y - ascent - context->offsetY;
 	const int adjustedShadowX = shadowOffsetX - blurMargin;
 	const int adjustedShadowY = shadowOffsetY - blurMargin;
-	const int positiveShadowX =
-		(adjustedShadowX < 0) ? 0 : adjustedShadowX;
-	const int positiveShadowY =
-		(adjustedShadowY < 0) ? 0 : adjustedShadowY;
-	const int bodyCompensationX =
-		(adjustedShadowX < 0) ? -adjustedShadowX : 0;
-	const int bodyCompensationY =
-		(adjustedShadowY < 0) ? -adjustedShadowY : 0;
+	int positiveShadowX = adjustedShadowX, bodyCompensationX = 0;
+	if (adjustedShadowX < 0) {
+		bodyCompensationX = -adjustedShadowX; positiveShadowX = 0;
+	}
+	int positiveShadowY = adjustedShadowY, bodyCompensationY = 0;
+	if (adjustedShadowY < 0) {
+		bodyCompensationY = -adjustedShadowY; positiveShadowY = 0;
+	}
 
 	shadowContext.outcode[0] = 0;
 	shadowContext.outcode[1] = 1;
@@ -920,7 +926,7 @@ void VDocRasterizeGlyphShadow(RenderContext* context,
 		shadowContext.pixels =
 			shadowCoverage + (-blurMargin * paddedStride - blurMargin);
 		shadowContext.stride = paddedStride;
-		VDocCompositeAlphaLayers(&destinationContext, &bodyContext,
+		compositing(&destinationContext, &bodyContext,
 								 &shadowContext, bodyColor, shadowColor);
 	}
 
@@ -1232,12 +1238,6 @@ void RenderContext::drawText(s32 x, s32 y, char* string, u32 color, void* font, 
 
 
 
-
-
-
-
-
-
 void RenderContext::drawImage(s32 x , s32 y , SDrawCommand* pCommand  , u8 alpha) {
 	CKLBImageAsset* pImg = (CKLBImageAsset*)pCommand->ptr;
 
@@ -1345,14 +1345,14 @@ void RenderContext::drawImage(s32 x , s32 y , SDrawCommand* pCommand  , u8 alpha
 }
 
 u8* CKLBNodeVirtualDocument::ensureOutlineBuffer(u32 /*commandIndex*/, u32 requiredSize) {
-	u8* buffer = s_outlineBuffer;
+	// Shared scratch buffer for the outline pass: grown on demand, never shrunk.
 	if (s_outlineBufferSize < requiredSize) {
-		delete[] buffer;
-		buffer = new u8[requiredSize];
-		s_outlineBuffer = buffer;
+		delete[] s_outlineBuffer;
+		s_outlineBuffer = new u8[requiredSize];
 		s_outlineBufferSize = requiredSize;
 	}
-	return buffer;
+
+	return s_outlineBuffer;
 }
 
 void CKLBNodeVirtualDocument::mergeOutlineRows(const u8* source, s32 sourceStride, u8* destination, s32 destinationStride, u32 width, u32 height) {
@@ -1376,15 +1376,13 @@ void CKLBNodeVirtualDocument::mergeOutlineRows(const u8* source, s32 sourceStrid
 }
 
 void CKLBNodeVirtualDocument::copyOutlineRows(const void* source, void* destination, u32 height, u32 width, s32 sourceStride, s32 destinationStride) {
-	const u64 sourceSpan = (u32)(sourceStride * height);
-	if (sourceSpan != 0) {
-		u64 sourceOffset = 0;
-		u8* destinationRow = (u8*)destination;
-		do {
-			memcpy(destinationRow, (const u8*)source + sourceOffset, width * 4);
-			destinationRow += destinationStride;
-			sourceOffset += sourceStride;
-		} while (sourceSpan != sourceOffset);
+	const u8* sourceRow = (const u8*)source;
+	const u8* sourceEnd = sourceRow + (u32)(sourceStride * height);
+	u8* destinationRow = (u8*)destination;
+	while (sourceRow != sourceEnd) {
+		memcpy(destinationRow, sourceRow, width * 4);
+		sourceRow += sourceStride;
+		destinationRow += destinationStride;
 	}
 }
 
@@ -1517,50 +1515,51 @@ void CKLBNodeVirtualDocument::applyTextOutline(u32 commandIndex, u32 directions,
 
 
 
-void VDocApplyTextOutlineAlternate(u32 /*commandIndex*/, s32 strength, void* destination, s32 width, s32 height, s32 destinationStride) {
+
+
+void VDocApplyTextOutlineAlternate(u32 commandIndex, s32 strength, void* destination, s32 width, s32 height, s32 destinationStride) {
 	if (strength == 0) {
 		return;
 	}
 
 	const u32 rowBytes = (u32)(width * 4);
 	const s32 copyBytes = width * 4 - 3;
-	u8* scratch = s_outlineBuffer;
-	if (s_outlineBufferSize < rowBytes) {
-		delete[] scratch;
-		scratch = new u8[rowBytes];
-		s_outlineBuffer = scratch;
-		s_outlineBufferSize = rowBytes;
-	}
+	u8* destinationAlpha = (u8*)destination + 3;
+	u8* scratch = CKLBNodeVirtualDocument::ensureOutlineBuffer(commandIndex, rowBytes);
 
 	if (!scratch) {
 		return;
 	}
-	const u32 destinationSpan = (u32)(height * destinationStride);
-	u8* destinationAlpha = (u8*)destination + 3;
-	u8* const destinationEnd = (u8*)destination + destinationSpan;
-	while (destinationAlpha < destinationEnd) {
-		memcpy(scratch, destinationAlpha, copyBytes);
+	if (strength != 0) {
+		const u32 destinationSpan = (u32)(height * destinationStride);
+		u8* const destinationEnd = (u8*)destination + destinationSpan;
+		while (destinationAlpha < destinationEnd) {
+			memcpy(scratch, destinationAlpha, copyBytes);
 
-		u32 alpha =
-			(((u32)scratch[4] * strength) >> 9) + (u32)destinationAlpha[0];
-		u8 result;
-		if ((alpha & 0xff00) > 0xff) {
-			result = 0xff;
-		} else {
-			result = (u8)alpha;
-		}
-		destinationAlpha[0] = result;
+			const u8* previousPixel;
+			const u8* scratchPixel;
+			const u8* nextPixel;
+			previousPixel = scratch;
+			nextPixel = scratch + 8;
+			scratchPixel = scratch + 4;
+			const u8 firstAlpha = destinationAlpha[0];
+			const u8 rightAlpha = scratch[4];
+			u32 alpha = (((u32)rightAlpha * strength) >> 9) + firstAlpha;
+			u8 result;
+			if ((alpha & 0xff00) > 0xff) {
+				result = 0xff;
+			} else {
+				result = (u8)alpha;
+			}
+			destinationAlpha[0] = result;
 
-		const u8* scratchPixel = scratch + 4;
-		const u8* const finalScratchPixel = scratch + (rowBytes - 4);
-		u8* destinationPixel = destinationAlpha + 4;
-		if (4 < rowBytes - 4) {
-			do {
-				const u32 neighbourAlpha =
-					(u32)scratchPixel[4] + scratchPixel[-4];
-				alpha =
-					((neighbourAlpha * strength) >> 9)
-				  + (u32)*scratchPixel;
+			const u8* const finalScratchPixel = scratch + (rowBytes - 4);
+			u8* destinationPixel = destinationAlpha + 4;
+			while (scratchPixel < finalScratchPixel) {
+				const u8 nextAlpha = *nextPixel;
+				const u8 previousAlpha = *previousPixel;
+				const u8 centreAlpha = *scratchPixel;
+				alpha = ((((u32)nextAlpha + previousAlpha) * strength) >> 9) + centreAlpha;
 				if ((alpha & 0xff00) > 0xff) {
 					result = 0xff;
 				} else {
@@ -1568,21 +1567,23 @@ void VDocApplyTextOutlineAlternate(u32 /*commandIndex*/, s32 strength, void* des
 				}
 				*destinationPixel = result;
 				destinationPixel += 4;
-				scratchPixel += 4;
-			} while (scratchPixel < finalScratchPixel);
-		}
+				previousPixel = scratchPixel;
+				scratchPixel = nextPixel;
+				nextPixel += 4;
+			}
 
-		alpha =
-			(((u32)scratchPixel[-4] * strength) >> 9)
-		  + (u32)*scratchPixel;
-		if ((alpha & 0xff00) > 0xff) {
-			result = 0xff;
-		} else {
-			result = (u8)alpha;
-		}
-		*destinationPixel = result;
+			const u8 previousAlpha = *previousPixel;
+			const u8 lastAlpha = *scratchPixel;
+			alpha = (((u32)previousAlpha * strength) >> 9) + lastAlpha;
+			if ((alpha & 0xff00) > 0xff) {
+				result = 0xff;
+			} else {
+				result = (u8)alpha;
+			}
+			*destinationPixel = result;
 
-		destinationAlpha += destinationStride;
+			destinationAlpha += destinationStride;
+		}
 	}
 }
 
@@ -1600,16 +1601,16 @@ void VDocApplyTextOutlineAlternate(u32 /*commandIndex*/, s32 strength, void* des
 
 
 
-CKLBNodeVirtualDocument::CKLBNodeVirtualDocument(u32 texturePackerIndex) {
-	m_listHead = NULL;
-	m_fontScaleX = 1.0f;
-	m_fontScaleY = 1.0f;
-	m_posX = 0;
-	m_posY = 0;
-	m_commandArray = NULL;
-	m_commandMaxCount = 0;
-	m_CurrentCommand = 0;
-	s_documentCount++;
+CKLBNodeVirtualDocument::CKLBNodeVirtualDocument(u32 texturePackerIndex)
+:m_listHead		(NULL)
+,m_fontScaleX		(1.0f)
+,m_fontScaleY		(1.0f)
+,m_posX				(0)
+,m_posY				(0)
+,m_commandArray		(NULL)
+,m_commandMaxCount	(0)
+,m_CurrentCommand	(0)
+{
 	m_bgColor = 0;
 	m_documentWidth = 0;
 	m_documentHeight = 0;
@@ -1635,17 +1636,16 @@ CKLBNodeVirtualDocument::CKLBNodeVirtualDocument(u32 texturePackerIndex) {
 	m_marqueeStopped = true;
 	m_useNativeFont = false;
 	m_nativeFontSize = 3;
-	m_deleteRender = false; // Force own management of sprite on destruction.
-	m_drawarea[0].tile = NULL;
-	m_drawarea[0].softwareBufTile = NULL;
 	m_isVertical = false;
 	m_bScroll = false;
 	m_fitEnabled = false;
 	m_fitModeExtended = false;
-	m_drawarea[0].surf_handle = NULL_IDX;
-	m_drawarea[1].tile = NULL;
-	m_drawarea[1].softwareBufTile = NULL;
-	m_drawarea[1].surf_handle = NULL_IDX;
+	m_deleteRender = false; // Force own management of sprite on destruction.
+	for(int i = 0; i < 2; i++) {
+		m_drawarea[i].tile = NULL;
+		m_drawarea[i].softwareBufTile = NULL;
+		m_drawarea[i].surf_handle = NULL_IDX;
+	}
 	/*
 	m_softwareBufferTile[0] = NULL;
 	m_softwareBufferTile[1] = NULL;
@@ -1668,8 +1668,8 @@ inline TexturePacker& CKLBNodeVirtualDocument::texturePacker() {
 	return TexturePacker::getInstance(static_cast<u8>(m_texturePackerIndex));
 }
 
+
 CKLBNodeVirtualDocument::~CKLBNodeVirtualDocument() {
-	DocumentLifetimeRelease releaseDocumentLifetime;
 	clearRessources();
 	clearFontResources();
 	clearRenderResources();
@@ -1744,26 +1744,26 @@ void CKLBNodeVirtualDocument::clearRessources() {
 	m_listPrev = this;
 
 	if (listBecomesEmpty) {
-		if (m_drawarea[0].surf_handle != NULL_IDX) {
-			packer.releaseSurface(m_drawarea[0].surf_handle);
+		for (int i = 0; i < 2; i++) {
+			if (m_drawarea[i].surf_handle != NULL_IDX) {
+				packer.releaseSurface(m_drawarea[i].surf_handle);
+			}
 		}
-		if (m_drawarea[1].surf_handle != NULL_IDX) {
-			packer.releaseSurface(m_drawarea[1].surf_handle);
-		}
+
 	} else {
 		klb_assertNull(newOwner, "Should never be null here");
-		if (m_drawarea[0].surf_handle != NULL_IDX) {
-			packer.setSurfaceOwner(m_drawarea[0].surf_handle, newOwner);
+		for (int i = 0; i < 2; i++) {
+			if (m_drawarea[i].surf_handle != NULL_IDX) {
+				packer.setSurfaceOwner(m_drawarea[i].surf_handle, newOwner);
+			}
 		}
-		if (m_drawarea[1].surf_handle != NULL_IDX) {
-			packer.setSurfaceOwner(m_drawarea[1].surf_handle, newOwner);
-		}
+
 	}
 
-	m_drawarea[0].surf_handle = NULL_IDX;
-	m_drawarea[0].softwareBufTile = NULL;
-	m_drawarea[1].surf_handle = NULL_IDX;
-	m_drawarea[1].softwareBufTile = NULL;
+	for (int i = 0; i < 2; i++) {
+		m_drawarea[i].surf_handle = NULL_IDX;
+		m_drawarea[i].softwareBufTile = NULL;
+	}
 }
 
 void CKLBNodeVirtualDocument::docTextureRelease(void* ctx) {
@@ -1798,62 +1798,62 @@ void CKLBNodeVirtualDocument::docTextureCompaction(void* ctx, TexturePacker::Sur
 	TexturePacker& packer = owner->texturePacker();
 	CKLBNodeVirtualDocument* first = document;
 	do {
-		bool second = false;
-		u32 index = 0;
-		if (document->m_drawarea[0].surf_handle != (u16)oldsurface) {
-			second = true;
-			index = 1;
-			if (document->m_drawarea[1].surf_handle != (u16)oldsurface) {
-				document = document->m_listNext;
-				continue;
+		for (int i = 0; i < 2; i++) {
+			if (document->m_drawarea[i].surf_handle == oldsurface) {
+				VDOCDRAW* pDraw = &document->m_drawarea[i];
+				pDraw->surf_handle = newSurface;
+
+				float u0;
+				float v0;
+				float u1;
+				float v1;
+				float stepU;
+				float stepV;
+				u32* softwareBuffer;
+
+				packer.getSurfaceInfo(newSurface, softwareBuffer,
+									  u0, v0, u1, v1, stepU, stepV);
+
+				klb_assertNull(softwareBuffer == pDraw->softwareBufTile,
+							   "Consistency of the buffer cannot be taken. ");
+
+				pDraw->leftU = u0;
+				pDraw->upV = v0;
+				pDraw->rightU = u1;
+				pDraw->bottomV = v1;
+				pDraw->stepU = stepU;
+				pDraw->stepV = stepV;
+
+				if (pDraw->tile) {
+					pDraw->tile->m_pTexture = packer.getTextureUsage(newSurface);
+				}
+
+				document->updateDynSprites(i);
+				break;
 			}
 		}
 
-		VDOCDRAW& draw = document->m_drawarea[index];
-		draw.surf_handle = newSurface;
-		float u0;
-		float v0;
-		float u1;
-		float v1;
-		float stepU;
-		float stepV;
-		u32* softwareBuffer;
-		packer.getSurfaceInfo(newSurface, softwareBuffer,
-						  u0, v0, u1, v1, stepU, stepV);
-		klb_assertNull(softwareBuffer == draw.softwareBufTile,
-					   "Consistency of the buffer cannot be taken. ");
-
-		draw.leftU = u0;
-		draw.upV = v0;
-		draw.rightU = u1;
-		draw.bottomV = v1;
-		draw.stepU = stepU;
-		draw.stepV = stepV;
-		if (draw.tile) {
-			draw.tile->m_pTexture = packer.getTextureUsage(newSurface);
-		}
-		document->updateDynSprites(second);
 		document = document->m_listNext;
 	} while (document != first);
 }
 
-void CKLBNodeVirtualDocument::setMarqueeActive(bool active, s32 width, bool loop) {
+void CKLBNodeVirtualDocument::setWorkAsMarquee(bool active, s32 width, bool loop) {
 	m_marqueeActive = active;
 	m_marqueeState = active ? 0 : -1;
 	m_marqueeFlag = loop;
 	m_marqueeV = width;
-	m_marqueeStopped = !active;
+	m_marqueeStopped = !m_marqueeActive;
 }
 
-void CKLBNodeVirtualDocument::setMarqueePos(s16 position) {
+void CKLBNodeVirtualDocument::setMarqueeScrollLength(s16 position) {
 	m_marqueePos = position;
 }
 
-float CKLBNodeVirtualDocument::getMarqueeWidth() {
+float CKLBNodeVirtualDocument::getFirstLineWidth() {
 	return m_scrollPosition;
 }
 
-void CKLBNodeVirtualDocument::setMarquee(s16 startDelay, s16 endDelay, u8 mode, float speed) {
+void CKLBNodeVirtualDocument::setMarqueeAnimParameter(s16 startDelay, s16 endDelay, u8 mode, float speed) {
 	m_marqueeA = startDelay;
 	m_marqueeB = endDelay;
 	m_marqueeC = mode;
@@ -1861,7 +1861,7 @@ void CKLBNodeVirtualDocument::setMarquee(s16 startDelay, s16 endDelay, u8 mode, 
 	m_scrollOffset = 0.0f;
 }
 
-bool CKLBNodeVirtualDocument::isMarqueeStopped() {
+bool CKLBNodeVirtualDocument::updateEnded() {
 	return m_marqueeStopped;
 }
 
@@ -2737,6 +2737,7 @@ void CKLBNodeVirtualDocument::drawText		(s16 x0, s16 y0, const char* string, u32
 			s32 characterEndByteOffsets[1000];
 
 			STextInfo textInfo;
+			textInfo.parseInlineFormatting		= false;
 			textInfo.characterEndX26_6			= characterEndX26_6;
 			textInfo.characterEndByteOffsets	= (u32*)characterEndByteOffsets;
 
@@ -2750,10 +2751,9 @@ void CKLBNodeVirtualDocument::drawText		(s16 x0, s16 y0, const char* string, u32
 			CPFInterface::getInstance().platform().getTextInfo(newString, font[fontIndex],
 															  &textInfo, scaleX, scaleY);
 
+			s32 lineY	= 0;
 			// 1 line size.
 			s32 heightF	= (s32)(textInfo.ascent - textInfo.descent);
-			s32 lineY	= 0;
-
 
 
 			if (m_fitEnabled) {
@@ -2785,6 +2785,13 @@ void CKLBNodeVirtualDocument::drawText		(s16 x0, s16 y0, const char* string, u32
 				scaleY = fitScale;
 			}
 
+			const bool singleLine = (split.lineCount == 1);
+			s32 borderPixels = (borderSize + 63) >> 6;
+			s32 spreadAbove  = effectExtra - borderPixels;
+			s32 spreadBelow  = heightF + effectExtra + borderPixels;
+			s32 lineHeight = heightF;
+			if (lineHeight < spreadBelow) { lineHeight = spreadBelow; }
+			spreadAbove &= spreadAbove >> 31;
 			for (s32 n = 0; n < split.lineCount; n++) {
 				char* lineText = lineArray[n].text;
 				if (lineText) {
@@ -2801,7 +2808,7 @@ void CKLBNodeVirtualDocument::drawText		(s16 x0, s16 y0, const char* string, u32
 					switch(align_mode) {
 					default:	drw->x0 = x0;	break;
 					case 1:		drw->x0 = x0 + (align_width - (s32)textInfo.width) / 2;	break;
-					case 2:		drw->x0 = x0 + align_width - (s32)textInfo.width;		break;
+					case 2:		drw->x0 = x0 + (align_width - (s32)textInfo.width);		break;
 					}
 					s32 ascent		= (s32)textInfo.ascent;
 					drw->y0			= y0 - ascent + lineY;
@@ -2853,7 +2860,6 @@ void CKLBNodeVirtualDocument::drawText		(s16 x0, s16 y0, const char* string, u32
 
 									eff->x0 = drw->x0 + (startX >> 6);
 									eff->x1 = drw->x0 + (endX   >> 6);
-									const bool singleLine = (split.lineCount == 1);
 									eff->y0 = singleLine ? 0 : drw->y0 - 1;
 									eff->y1 = singleLine ? m_viewPortHeight : drw->y1 + 1;
 									eff->borderSize	= lineArray[n].tagFirst[t].code;
@@ -2864,13 +2870,7 @@ void CKLBNodeVirtualDocument::drawText		(s16 x0, s16 y0, const char* string, u32
 					}
 				}
 
-				s32 borderPixels = (borderSize + 63) >> 6;
-				s32 spreadAbove  = effectExtra - borderPixels;
-				s32 spreadBelow  = heightF + effectExtra + borderPixels;
-				if (spreadBelow < heightF) { spreadBelow = heightF; }
-
-				spreadAbove &= spreadAbove >> 31;
-				lineY += letterSpacing - spreadAbove + spreadBelow;
+				lineY += letterSpacing - spreadAbove + lineHeight;
 			}
 
 			// No draw instruction was generated.
@@ -2953,8 +2953,8 @@ void CKLBNodeVirtualDocument::dumpVirtualDocumentNode(CKLBNodeVirtualDocument* d
 			"VDOC(%p) UV-Area0-%i [%f,%f,%f,%f] UV-Area1-%i [%f,%f,%f,%f] "
 			"Sprite0(%p) Sprite1(%p) UVSpr0:%f,%f,%f,%f UVSpr1:%f,%f,%f,%f\n",
 			document,
-			area0.surf_handle, area0.leftU, area0.upV, area0.rightU, area0.bottomV,
-			area1.surf_handle, area1.leftU, area1.upV, area1.rightU, area1.bottomV,
+			(u16)area0.surf_handle, area0.leftU, area0.upV, area0.rightU, area0.bottomV,
+			(u16)area1.surf_handle, area1.leftU, area1.upV, area1.rightU, area1.bottomV,
 			sprite0, sprite1,
 			uv00, uv01, uv08, uv09, uv10, uv11, uv18, uv19);
 }
@@ -3113,9 +3113,9 @@ void CKLBNodeVirtualDocument::renderDocument(u8 index, s32 offsetX, s32 offsetY)
 								 pDCom->effectMode, pDCom->effectExtra,
 								 pDCom->borderSize / pDCom->effectPassCount, pDCom->effectPassCount);
 				} else {
-					s32 ascent = (s32)pDCom->ascent;
-					pCtx->drawText	(x0, pDCom->y0 + ascent, (char*)pDCom->txt,
-								 pDCom->color, font[pDCom->fntIdx], pDCom->scaleX, pDCom->scaleY);
+					pCtx->drawText	(x0, pDCom->y0 + pDCom->ascent,
+								 (char*)pDCom->txt, pDCom->color,
+								 font[pDCom->fntIdx], pDCom->scaleX, pDCom->scaleY);
 				}
 			}
 			break;

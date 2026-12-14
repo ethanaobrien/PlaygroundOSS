@@ -450,7 +450,7 @@ void CKLBScriptEnv::call_safeAreaChanged		(const char* /*funcName*/)
 {
 }
 
-const char* CKLBScriptEnv::call_getString(const char* /*funcName*/, const char* /*key*/)
+const char* CKLBScriptEnv::call_langString(const char* /*funcName*/, const char* /*key*/)
 {
 	return NULL;
 }

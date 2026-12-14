@@ -734,8 +734,8 @@ public:
 		DEPTH			= 5
 	};
 
-	struct TextureCreateInfo {
-		TextureCreateInfo()
+	struct STextureCreateEX {
+		STextureCreateEX()
 		: data(NULL)
 		, dataLength(0)
 		, option(TEX_NONE)
@@ -765,7 +765,7 @@ public:
 
 	s32				getFrame()			{ return frame; }
 	void			endFrame();
-	void			onResume();
+	void			restoreAfterSleep();
 
 	// ------------------------------------------------------------------------
 	// Rendering.
@@ -811,7 +811,7 @@ public:
 	void			screenshot			(const char* path);
 
 	CTexture*		createTexture		(s32 width, s32 height, GLenum pixelFormat, TEX_CHANNEL channelCount,void* data, s32 dataLength = 0, TEX_OPTION option = TEX_NONE, s32 depth = 0, CTexture* reload = NULL);
-	CTexture*		createTexture		(const TextureCreateInfo& info, CTexture* reload = NULL);
+	CTexture*		createTextureEX		(const STextureCreateEX& info, CTexture* reload = NULL);
 	void			releaseTexture		(CTexture* texture);
 	
 	// Shaders.

@@ -58,7 +58,7 @@ public:
 	void sendException(const char* message);
 	void leaveBreadcrumb(const char* message);
 	char* createRequestIdHeader();
-	void requestExtensionEvent(const char* eventName, ExtensionEventArgs* arguments);
+	void requestExtensionEvent(const char* eventName, void* arguments);
 	ITmpFile * openTmpFile(const char * tmpPath);
     int removeTmpFile(const char * tmpPath);
 	virtual bool removeFileOrFolder	 (const char * filePath);
@@ -176,31 +176,31 @@ public:
 						 unsigned char* signature, int signatureLength);
 	int publicKeyEncrypt(unsigned char* input, int inputLength,
 					 unsigned char* output, int outputLength);
-	bool randomBytes(unsigned char* output, int length);
+	bool getRandomBytes(unsigned char* output, int length);
 	int encryptAES128CBC(unsigned char* output, int outputLength,
 					 const char* input, int inputLength,
 					 const char* key, int keyLength);
 	int decryptAES128CBC(unsigned char* output, int outputLength,
 						 const char* input, int inputLength,
 						 const char* key, int keyLength);
-	virtual bool initNetwork();
-	virtual void shutdownNetwork();
-	virtual CurlObjectInternal* createNetworkOperation();
-	virtual void resetNetworkOperation(CurlObjectInternal* operation);
-	virtual void cleanupNetworkOperation(CurlObjectInternal* operation);
-	virtual int performNetworkOperation(CurlObjectInternal* operation);
+	virtual bool globalInitHttpObject();
+	virtual void globalCleanupHttpObject();
+	virtual CurlObjectInternal* initHttpObject();
+	virtual void resetHttpObject(CurlObjectInternal* operation);
+	virtual void cleanupHttpObject(CurlObjectInternal* operation);
+	virtual int performHttpObject(CurlObjectInternal* operation);
 	virtual void freeNetworkFormHeaders(CurlObjectInternal* operation);
 	virtual void destroyNetworkOperation(CurlObjectInternal* operation);
-	virtual void appendNetworkHeader(CurlObjectInternal* operation, const char* header);
-	virtual void setNetworkPostFields(CurlObjectInternal* operation);
-	virtual void setNetworkPostData(CurlObjectInternal* operation, long contentLength, const void* data);
-	virtual void addNetworkFormData(CurlObjectInternal* operation, const char* name,
+	virtual void addHeaderHttpObject(CurlObjectInternal* operation, const char* header);
+	virtual void setMethodPostHttpObject(CurlObjectInternal* operation);
+	virtual void setPostFieldsHttpObject(CurlObjectInternal* operation, long contentLength, const void* data);
+	virtual void formaddHttpObject(CurlObjectInternal* operation, const char* name,
 	                                long contentLength, const void* data);
-	virtual void setupNetworkConnection(CurlObjectInternal* operation, const char* url,
+	virtual void setParamHttpObject(CurlObjectInternal* operation, const char* url,
 	                                    const char* proxy, void* callbackContext,
 	                                    void* progressCallback, void* headerCallback,
 	                                    void* writeCallback);
-	virtual long getNetworkHttpCode(CurlObjectInternal* operation);
+	virtual long getStatusHttpObject(CurlObjectInternal* operation);
 
 	virtual void*	allocMutex		();
 	virtual void	freeMutex		(void* mutex);

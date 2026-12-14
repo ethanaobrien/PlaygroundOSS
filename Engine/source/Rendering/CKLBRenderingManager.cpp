@@ -6,13 +6,13 @@
 #include "CKLBDataHandler.h"
 #include "CKLBTask.h"
 
-extern void KLBUnregisterObjectName(void* object, const char* className);
-extern void KLBRegisterObjectName(void* object, const char* className, int flags);
+extern void OnGlobalShutdown(void* object, const char* className);
+extern void KLBRegisterObjectName(void* object, const char* className, long flags);
 
 u32	gUseOffsetSystem = 1;
 
 // Prototypes
-static inline u32 searchID(u8* stream, const char* name);
+static u32 searchID(u8* stream, const char* name);
 static u32  getColor(u32 code);
 bool crossLine(float x1, float y1, float x2, float y2, float px, float py, float cx, float cy);
 
@@ -52,7 +52,7 @@ CKLBRenderingManager::CKLBRenderingManager():
 
 
 CKLBRenderingManager::~CKLBRenderingManager() {
-	KLBUnregisterObjectName(this, "CKLBRenderingManager");
+	OnGlobalShutdown(this, "CKLBRenderingManager");
 	_release();
 }
 
@@ -212,8 +212,8 @@ bool CKLBRenderingManager::setup(u16 maxVertexCount, u16 maxIndexCount) {
 	m_pShaderInstance = m_pShaderSet->createInstance();
 	// ----------------------------------------------
 
-	static u32 whitePixel = 0xFFFFFFFF;
-	m_pWhiteTexture = pOGLMgr.createTexture(1, 1, GL_UNSIGNED_BYTE, CKLBOGLWrapper::RGBA, &whitePixel, sizeof(whitePixel));
+	static u32 colWhite = 0xFFFFFFFF;
+	m_pWhiteTexture = pOGLMgr.createTexture(1, 1, GL_UNSIGNED_BYTE, CKLBOGLWrapper::RGBA, &colWhite, sizeof(colWhite));
 	m_pWhiteTextureUsage = m_pWhiteTexture->createUsage();
 
 /*
@@ -312,8 +312,8 @@ bool CKLBRenderingManager::setClearColor(float r, float g, float b, float alpha)
 }
 
 
-void CKLBRenderingManager::onResume() {
-	CKLBOGLWrapper::getInstance().onResume();
+void CKLBRenderingManager::restoreAfterSleep() {
+	CKLBOGLWrapper::getInstance().restoreAfterSleep();
 }
 
 
@@ -515,15 +515,15 @@ CKLBPolyline* CKLBRenderingManager::allocateCommandPolyline(u16 maxPointCount, u
 	if (pLine) {
 		if (pLine->setMaxPointCount(maxPointCount)) {
 			pLine->m_uiOrder			= priority;
-			pLine->m_pAllocNext			= m_pAllocatedSpriteList;
-			if (m_pAllocatedSpriteList) {
-				m_pAllocatedSpriteList->m_pAllocPrev = pLine;
-			}
-			m_pAllocatedSpriteList		= pLine;
+			registerCommand(pLine);
 		}
 	}
 	return pLine;
 }
+
+
+
+
 
 void CKLBRenderingManager::releaseCommand(CKLBRenderCommand* pCommand) {
 	klb_assertNull(m_pRenderWatchDog, "CKLBRenderingManager::setup not done first");
@@ -620,7 +620,7 @@ void CKLBRenderingManager::destroyShaderSystem() {
 void CKLBRenderingManager::stackParameter(const char* name, u8 type, QUALITY_TYPE quality, bool pixelShader) {
 	u32 strLen = strlen(name) + 1;
 	klb_assertNull(strLen < 256, "Shader Param less than 255 char");
-	u8* end = pixelShader ? &m_stackParam[CKLBOGLWrapper::PIXEL_SHADER][SHADER_PARAM_STREAM_SIZE] : &m_stackParam[CKLBOGLWrapper::VERTEX_SHADER][SHADER_PARAM_STREAM_SIZE];
+	u8* end = (pixelShader ? m_stackParam[CKLBOGLWrapper::PIXEL_SHADER] : m_stackParam[CKLBOGLWrapper::VERTEX_SHADER]) + SHADER_PARAM_STREAM_SIZE;
 	u8** fillerReference = &m_stackParamFiller[pixelShader];
 	u8* filler = *fillerReference;
 	klb_assert(filler + 4 + strLen <= end, "Vertex or Pixel Shader build stack FULL (500 byte).");
@@ -637,15 +637,12 @@ void CKLBRenderingManager::stackParameter(const char* name, u8 type, QUALITY_TYP
 
 
 void CKLBRenderingManager::completeParameter(bool pixelShader) {
-	u8* end = pixelShader ? &m_stackParam[CKLBOGLWrapper::PIXEL_SHADER][SHADER_PARAM_STREAM_SIZE] : &m_stackParam[CKLBOGLWrapper::VERTEX_SHADER][SHADER_PARAM_STREAM_SIZE];
+	u8* end = (pixelShader ? m_stackParam[CKLBOGLWrapper::PIXEL_SHADER] : m_stackParam[CKLBOGLWrapper::VERTEX_SHADER]) + SHADER_PARAM_STREAM_SIZE;
 	u8*& filler = m_stackParamFiller[pixelShader];
 	klb_assert(filler + 4 <= end, "Vertex or Pixel Shader build stack FULL (500 byte).");
 	memset(filler, 0, 4);
 	filler += 4;
 }
-
-
-
 
 
 
@@ -672,12 +669,12 @@ u8* CKLBRenderingManager::buildShaderParameters(bool pixelShader, SParam* parame
 	SParam parameter;
 	u8* entry = parameterStream;
 	while (entry[1] != 0) {
-		parameter.dType = entry[0];
-		entry[2] = parameterCount + 1;
-		klb_assert(parameterCount < parameterCapacity, "Reached maximum number of parameters for shaders");
 		parameter.name = (const char*)&entry[4];
 		parameter.isUniform = true;
 		parameter.vertexORuniformID = parameterCount + 1;
+		parameter.dType = entry[0];
+		entry[2] = parameterCount + 1;
+		klb_assert(parameterCount < parameterCapacity, "Reached maximum number of parameters for shaders");
 		parameters[parameterCount++] = parameter;
 		entry += entry[1] + 4;
 	}
@@ -688,6 +685,9 @@ u8* CKLBRenderingManager::buildShaderParameters(bool pixelShader, SParam* parame
 	parameters[parameterCount].dType = END_LIST;
 	return parameterStream;
 }
+
+
+
 
 
 
@@ -1208,7 +1208,7 @@ void CKLBRenderingManager::removeShader(void* instanceShader) {
 
 
 
-static inline u32 searchID(u8* stream, const char* name) {
+static u32 searchID(u8* stream, const char* name) {
 	if (!stream) {
 		return NULL_IDX;
 	}
@@ -1644,7 +1644,6 @@ void CKLBRenderingManager::drawOverdraw() {
 	m_pCurrShader	= m_pShaderInstance;
 	pDstMaskUVBuffer = m_pMaskUVBuffer->updateStart(4, 0, null);
 
-
 #ifdef DEBUG_PERFORMANCE
 	m_drawTime			= CPFInterface::getInstance().platform().nanotime();
 	m_vertexCount		= 0;	// DONE
@@ -1657,6 +1656,7 @@ void CKLBRenderingManager::drawOverdraw() {
 	m_drawCall			= 0;	// DONE
 #endif
 	float* ptrUVMask	= pDstMaskUVBuffer;
+	u32 colorIndex = 0;
 	CTextureUsage*		pLastTextureMask = NULL;
 
 #ifndef OPENGL2
@@ -1690,7 +1690,6 @@ void CKLBRenderingManager::drawOverdraw() {
 		0x00,0x00,0x00,0x20,	// Black		7
 	};
 
-	u32 colorIndex = 0;
 
 	// OPTIMIZE RP : have mecanism to remember FOR EACH draw call (render state change)
 	//						avoid buffer shift in first draw call to impact further draw calls. (ie layers)
@@ -1702,9 +1701,10 @@ void CKLBRenderingManager::drawOverdraw() {
 		while (pCommand != pEnd) {
 			if (pCommand->m_commandType & RENDERCOMMAND_SPRITE) {
 				CKLBSprite* pSpr = (CKLBSprite*)pCommand;
-
 				if ((pSpr->m_uiVertexCount != 0) && (!(pCommand->m_commandType & RENDERCOMMAND_IGNORE))) {	// TODO OPTIMIZE : Empty sprite could be optimized to be skipped once.
-					if ((pSpr->m_pTexture != pLastTexture) || (m_pCurrState != (pSpr->m_pState ? pSpr->m_pState : &alphaState)) || (pSpr->m_pMaskTexture != pLastTextureMask)) {
+					SRenderState* spriteState = pSpr->m_pState;
+					if (!spriteState) { spriteState = &alphaState; }
+					if ((pSpr->m_pTexture != pLastTexture) || (m_pCurrState != spriteState) || (pSpr->m_pMaskTexture != pLastTextureMask)) {
 						textures[0] = bTex ? pLastTexture : m_pWhiteTextureUsage;
 						textures[1] = pLastTextureMask;
 						emitDrawCall		(&indexCount, &offsetIndex, &offsetVertex, offsetVertexHead, textures, uniformIDs, buffers);
@@ -3166,14 +3166,14 @@ void CKLBSpriteScale9::recomputeVertex(u32 mode) {
 			pVertex[2] = pVertex[0] + left;
 			pVertex += 8;	// Skip 4 vertex XY
 		}
-		pVertex = &_internalImg.m_pXYCoord[2];
+		pVertex = _internalImg.m_pXYCoord;
 		for (int n=0; n<4; n++) {
-			pVertex[2] = pVertex[0] + middle;
+			pVertex[4] = pVertex[2] + middle;
 			pVertex += 8;	// Skip 4 vertex XY
 		}
-		pVertex = &_internalImg.m_pXYCoord[4];
+		pVertex = _internalImg.m_pXYCoord;
 		for (int n=0; n<4; n++) {
-			pVertex[2] = pVertex[0] + right;
+			pVertex[6] = pVertex[4] + right;
 			pVertex += 8;	// Skip 4 vertex XY
 		}
 	}
@@ -3195,19 +3195,19 @@ void CKLBSpriteScale9::recomputeVertex(u32 mode) {
 			middle = 0.0f;
 		}
 
-		float* pVertex = &_internalImg.m_pXYCoord[1];
+		float* pVertex = _internalImg.m_pXYCoord;
 		for (int n=0; n<4; n++) {
-			pVertex[8] = pVertex[0] + top;
+			pVertex[9] = pVertex[1] + top;
 			pVertex += 2;	// Next vertex XY
 		}
-		pVertex = &_internalImg.m_pXYCoord[9];
+		pVertex = _internalImg.m_pXYCoord;
 		for (int n=0; n<4; n++) {
-			pVertex[8] = pVertex[0] + middle;
+			pVertex[17] = pVertex[9] + middle;
 			pVertex += 2;	// Next vertex XY
 		}
-		pVertex = &_internalImg.m_pXYCoord[17];
+		pVertex = _internalImg.m_pXYCoord;
 		for (int n=0; n<4; n++) {
-			pVertex[8] = pVertex[0] + bottom;
+			pVertex[25] = pVertex[17] + bottom;
 			pVertex += 2;	// Next vertex XY
 		}
 	}
@@ -3376,10 +3376,10 @@ void CKLBRenderState::applyNode(CKLBNode* pNode) {
 		float logicalY0 = m_scissorPost[1];
 		s32 x0 = (s32)pDRsc.toPhisical(logicalX0) + pDRsc.screenBorderX();
 		s32 y0 = (s32)pDRsc.toPhisical(logicalY0) + pDRsc.screenBorderY();
+		float logicalX1 = m_scissorPost[2];
 		float logicalY1 = m_scissorPost[3];
-		s32 x1 = (s32)ceilf(pDRsc.toPhisical(m_scissorPost[2])) + pDRsc.screenBorderX();
+		s32 x1 = (s32)ceilf(pDRsc.toPhisical(logicalX1)) + pDRsc.screenBorderX();
 		s32 y1 = (s32)ceilf(pDRsc.toPhisical(logicalY1)) + pDRsc.screenBorderY();
-
 		//
 		// convert x,y,x,y into x,y,w,h
 		//
@@ -3390,9 +3390,9 @@ void CKLBRenderState::applyNode(CKLBNode* pNode) {
 		// Float to int for GL (expensive float->int conv)
 		//
 		// Trick : GL Coordinate system is opposite on Bottom-Left, our system is Top-Left
+		s32 w = x1 - x0;
 		s32 h = y1 - y0;
 		if (h < 0) { h = 0; }
-		s32 w = x1 - x0;
 		if (w < 0) { w = 0; }
 		internalState.enableScissor	(	x0,
 										(pDRsc.phisicalHeight() - y0 - h),

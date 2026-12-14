@@ -21,7 +21,7 @@
 #include "CKLBDrawTask.h"
 #include "assert_klb.h"
 
-extern void KLBUnregisterObjectName(void* object, const char* className);
+extern void OnGlobalShutdown(void* object, const char* className);
 
 void* s_inputMutex = NULL;
 
@@ -43,7 +43,7 @@ CKLBTouchPadQueue::CKLBTouchPadQueue()
 }
 CKLBTouchPadQueue::~CKLBTouchPadQueue()
 {
-	KLBUnregisterObjectName(this, "CKLBTouchPadQueue");
+	OnGlobalShutdown(this, "CKLBTouchPadQueue");
 }
 
 CKLBTouchPadQueue&
@@ -159,8 +159,8 @@ CKLBTouchPadQueue::addQueueUnlocked(int id, IClientRequest::INPUT_TYPE gtype, in
 		case PAD_ITEM::TAP:
 		case PAD_ITEM::DRAG:
 			m_activeFingerMask |= 1U << id;
-			m_lastTouchPosition[id * TOUCH_POSITION_COMPONENTS + TOUCH_X] = xp;
-			m_lastTouchPosition[id * TOUCH_POSITION_COMPONENTS + TOUCH_Y] = yp;
+			m_lastTouchPosition[(id << 1) + TOUCH_X] = xp;
+			m_lastTouchPosition[(id << 1) + TOUCH_Y] = yp;
 			break;
 		case PAD_ITEM::RELEASE:
 			m_activeFingerMask &= ~(1U << id);
@@ -202,8 +202,8 @@ CKLBTouchPadQueue::beginFrame()
 	for (int id = 0; id < MAX_ACTIVE_TOUCHES; ++id) {
 		if (m_activeFingerMask & (1U << id)) {
 			addQueueUnlocked(id, IClientRequest::I_RELEASE,
-				m_lastTouchPosition[id * TOUCH_POSITION_COMPONENTS + TOUCH_X],
-				m_lastTouchPosition[id * TOUCH_POSITION_COMPONENTS + TOUCH_Y]);
+				m_lastTouchPosition[(id << 1) + TOUCH_X],
+				m_lastTouchPosition[(id << 1) + TOUCH_Y]);
 		}
 	}
 	unlockInputMutex();

@@ -37,7 +37,7 @@
 /*
 ** Make sure we can call this stuff from C++.
 */
-#ifdef __cplusplus
+#if defined(__cplusplus) && !defined(__APPLE__)
 extern "C" {
 #endif
 
@@ -6936,7 +6936,7 @@ SQLITE_API int sqlite3_vtab_on_conflict(sqlite3 *);
 # undef double
 #endif
 
-#ifdef __cplusplus
+#if defined(__cplusplus) && !defined(__APPLE__)
 }  /* End of the 'extern "C"' block */
 #endif
 #endif
@@ -6958,7 +6958,7 @@ SQLITE_API int sqlite3_vtab_on_conflict(sqlite3 *);
 #define _SQLITE3RTREE_H_
 
 
-#ifdef __cplusplus
+#if defined(__cplusplus) && !defined(__APPLE__)
 extern "C" {
 #endif
 
@@ -6991,7 +6991,7 @@ struct sqlite3_rtree_geometry {
 };
 
 
-#ifdef __cplusplus
+#if defined(__cplusplus) && !defined(__APPLE__)
 }  /* end of the 'extern "C"' block */
 #endif
 

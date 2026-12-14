@@ -70,11 +70,11 @@ public:
 	static char * numString64(char * buf, u64 value);
 
 	// 符号付きの変換。符号を含む桁数を返す。
-	static s32 numStringS64(char * buf, s64 value);
+	static s32 Int64ToString(char * buf, s64 value);
 
 	// 数列文字列を s64 に変換する
 	static s64 stringNum64(const char * buf);
-	static s64 stringNum(const char * buf);
+	static s64 stringNumU64(const char * buf);
 
 	// Return the number of character inside a UTF8 string.
 	static s32 charCountUtf8(const char *string);
@@ -143,8 +143,8 @@ public:
 
 	// Insert a directory component immediately before the logical asset path.
 	// logicalPathLength describes the suffix portion of fullPath.
-	static const char* insertAssetDirPrefix(const char* fullPath, const char* subFolder, size_t logicalPathLength);
-	static bool hasAssetDirPrefix(const char* fullPath, const char* subFolder, size_t logicalPathLength);
+	static const char* makePathVariation(const char* fullPath, const char* subFolder, size_t logicalPathLength);
+	static bool hasPathVariation(const char* fullPath, const char* subFolder, size_t logicalPathLength);
 
 	// SQLite
 private:

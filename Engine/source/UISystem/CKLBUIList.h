@@ -227,7 +227,7 @@ public:
 
 	void cmdSetMargin   (int top, int bottom);
 	bool cmdSetItemMode (int mode, const char* dynamicCallback);
-	void bindDataTask   (CKLBDataTask* dataTask);
+	void setDataTask   (CKLBDataTask* dataTask);
 
 	bool cmdAddRecords  (int insIdx, const char* tpform, size_t sizeTemplate, const char* dbrecs, size_t sizeDBRec, int step);
 
@@ -400,7 +400,7 @@ private:
 	const char		*	m_itemUpdateCallback;
 	CKLBCompositeAsset*	m_templateAsset;
 	const char		*	m_templateString;
-	DataSourceSubscription m_dataSourceSubscription;
+	IDataConsumer m_dataSourceSubscription;
 
 	int					m_dragID;
 	int					m_dragX;
@@ -432,8 +432,8 @@ private:
 
 
 private:
-	static void dataSourceUpdateCallback(void* context, s64 afterRecordID, s64 firstRecordID, u32 recordCount);
-	void        dataSourceUpdate        (s64 afterRecordID, s64 firstRecordID, u32 recordCount);
+	static void s_onDataInsertion(void* context, s64 afterRecordID, s64 firstRecordID, u32 recordCount);
+	void        onDataInsertion        (s64 afterRecordID, s64 firstRecordID, u32 recordCount);
 
 	void        updateIndex ();
 
@@ -472,7 +472,7 @@ private:
 	void itemDelete(LISTITEM * posItem);
 
 	// 削除予約されたアイテムインスタンスをすべて削除する
-	void itemCleanUp();
+	void clearList();
 	void itemCleanUp(bool kill_child);
 
 	// アイテムを挿入/破棄した後の処理として、各アイテムの配置を再計算する。
@@ -488,9 +488,9 @@ private:
 	void touchpadEvent();
 
 	// ドラッグ判定領域の実座標変換
-	void getDragArea(s32* area, s32& originX, s32& originY);
+	struct DRAG_AREA { s32 left; s32 right; s32 top; s32 bottom; };
+	void getDragScreenRect(DRAG_AREA* area, s32& originX, s32& originY);
 
-	
 	s32 fromScreenDistanceToSplineDistance(s32 posPixelSpace);
 
 	// Interpolation from spline lookup table for vec1,vec2,vec3

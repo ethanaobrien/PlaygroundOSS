@@ -64,7 +64,7 @@ private:
 
 	bool setup(s32 order, float x, float y);
 	bool init(CKLBUITask* parent, CKLBNode* node, s32 order, float x, float y);
-	bool allocMesh(float x, float y, const char* assetName, int vertexCount, int indexCount);
+	bool allocMesh(const char* assetName, int vertexCount, int indexCount, float x, float y);
 	bool createMesh(const char* assetName, float x, float y,
 		int divisionWidth, int divisionHeight, int offsetX, int offsetY,
 		int countX, int countY);
@@ -104,7 +104,7 @@ private:
 	int		m_divisionCountX;
 	int		m_divisionCountY;
 	int		m_divisionWidth;
-	u32		m_divisionHeight;
+	int		m_divisionHeight;
 	CKLBNode* m_renderNode;
 	u32		m_order;
 

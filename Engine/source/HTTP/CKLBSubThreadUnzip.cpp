@@ -152,13 +152,13 @@ CKLBSubThreadUnzip::extractCurrentFile(const char * extractRoot)
 		result = -1;
 		if(unzCloseCurrentFile(m_hUnzip) != UNZ_OK) { break; }
 
-		char* targetPath = m_targetPath;
-		unsigned long sizeWritten = m_dwSizeWrite;
-		if(targetPath && sizeWritten == 0 && CKLBUtility::isFileExist(targetPath)) {
-			if(CPFInterface::getInstance().platform().removeTmpFile(targetPath) != 0) {
-				m_abnormalFile = true;
-			}
-		}
+		afterExtract(m_targetPath, false, m_dwSizeWrite, false);
+
+
+
+
+
+
 		m_finished_entry++;
 		m_finished_file++;
 		result = 0;

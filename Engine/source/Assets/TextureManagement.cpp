@@ -34,7 +34,7 @@ namespace rg_etc1
 u32 gTextureAllocSW = 0;
 u32 gTextureAllocHW = 0;
 
-static void releaseGridTexturesOnPluginShutdown();
+
 void processImage8888(u32 /*pixelCount*/, u32 lineWidth, u32 height, u8* buffer);
 void processImage565(u32 pixelCount, u32 lineWidth, u32 height, u8* buffer);
 void processImage4444(u32 pixelCount, u32 lineWidth, u32 height, u8* buffer);
@@ -168,7 +168,7 @@ CKLBTextureAsset::getImage(const char* fileName)
 {
 	const char* assetDirPrefix = static_cast<CKLBGameApplication&>(CPFInterface::getInstance().client()).getAssetDirPrefix();
 	size_t fileNameLength = strlen(fileName);
-	if (!CKLBUtility::hasAssetDirPrefix(fileName, assetDirPrefix, fileNameLength)) {
+	if (!CKLBUtility::hasPathVariation(fileName, assetDirPrefix, fileNameLength)) {
 		char prefixedName[1000];
 		sprintf(prefixedName, "%s/%s", assetDirPrefix, fileName);
 		CKLBImageAsset* prefixedImage = getImage(prefixedName);
@@ -197,21 +197,21 @@ CKLBTextureAsset::getImage(const char* fileName)
 		}
 
 		if (defaultImage) {
-			const char* aliasName = CKLBUtility::copyString(fileName);
-			image = defaultImage->clone();
-			if (aliasName && image) {
-				image->m_fileSource = aliasName;
-				image->m_pOwnerTexture = this;
-				image->m_pNextAlias = m_pAliasList;
-				m_pAliasList = image;
-			} else {
-				KLBDELETE(image);
-				KLBDELETEA(aliasName);
-			}
+			image = createImageAlias(defaultImage, fileName);
 		}
 	}
 	return image;
 }
+
+
+
+
+
+
+
+
+
+
 
 CKLBImageAsset*
 CKLBTextureAsset::createImageAlias(CKLBImageAsset* source, const char* aliasName)
@@ -1096,8 +1096,8 @@ KLBTextureAssetPlugin::KLBTextureAssetPlugin(TextureLoadCallback loadCallback)
 }
 
 KLBTextureAssetPlugin::~KLBTextureAssetPlugin() {
-	(void)&CKLBGridTextureObject::releaseTextures;
-	releaseGridTexturesOnPluginShutdown();
+	CKLBGridTextureObject::releaseTextures();
+
 }
 
 void
@@ -1259,6 +1259,16 @@ public:
 	}
 
 private:
+	void preparePayload() {
+		if ((m_header[0] == '@') && (m_header[1] == '%') &&
+			(m_header[2] == '1') && (m_header[3] == ',')) {
+			m_payloadLength = ((u32)m_header[5] << 8) | m_header[8];
+			m_payload = KLBNEWA(u8, m_payloadLength + 1);
+			m_output = m_payload;
+			memset(m_payload, 0, m_payloadLength + 1);
+		}
+	}
+
 	void consumeBit(u8* pixel) {
 		const u8 encoded = *pixel;
 		const u32 bit = encoded & 1;
@@ -1378,13 +1388,7 @@ u8* TexturePayloadReader::readHeader(
 		}
 	} while (m_bitPosition < 80);
 
-	if ((m_header[0] == '@') && (m_header[1] == '%') &&
-		(m_header[2] == '1') && (m_header[3] == ',')) {
-		m_payloadLength = ((u32)m_header[5] << 8) | m_header[8];
-		m_payload = KLBNEWA(u8, m_payloadLength + 1);
-		m_output = m_payload;
-		memset(m_payload, 0, m_payloadLength + 1);
-	}
+	preparePayload();
 	return pixel;
 }
 
@@ -1643,10 +1647,6 @@ namespace TextureBackgroundFilter {
 		xy[6] -= expandX;
 		xy[7] += expandY;
 	}
-
-
-
-
 
 
 
@@ -2075,7 +2075,6 @@ KLBTextureAssetPlugin::loadAsset(u8* stream, size_t streamSize)
 			// Texture size is all the data remaining (FullDataSize - AlreadyReadDataSize )
 			u32 textureSize = streamSize - (stream - streamStart);
 			bool hardCompression = false;
-			bool ownsBitmap = false;
 
 			GLenum pixelFormat;
 			CKLBOGLWrapper::TEX_CHANNEL channelCount;
@@ -2127,18 +2126,19 @@ KLBTextureAssetPlugin::loadAsset(u8* stream, size_t streamSize)
 
 			u32 opt = CKLBOGLWrapper::TEX_NONE;
 			u32 compressType = 0;
+			bool ownsBitmap = false;
 			if (pNewAsset->m_type & (1<<3)) {
 				compressType = (stream[0]<<24) | (stream[1]<<16) | (stream[2]<<8) | stream[3]; stream += 4;
 				const bool zlibWrapped = (compressType & 0x80000000) != 0;
-				u32 outputSize = bytePerPix * pNewAsset->m_width * pNewAsset->m_height;
+				u32 outputSize;
+
 				if (compressType) {
-					if (zlibWrapped) {
-						outputSize = (stream[0]<<24) | (stream[1]<<16) | (stream[2]<<8) | stream[3];
-					}
+					outputSize = (stream[0]<<24) | (stream[1]<<16) | (stream[2]<<8) | stream[3];
 					stream += 4;
 					textureSize -= 8;
 				} else {
 					textureSize -= 4;
+					outputSize = bytePerPix * pNewAsset->m_width * pNewAsset->m_height;
 				}
 
 				// Extension to be supported, read 4 more byte to find out.
@@ -2188,9 +2188,9 @@ KLBTextureAssetPlugin::loadAsset(u8* stream, size_t streamSize)
 						// do not care about end result 
 						// because all the free possible have been made.
 						ret = inflateEnd(&strm);
+						textureSize = outputSize;
 					}
 				}
-
 				if (compressType != 0) {
 					compressType &= 0x7FFFFFFF;
 					//
@@ -2406,9 +2406,8 @@ KLBTextureAssetPlugin::loadAsset(u8* stream, size_t streamSize)
 						m_loadCallback);
 				}
 
-				bool lowRes = ((CPFInterface::getInstance().client().getPhysicalScreenHeight() < 480) || m_useQuarterTexture)
-					&& !hardCompression;
-				if (lowRes) {
+				bool lowRes = (CPFInterface::getInstance().client().getPhysicalScreenHeight() < 480) || m_useQuarterTexture;
+				if (lowRes && !hardCompression) {
 					switch (pixelFormat) {
 					case GL_UNSIGNED_SHORT_5_6_5:
 						processImage565(
@@ -2464,29 +2463,30 @@ KLBTextureAssetPlugin::loadAsset(u8* stream, size_t streamSize)
 						!m_mipmapOnce && !m_disableImageSizeOptimization) {
 						const u16 sourceWidth = pNewAsset->m_width;
 						const u16 sourceHeight = pNewAsset->m_height;
-						const float sourceWidthF = (float)sourceWidth;
-						const float sourceHeightF = (float)sourceHeight;
 						float* uv = borderImage->m_pUVCoord;
 
-						s32 minX = 9999;
-						s32 maxX = -1;
-						s32 minY = 9999;
+
 						s32 maxY = -1;
+						s32 minX = 9999;
+						s32 minY = 9999;
+						s32 maxX = -1;
 						bool fractionalUV = false;
 
-						for (int i = 0; i < 4; i++) {
-							const float x = uv[i*2] * sourceWidthF;
-							const float y = uv[i*2+1] * sourceHeightF;
+						for (int i = 0; i < 8; i += 2) {
+							const float x = uv[i] * pNewAsset->m_width;
+							const float y = uv[i+1] * pNewAsset->m_height;
 							const s32 pixelX = (s32)truncf(x);
 							const s32 pixelY = (s32)truncf(y);
 							if (((s32)truncf(x + 0.99f) != pixelX) ||
 								((s32)truncf(y + 0.99f) != pixelY)) {
 								fractionalUV = true;
 							}
+
 							if (pixelX < minX) minX = pixelX;
 							if (pixelX > maxX) maxX = pixelX;
 							if (pixelY < minY) minY = pixelY;
 							if (pixelY > maxY) maxY = pixelY;
+
 						}
 
 						const s32 usedWidth = maxX - minX;
@@ -2498,17 +2498,17 @@ KLBTextureAssetPlugin::loadAsset(u8* stream, size_t streamSize)
 						}
 						bool fullWidth = (usedWidth == sourceWidth);
 						bool fullHeight = (usedHeight == sourceHeight);
-						const s32 copyWidth = maxX - minX;
-						const s32 copyHeight = maxY - minY;
+						const bool touchX = (minX == 0) || (maxX == sourceWidth);
+						const bool touchY = (minY == 0) || (maxY == sourceHeight);
 						u8* sourceBitmap = (u8*)pNewAsset->m_bitmap;
-						u8* patchedBitmap = sourceBitmap;
-						s32 patchedWidth = sourceWidth;
+						bool allocated = false;
 						s32 patchedHeight = sourceHeight;
+						s32 patchedWidth = sourceWidth;
 						s32 left = minX;
 						s32 top = minY;
 						s32 right = maxX;
 						s32 bottom = maxY;
-						bool allocated = false;
+						u8* patchedBitmap = sourceBitmap;
 
 						if (fullWidth || fullHeight) {
 							if (fullWidth) {
@@ -2529,55 +2529,57 @@ KLBTextureAssetPlugin::loadAsset(u8* stream, size_t streamSize)
 
 						const s32 sourceStride = sourceWidth * bytePerPix;
 						const s32 rowStride = patchedWidth * bytePerPix;
-						if (allocated || (maxX == sourceWidth) || (minX == 0) ||
-							(maxY == sourceHeight) || (minY == 0)) {
+						if (allocated || touchX || touchY) {
 							left = 1;
 							top = 1;
-							right = left + copyWidth;
-							bottom = top + copyHeight;
-							const s32 copyBytes = copyWidth * bytePerPix;
+							right = left + (maxX - minX);
+							bottom = top + (maxY - minY);
+							const s32 copyBytes = (maxX - minX) * bytePerPix;
 							if (minY > 1) {
 								for (s32 y = minY; y < maxY; y++) {
+									const u8* source = sourceBitmap + y * sourceStride + minX * bytePerPix;
 									memmove(
 										patchedBitmap + ((y - minY + 1) * rowStride + bytePerPix),
-										sourceBitmap + y * sourceStride + minX * bytePerPix,
+										source,
 										copyBytes);
 								}
 							} else {
 								for (s32 y = maxY; y-- > minY; ) {
+									const u8* source = sourceBitmap + y * sourceStride + minX * bytePerPix;
 									memmove(
 										patchedBitmap + ((y - minY + 1) * rowStride + bytePerPix),
-										sourceBitmap + y * sourceStride + minX * bytePerPix,
+										source,
 										copyBytes);
 								}
 							}
 						}
 
 						if (!fullWidth) {
-							s32 row;
+							const s32 copyHeight = maxY - minY;
+
 							if (left > 0) {
-								u8* border = patchedBitmap + (top * rowStride + (left - 1) * bytePerPix);
-								u8* edge = patchedBitmap + (top * rowStride + left * bytePerPix);
-								for (row = 0; row < copyHeight; row++) {
+								s32 edge = top * rowStride + left * bytePerPix;
+								s32 border = top * rowStride + (left - 1) * bytePerPix;
+								for (s32 row = 0; row < copyHeight; row++) {
 									switch (bytePerPix) {
-									case 4: border[3] = edge[3];
-									case 3: border[2] = edge[2];
-									case 2: border[1] = edge[1];
-									case 1: border[0] = edge[0];
+									case 4: patchedBitmap[border + 3] = patchedBitmap[edge + 3];
+									case 3: patchedBitmap[border + 2] = patchedBitmap[edge + 2];
+									case 2: patchedBitmap[border + 1] = patchedBitmap[edge + 1];
+									case 1: patchedBitmap[border] = patchedBitmap[edge];
 									}
 									border += rowStride;
 									edge += rowStride;
 								}
 							}
 							if (right < patchedWidth) {
-								u8* border = patchedBitmap + (top * rowStride + right * bytePerPix);
-								u8* edge = patchedBitmap + (top * rowStride + (right - 1) * bytePerPix);
-								for (row = 0; row < copyHeight; row++) {
+								s32 edge = top * rowStride + (right - 1) * bytePerPix;
+								s32 border = top * rowStride + right * bytePerPix;
+								for (s32 row = 0; row < copyHeight; row++) {
 									switch (bytePerPix) {
-									case 4: border[3] = edge[3];
-									case 3: border[2] = edge[2];
-									case 2: border[1] = edge[1];
-									case 1: border[0] = edge[0];
+									case 4: patchedBitmap[border + 3] = patchedBitmap[edge + 3];
+									case 3: patchedBitmap[border + 2] = patchedBitmap[edge + 2];
+									case 2: patchedBitmap[border + 1] = patchedBitmap[edge + 1];
+									case 1: patchedBitmap[border] = patchedBitmap[edge];
 									}
 									border += rowStride;
 									edge += rowStride;
@@ -2588,16 +2590,13 @@ KLBTextureAssetPlugin::loadAsset(u8* stream, size_t streamSize)
 						if (!fullHeight) {
 							const s32 rowBytes = (right - left) * bytePerPix;
 							if (top > 0) {
-								memcpy(
-									patchedBitmap + ((top - 1) * rowStride + left * bytePerPix),
-									patchedBitmap + (top * rowStride + left * bytePerPix),
-									rowBytes);
+								const s32 edge = left * bytePerPix + top * rowStride;
+								memcpy(patchedBitmap + (edge - rowStride), patchedBitmap + edge, rowBytes);
 							}
 							if (bottom < patchedHeight) {
-								memcpy(
-									patchedBitmap + (bottom * rowStride + left * bytePerPix),
-									patchedBitmap + ((bottom - 1) * rowStride + left * bytePerPix),
-									rowBytes);
+								const s32 edge = left * bytePerPix + (bottom - 1) * rowStride;
+
+								memcpy(patchedBitmap + (edge + rowStride), patchedBitmap + edge, rowBytes);
 							}
 						}
 
@@ -2609,38 +2608,43 @@ KLBTextureAssetPlugin::loadAsset(u8* stream, size_t streamSize)
 							ownsBitmap = true;
 						}
 
-						const float invSourceWidth = 1.0f / sourceWidthF;
-						const float invSourceHeight = 1.0f / sourceHeightF;
+						const float invSourceWidth = 1.0f / sourceWidth;
+						const float invSourceHeight = 1.0f / sourceHeight;
 						const float invPatchedWidth = 1.0f / patchedWidth;
 						const float invPatchedHeight = 1.0f / patchedHeight;
 						const float sourceU = minX * invSourceWidth;
+						float* uvOut = borderImage->m_pUVCoord;
 						const float sourceV = minY * invSourceHeight;
 						const float scaleU = (usedWidth == sourceWidth) ? 0.5f : 1.0f;
 						const float scaleV = (usedHeight == sourceHeight) ? 0.5f : 1.0f;
 						const float targetU = left * invPatchedWidth;
 						const float targetV = top * invPatchedHeight;
-						float* uvOut = borderImage->m_pUVCoord;
 						for (int i = 0; i < 4; i++) {
-							uvOut[i*2] = (uvOut[i*2] - sourceU) * scaleU + targetU;
-							uvOut[i*2+1] = (uvOut[i*2+1] - sourceV) * scaleV + targetV;
+							uvOut[i*2]   -= sourceU;
+							uvOut[i*2+1] -= sourceV;
+							uvOut[i*2]   *= scaleU;
+							uvOut[i*2+1] *= scaleV;
+							uvOut[i*2]   += targetU;
+							uvOut[i*2+1] += targetV;
 						}
+
 					}
 				}
 
 				if (this->m_loadHardware) {
 					if (CKLBAssetManager::getInstance().isAsyncLoading() == false) {
 						pNewAsset->m_bytePerPix	= bytePerPix;
-						CKLBOGLWrapper::TextureCreateInfo info;
+						CKLBOGLWrapper::STextureCreateEX info;
 						info.width = pNewAsset->m_width;
 						info.height = pNewAsset->m_height;
-						info.pixelFormat = pixelFormat;
 						info.channelCount = channelCount;
+						info.pixelFormat = pixelFormat;
 						info.data = pNewAsset->m_bitmap;
 						info.dataLength = textureSize;
 						info.option = (CKLBOGLWrapper::TEX_OPTION)opt;
 						info.mipmapCount = ((pNewAsset->m_type & (1<<4)) || m_mipmapOnce) ? 2 : 1;
 						m_mipmapOnce = false;
-						pNewAsset->m_pTexture	= pMgr.createTexture(info,
+						pNewAsset->m_pTexture	= pMgr.createTextureEX(info,
 																	 (!m_pReloadAsset) ? NULL : pNewAsset->m_pTexture);
 						// Sync loading.
 					} else {
@@ -2653,10 +2657,6 @@ KLBTextureAssetPlugin::loadAsset(u8* stream, size_t streamSize)
 				} else {
 					pNewAsset->m_pTexture = NULL;
 				}
-
-
-
-
 
 
 
@@ -2963,11 +2963,6 @@ createTexture(u32 orgWidthI, u32 orgHeightI, const char* name,
 				CKLBOGLWrapper::TEX_CHANNEL channelCount;
 				int bytePerPix;
 				switch (pixelFormatID) {
-				case TEXTURE_ASSET_DEPTH16:
-					bytePerPix = 2;
-					channelCount = CKLBOGLWrapper::DEPTH;
-					pixelFormat = GL_UNSIGNED_SHORT;
-					break;
 				case TEXTURE_ASSET_RGB888:
 					bytePerPix = 3;
 					channelCount = CKLBOGLWrapper::RGB;
@@ -2977,6 +2972,11 @@ createTexture(u32 orgWidthI, u32 orgHeightI, const char* name,
 					bytePerPix = 4;
 					channelCount = CKLBOGLWrapper::RGBA;
 					pixelFormat = GL_UNSIGNED_BYTE;
+					break;
+				case TEXTURE_ASSET_DEPTH16:
+					bytePerPix = 2;
+					channelCount = CKLBOGLWrapper::DEPTH;
+					pixelFormat = GL_UNSIGNED_SHORT;
 					break;
 				}
 
@@ -3111,9 +3111,9 @@ void CKLBTextureAsset::updateMovieTexture(u32 textureTarget, u32 textureName,
 
 	const float floatWidth = (float)width;
 	const float floatHeight = (float)height;
-	const float startU = uv[0];
 	const float startV = uv[1];
 	const float endV = uv[3];
+	const float startU = uv[0];
 	const float endU = uv[2];
 	float* xy = image->m_pXYCoord;
 	xy[0] = 0.0f;
@@ -3269,12 +3269,12 @@ freeScreenAsset(const char* name)
 	}
 }
 
-namespace {
-	CKLBGridTextureObject* s_gridTextures[16] = { NULL };
-	u32 s_gridTextureCount = 0;
-	s32 g_gridTextureError = 0;
-	s32 g_gridTextureFirstError = 0;
-}
+CKLBGridTextureObject* gGridsList[16] = { NULL };
+u32 s_gridTextureCount = 0;
+s32 gGridLastError = 0;
+s32 gGridPermanentError = 0;
+
+
 
 
 
@@ -3386,7 +3386,7 @@ namespace {
 
 u16 CKLBGridTextureObject::registerTexture(CKLBGridTextureObject* texture)
 {
-	CKLBGridTextureObject** slots = s_gridTextures;
+	CKLBGridTextureObject** slots = gGridsList;
 	u32 count = s_gridTextureCount, index = 0;
 	for (; index < count; index++) {
 		if (!slots[index]) {
@@ -3405,28 +3405,28 @@ u16 CKLBGridTextureObject::registerTexture(CKLBGridTextureObject* texture)
 
 void CKLBGridTextureObject::releaseTextures()
 {
-	CKLBGridTextureObject** slot = s_gridTextures;
-	for (u32 index = 0; index < s_gridTextureCount; slot++, index++) {
-		if (*slot) {
-			KLBDELETE(*slot);
-			*slot = NULL;
+	for (s32 index = 0; index < s_gridTextureCount; index++) {
+		if (gGridsList[index]) {
+			KLBDELETE(gGridsList[index]);
+			gGridsList[index] = NULL;
 		}
 	}
+
 	s_gridTextureCount = 0;
 }
 
-static void releaseGridTexturesOnPluginShutdown()
-{
-	u32 index = 0;
-	CKLBGridTextureObject** slot = s_gridTextures;
-	for (; index < s_gridTextureCount; index++, slot++) {
-		if (*slot) {
-			KLBDELETE(*slot);
-			*slot = NULL;
-		}
-	}
-	s_gridTextureCount = 0;
-}
+
+
+
+
+
+
+
+
+
+
+
+
 
 // Shared with the scripting façade and the asynchronous grid-loading path.
 CKLBGridTextureObject::CKLBGridTextureObject()
@@ -3485,7 +3485,7 @@ CKLBGridTextureObject::~CKLBGridTextureObject()
 	m_decodeBuffer = NULL;
 
 	if (m_gridID != NULL_IDX) {
-		s_gridTextures[m_gridID] = NULL;
+		gGridsList[m_gridID] = NULL;
 	}
 }
 
@@ -3505,7 +3505,7 @@ void CKLBGridTextureObject::destroy()
 	if (!m_locked) {
 		KLBDELETE(this);
 		if (!CKLBTaskMgr::getInstance().isClearingTaskList() && g_gridTextureDieCallback) {
-			CKLBScriptEnv::getInstance().call_gridTextureDie(g_gridTextureDieCallback, this);
+			CKLBScriptEnv::getInstance().call_gridOnDie(g_gridTextureDieCallback, this);
 		}
 	}
 }
@@ -3712,43 +3712,43 @@ bool CKLBGridTextureObject::unlock()
 
 
 
-#include "jpeglib.h"
-#include "png.h"
-#include <setjmp.h>
 
-struct GridTextureJpegError {
-	jpeg_error_mgr	manager;
-	jmp_buf			recovery;
-};
 
-struct GridTexturePngSource {
-	const u8* cursor;
-	u32 consumed;
-	u32 remaining;
-};
 
-static void gridTextureJpegInitSource(j_decompress_ptr)
-{
-}
 
-static boolean gridTextureJpegFillInputBuffer(j_decompress_ptr)
-{
-	return TRUE;
-}
 
-static void gridTextureJpegSkipInputData(j_decompress_ptr decoder, long byteCount)
-{
-	if (byteCount > 0) {
-		decoder->src->next_input_byte += byteCount;
-		decoder->src->bytes_in_buffer -= byteCount;
-	}
-}
 
-static void gridTextureJpegTermSource(j_decompress_ptr)
-{
-}
 
-bool CKLBGridTextureObject::init(
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+bool CKLBGridTextureObject::initGrid(
 	s32 cellWidth,
 	s32 cellHeight,
 	s32 cellCount,
@@ -3769,7 +3769,7 @@ bool CKLBGridTextureObject::init(
 		 256, 1024,   128, 2048,  2048,  256,
 		1024,  512,   512, 1024,   256, 2048,
 		2048,  512,  1024, 1024,   512, 2048,
-		2048, 1024,  1024, 2048,  2048, 2048
+		2048, 1024,  1024, 2048,  2048, 2048,  4096, 4096
 	};
 
 	klb_assertNull(rgba, "Please force grid to use alpha, 24 bit texture openGL driver are not working correctly on Android XPeria Z");
@@ -3787,7 +3787,7 @@ bool CKLBGridTextureObject::init(
 		storedCellPixels = (u32)cellWidth * (u32)cellHeight;
 		const u32 totalStoredPixels = storedCellPixels * (u32)cellCount;
 		if (totalStoredPixels > 0x400000) {
-			g_gridTextureError = 4;
+			gGridLastError = 4;
 			valid = false;
 		} else {
 			// The size table is sorted by capacity: skip the entries too small to hold every cell.
@@ -3810,7 +3810,7 @@ bool CKLBGridTextureObject::init(
 			} else {
 				index = (totalStoredPixels > 0x2000) ? 6 : 0;
 			}
-			for (; index != sizeof(textureSizes) / sizeof(textureSizes[0]); index += 2) {
+			for (; index != sizeof(textureSizes) / sizeof(textureSizes[0]) - 2; index += 2) {
 				m_columnCount = (u16)(textureSizes[index] / (u32)cellWidth);
 				m_rowCount = (u16)(textureSizes[index + 1] / (u32)cellHeight);
 				if ((u32)m_columnCount * m_rowCount >= (u32)cellCount) {
@@ -3819,7 +3819,7 @@ bool CKLBGridTextureObject::init(
 					break;
 				}
 			}
-			if (index == sizeof(textureSizes) / sizeof(textureSizes[0])) {
+			if (index == sizeof(textureSizes) / sizeof(textureSizes[0]) - 2) {
 				klb_assertAlways("Too many item for a 2048x2048 texture");
 			}
 		}
@@ -3852,7 +3852,7 @@ bool CKLBGridTextureObject::init(
 			m_uploadBuffer = KLBNEWA(u8, m_channelCount * storedCellPixels);
 			m_decodeBuffer = KLBNEWA(u8, m_channelCount * storedCellPixels);
 			if (!m_pTexture || !m_pTextureUsage || !m_gridImages || !m_imagePointers || !m_cellTextures || !m_cellStates || !m_cellGeometry) {
-				g_gridTextureError = 6;
+				gGridLastError = 6;
 				allocated = false;
 			} else {
 				const float uvScaleX = 1.0f / m_textureWidth;
@@ -3877,7 +3877,7 @@ bool CKLBGridTextureObject::init(
 						state.previous = (u16)(cell - 1);
 						state.next = (u16)(cell + 1);
 						state.source = NULL;
-						state.status.value = (u16)(LIST_RECLAIM << 4);
+						state.status = (u16)(LIST_RECLAIM << 4);
 						CKLBTextureAsset& cellTexture = m_cellTextures[cell];
 						cellTexture.setNameDirect(NULL);
 						cellTexture.m_totalVertexCount = 0;
@@ -3954,62 +3954,62 @@ bool CKLBGridTextureObject::init(
 	return valid && allocated;
 }
 
-void CKLBTextureAsset::onFirstReference()
+void CKLBTextureAsset::onIncrementRefStart()
 {
-	m_pTextureState->activateCell(this);
+	m_pTextureState->reactivate(this);
 }
 
-void CKLBTextureAsset::onLastReference()
+void CKLBTextureAsset::onDecrementRefEnd()
 {
-	m_pTextureState->releaseCell(this);
+	m_pTextureState->deactivate(this);
 }
 
 CKLBGridTextureObject* CKLBGridTextureObject::create(s32 cellWidth, s32 cellHeight, s32 cellCount, bool rgba, bool border)
 {
 	CKLBGridTextureObject* texture = KLBNEW(CKLBGridTextureObject);
-	g_gridTextureError = 0;
-	if (texture && !texture->init(cellWidth, cellHeight, cellCount, rgba, border)) {
+	gGridLastError = 0;
+	if (texture && !texture->initGrid(cellWidth, cellHeight, cellCount, rgba, border)) {
 		KLBDELETE(texture);
 		texture = NULL;
 	}
-	if (g_gridTextureError && !g_gridTextureFirstError) { g_gridTextureFirstError = g_gridTextureError; }
+	if (gGridLastError && !gGridPermanentError) { gGridPermanentError = gGridLastError; }
 	return texture;
 }
 
-bool gridRequestCache(void* grid, AssetGridSource* source, const char* name)
+bool ASSET_GridRequestCache(void* grid, ASSET_StreamDesc* source, const char* name)
 {
-	g_gridTextureError = 0;
+	gGridLastError = 0;
 	if (grid) {
 		CKLBGridTextureObject* texture = static_cast<CKLBGridTextureObject*>(grid);
-		if (texture->findImage(name) != NULL_IDX) { return true; }
-		return texture->loadImage(source, name) != NULL_IDX;
+		if (texture->isInCacheOrActive(name) != NULL_IDX) { return true; }
+		return texture->loadRAW(source, name) != NULL_IDX;
 	}
-	g_gridTextureError = 1;
-	if (!g_gridTextureFirstError) { g_gridTextureFirstError = g_gridTextureError; }
+	gGridLastError = 1;
+	if (!gGridPermanentError) { gGridPermanentError = gGridLastError; }
 	return false;
 }
 
-u32 gridLoadImage(void* grid, AssetGridSource* source, const char* name, bool reload)
+u32 ASSET_LoadImage(void* grid, ASSET_StreamDesc* source, const char* name, bool reload)
 {
-	g_gridTextureError = 0;
+	gGridLastError = 0;
 	CKLBGridTextureObject* texture = static_cast<CKLBGridTextureObject*>(grid);
 	u32 assetID = NULL_IDX;
 	if (texture) {
 		if (reload) {
-			assetID = texture->reloadImage(source, name);
+			assetID = texture->asyncLoadRAW(source, name);
 		} else {
-			assetID = texture->loadImage(source, name);
+			assetID = texture->loadRAW(source, name);
 		}
 	} else {
-		g_gridTextureError = 1;
+		gGridLastError = 1;
 	}
-	if (g_gridTextureError && !g_gridTextureFirstError) { g_gridTextureFirstError = g_gridTextureError; }
+	if (gGridLastError && !gGridPermanentError) { gGridPermanentError = gGridLastError; }
 	return assetID;
 }
 
 bool CKLBLuaLibASSET::setGridLocked(const void* grid, bool locked)
 {
-	g_gridTextureError = 0;
+	gGridLastError = 0;
 	bool result = false;
 	if (grid) {
 		CKLBGridTextureObject* texture = const_cast<CKLBGridTextureObject*>(static_cast<const CKLBGridTextureObject*>(grid));
@@ -4020,21 +4020,21 @@ bool CKLBLuaLibASSET::setGridLocked(const void* grid, bool locked)
 			result = texture->unlock();
 		}
 	} else {
-		g_gridTextureError = 1;
+		gGridLastError = 1;
 	}
-	if (g_gridTextureError && !g_gridTextureFirstError) { g_gridTextureFirstError = g_gridTextureError; }
+	if (gGridLastError && !gGridPermanentError) { gGridPermanentError = gGridLastError; }
 	return result;
 }
 
 s32 CKLBLuaLibASSET::getGridError(bool clear)
 {
 	if (clear) {
-		s32 error = g_gridTextureFirstError;
-		g_gridTextureFirstError = 0;
+		s32 error = gGridPermanentError;
+		gGridPermanentError = 0;
 		return error;
 	}
-	s32 error = g_gridTextureError;
-	g_gridTextureError = 0;
+	s32 error = gGridLastError;
+	gGridLastError = 0;
 	return error;
 }
 
@@ -4043,7 +4043,7 @@ void CKLBLuaLibASSET::setGridDieCallback(const char* callback)
 	setGridTextureDieCallback(callback);
 }
 
-u16 CKLBGridTextureObject::reloadImage(AssetGridSource* source, const char* name)
+u16 CKLBGridTextureObject::asyncLoadRAW(ASSET_StreamDesc* source, const char* name)
 {
 	const CKLBAbstractAsset* asset = CKLBAssetManager::getInstance().findAsset(name);
 	if (!asset) {
@@ -4058,232 +4058,16 @@ u16 CKLBGridTextureObject::reloadImage(AssetGridSource* source, const char* name
 	const u16 columnCount = m_columnCount;
 	const u16 row = cellIndex / columnCount;
 	const u32 column = (u32)cellIndex - (u32)columnCount * row;
-	updateCell(column, row, source);
+	updateTexture(column, row, source);
 	return assetID;
 }
 
-void gridTexturePngRead(png_structp decoder, png_bytep destination, u32 byteCount);
-bool decodeTextureImage(u8* source, u32 sourceSize, u32 expectedWidth, u32 expectedHeight, u8* pixels, u32 byteCount, u32* channelCount, TextureDecodeTarget* target)
-{
-	png_structp decoder = NULL;
-	png_infop information = NULL;
-	*channelCount = 0;
-	bool failed = true;
-	if (!png_sig_cmp(source, 0, 8)) {
-		decoder = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
-		if (decoder) {
-			information = png_create_info_struct(decoder);
-			if (information && !setjmp(png_jmpbuf(decoder))) {
-				GridTexturePngSource input;
-				input.cursor = source;
-				input.remaining = sourceSize;
-				input.consumed = 0;
-				png_set_read_fn(decoder, &input, reinterpret_cast<png_rw_ptr>(gridTexturePngRead));
-				png_read_info(decoder, information);
-				const u32 width = png_get_image_width(decoder, information);
-				const s32 height = png_get_image_height(decoder, information);
-				png_bytep* rows = KLBNEWA(png_bytep, height);
-				if ((!expectedWidth || width == expectedWidth) && (!expectedHeight || height == expectedHeight)) {
-					const u8 bitDepth = png_get_bit_depth(decoder, information);
-					u32 channels = png_get_channels(decoder, information);
-					const u8 colorType = png_get_color_type(decoder, information);
-					bool grayscale = false;
-					switch (colorType) {
-					case PNG_COLOR_TYPE_GRAY:
-					case PNG_COLOR_TYPE_GRAY_ALPHA:
-						grayscale = true;
-						break;
-					case PNG_COLOR_TYPE_PALETTE:
-						png_set_palette_to_rgb(decoder);
-						channels = 3;
-						break;
-					}
-					if (target) {
-						target->width = width;
-						target->height = height;
-						target->channelCount = channels;
-						if (target->allocate) {
-							target->pixels = pixels;
-							if (target->allocate(target)) {
-								pixels = target->pixels;
-								byteCount = target->byteCount;
-							}
-						}
-					}
-					failed = false;
-					if (byteCount) {
-						const u32 requiredBytes = width * height * channels;
-						if (requiredBytes > byteCount) {
-							failed = true;
-						} else {
-							failed = grayscale;
-						}
-					} else {
-						pixels = KLBNEWA(u8, width * height * channels);
-					}
-					if (!failed) {
-						if (png_get_valid(decoder, information, PNG_INFO_tRNS)) {
-							png_set_tRNS_to_alpha(decoder);
-							channels++;
-						}
-						if (bitDepth == 16) {
-							png_set_strip_16(decoder);
-						}
-						png_set_interlace_handling(decoder);
-						png_read_update_info(decoder, information);
-						for (s32 row = 0; row < height; row++) {
-							const u32 line = (u32)row;
-							rows[line] = pixels + line * width * channels;
-						}
-						png_read_image(decoder, rows);
-						png_read_end(decoder, information);
-						*channelCount = channels;
-					}
-				}
-				KLBDELETEA(rows);
-			}
-		}
-		png_destroy_read_struct(&decoder, &information, NULL);
-	}
-	return !failed;
-}
+#include "TextureDecoder.inl"
 
-void gridTextureJpegSetSource(j_decompress_ptr decoder, const u8* data, size_t size)
-{
-	if (!decoder->src) {
-		decoder->src = reinterpret_cast<jpeg_source_mgr*>(decoder->mem->alloc_small(reinterpret_cast<j_common_ptr>(decoder), JPOOL_PERMANENT, sizeof(jpeg_source_mgr)));
-	}
-	decoder->src->init_source = gridTextureJpegInitSource;
-	decoder->src->fill_input_buffer = gridTextureJpegFillInputBuffer;
-	decoder->src->skip_input_data = gridTextureJpegSkipInputData;
-	decoder->src->resync_to_restart = jpeg_resync_to_restart;
-	decoder->src->term_source = gridTextureJpegTermSource;
-	decoder->src->bytes_in_buffer = size;
-	decoder->src->next_input_byte = data;
-}
-
-void gridTextureJpegErrorExit(j_common_ptr decoder)
-{
-	GridTextureJpegError* error = reinterpret_cast<GridTextureJpegError*>(decoder->err);
-	longjmp(error->recovery, 1);
-}
-
-bool decodeGridJpeg(const u8* stream, u32 streamSize, u32 expectedWidth, u32 expectedHeight, u8* pixels, u32 capacity, u32* channelCount)
-{
-	JSAMPROW rows[1];
-	jpeg_decompress_struct decoder;
-	GridTextureJpegError error;
-	decoder.err = jpeg_std_error(&error.manager);
-	error.manager.error_exit = gridTextureJpegErrorExit;
-	if (setjmp(error.recovery)) {
-		jpeg_destroy_decompress(&decoder);
-		return true;
-	}
-	jpeg_create_decompress(&decoder);
-	gridTextureJpegSetSource(&decoder, stream, streamSize);
-	jpeg_read_header(&decoder, TRUE);
-	jpeg_start_decompress(&decoder);
-	const u32 sourceChannels = decoder.num_components;
-	const u32 width = decoder.output_width;
-	const u32 height = decoder.output_height;
-	boolean unsupported;
-	switch (decoder.num_components) {
-	case 1:
-	case 3:
-		unsupported = FALSE;
-		break;
-	default:
-		unsupported = TRUE;
-		break;
-	}
-	bool decoded = false;
-	if (!expectedWidth || width == expectedWidth) {
-		const u32 pixelCount = width * height;
-		const bool bufferTooSmall = pixelCount * 3 > capacity;
-		if (!((expectedHeight && height != expectedHeight) || bufferTooSmall || unsupported)) {
-			const u32 rowBytes = width * sourceChannels;
-			while (decoder.output_scanline < height) {
-				rows[0] = pixels + decoder.output_scanline * rowBytes;
-				jpeg_read_scanlines(&decoder, rows, 1);
-			}
-			if (sourceChannels == 1) {
-				const u8* sample = &pixels[pixelCount - 1];
-				u8* texel = &pixels[(pixelCount - 1) * 3];
-				for (u32 i = 0; i < pixelCount; ++i) {
-					const u8 grey = *sample--;
-					texel[0] = grey;
-					texel[1] = grey;
-					texel[2] = grey;
-					texel -= 3;
-				}
-			}
-			*channelCount = 3;
-			decoded = true;
-		}
-	}
-	jpeg_finish_decompress(&decoder);
-	jpeg_destroy_decompress(&decoder);
-	return decoded;
-}
-
-u16 CKLBGridTextureObject::loadImage(AssetGridSource* source, const char* name)
-{
-	CKLBAssetManager& manager = CKLBAssetManager::getInstance();
-	if (!manager.findAsset(name)) {
-		u16 cellIndex = popFront(LIST_RECLAIM);
-		if (cellIndex == NULL_IDX) {
-			cellIndex = popBack(LIST_FREE);
-			if (cellIndex == NULL_IDX) {
-				g_gridTextureError = 3;
-				klb_assertAlways("GRID TEXTURE FULL, IMAGE LOADING FAIL");
-			}
-			// Recycling a live cell: its texture still owns a manager slot.
-			manager.freeAssetSlot(m_imagePointers[cellIndex]->getTexture()->getAssetID());
-		}
-
-		KLBDELETEA(m_imagePointers[cellIndex]->m_pName);
-		KLBDELETEA(m_cellTextures[cellIndex].m_pName);
-
-		m_cellTextures[cellIndex].setNameDirect(name);
-		char imageName[1024];
-		sprintf(imageName, "%s.imag", name);
-		m_imagePointers[cellIndex]->setNameDirect(imageName);
-
-		const u16 columnCount = m_columnCount;
-		const u16 row = cellIndex / columnCount;
-		const u32 column = (u32)cellIndex - (u32)columnCount * row;
-		updateCell(column, row, source);
-
-		manager.allocateAssetSlot(&m_cellTextures[cellIndex]);
-
-		pushFront(LIST_FREE, cellIndex);
-		return cellIndex | m_gridID;
-	}
-	return reloadImage(source, name);
-}
-
-u16 CKLBGridTextureObject::findImage(const char* name) const
-{
-	const CKLBAbstractAsset* asset =
-		CKLBAssetManager::getInstance().findAsset(name);
-	u16 assetID = NULL_IDX;
-	if (asset) {
-		assetID = const_cast<CKLBAbstractAsset*>(asset)->getAssetID();
-		const u16 gridID = assetID >> 12;
-		const u16 cellIndex = assetID & 0x0fff;
-		if ((gridID != m_gridID) ||
-			(cellIndex >= (u32)m_rowCount * m_columnCount) ||
-			(&m_cellTextures[cellIndex] != asset)) {
-			assetID = NULL_IDX;
-		}
-	}
-	return assetID;
-}
-
-bool CKLBGridTextureObject::updateCell(
+bool CKLBGridTextureObject::updateTexture(
 	u32 column,
 	u32 row,
-	AssetGridSource* source
+	ASSET_StreamDesc* source
 )
 {
 	u8* const* decodedSource;
@@ -4295,19 +4079,11 @@ bool CKLBGridTextureObject::updateCell(
 		switch (source->option) {
 		case 5: {
 			u32 decodedChannels = 4;
-			if (decodeTextureImage(
-					source->data,
-					source->length,
-					m_cellWidth,
-					m_cellHeight,
-					m_decodeBuffer,
-					m_cellWidth * m_cellHeight * 4,
-					&decodedChannels,
-					NULL)) {
+			if (decodePNGStream(source->data, source->length, m_cellWidth, m_cellHeight, m_decodeBuffer, m_cellWidth * m_cellHeight * 4, &decodedChannels, NULL)) {
 				sourceChannels = decodedChannels;
 				decodeFailed = false;
 			} else {
-				g_gridTextureError = -1;
+				gGridLastError = -1;
 				sourceChannels = m_channelCount;
 				decodeFailed = true;
 			}
@@ -4315,18 +4091,11 @@ bool CKLBGridTextureObject::updateCell(
 		}
 		case 6: {
 			u32 decodedChannels = 3;
-			if (decodeGridJpeg(
-					source->data,
-					source->length,
-					m_cellWidth,
-					m_cellHeight,
-					m_decodeBuffer,
-					m_cellWidth * m_cellHeight * 4,
-					&decodedChannels)) {
+			if (decodeJPGStream(source->data, source->length, m_cellWidth, m_cellHeight, m_decodeBuffer, m_cellWidth * m_cellHeight * 4, &decodedChannels)) {
 				sourceChannels = decodedChannels;
 				decodeFailed = false;
 			} else {
-				g_gridTextureError = -1;
+				gGridLastError = -1;
 				sourceChannels = m_channelCount;
 				decodeFailed = true;
 			}
@@ -4361,6 +4130,9 @@ bool CKLBGridTextureObject::updateCell(
 					*destination++ = *pixel++;
 					*destination++ = *pixel++;
 					pixel++;
+#if defined(__x86_64__)
+					reinterpret_cast<u8&>(decodeFailed) = __builtin_annotation(reinterpret_cast<u8&>(decodeFailed), "");
+#endif
 				}
 			} else {
 				for (u32 index = 0; index < pixelCount; index++) {
@@ -4368,6 +4140,9 @@ bool CKLBGridTextureObject::updateCell(
 					*destination++ = *pixel++;
 					*destination++ = *pixel++;
 					*destination++ = 255;
+#if defined(__x86_64__)
+					reinterpret_cast<u8&>(decodeFailed) = __builtin_annotation(reinterpret_cast<u8&>(decodeFailed), "");
+#endif
 				}
 			}
 		}
@@ -4375,7 +4150,6 @@ bool CKLBGridTextureObject::updateCell(
 	} else if (m_cellHeight * sourceChannels * m_cellWidth > decodedLength) {
 		decodeFailed = true;
 	}
-
 	if (decodeFailed) {
 		u8* blankTarget = const_cast<u8*>(uploadPixels);
 		if (uploadPixels == source->data) {
@@ -4385,14 +4159,13 @@ bool CKLBGridTextureObject::updateCell(
 			(u32)m_cellWidth * (u32)m_cellHeight * (u32)m_channelCount;
 		memset(blankTarget, 0, blankLength);
 	}
-
+	const bool succeeded = !decodeFailed;
 	if (m_hasBorder) {
 		const u32 cellWidth = m_cellWidth;
 		const u32 channels = m_channelCount;
+		const u32 rowBytes = channels * cellWidth;
 		const u32 borderedWidth = cellWidth + 2;
 		const u32 destinationStride = borderedWidth * channels;
-
-		const u32 rowBytes = channels * cellWidth;
 		for (s32 y = (s32)m_cellHeight - 1; y >= 0; y--) {
 			memcpy(
 				m_uploadBuffer + ((y + 1) * destinationStride + m_channelCount),
@@ -4400,30 +4173,27 @@ bool CKLBGridTextureObject::updateCell(
 				rowBytes);
 		}
 		for (u32 y = 0; y < m_cellHeight; y++) {
-			const u32 rowOffset = (y + 1) * destinationStride;
-			u8* leftBorder = m_uploadBuffer + rowOffset;
+			u8* leftBorder = &m_uploadBuffer[(y + 1) * destinationStride];
 			memcpy(leftBorder, leftBorder + m_channelCount, m_channelCount);
 			u8* rightBorder =
-				m_uploadBuffer + ((y + 2) * destinationStride - m_channelCount);
+				&m_uploadBuffer[(y + 2) * destinationStride - m_channelCount];
 			memcpy(rightBorder, rightBorder - m_channelCount, m_channelCount);
 		}
 		memcpy(
 			m_uploadBuffer,
 			m_uploadBuffer + destinationStride,
 			destinationStride);
-		const u32 bottomOffset = (m_cellHeight + 1) * destinationStride;
 		memcpy(
-			m_uploadBuffer + bottomOffset,
-			m_uploadBuffer + m_cellHeight * destinationStride,
+			&m_uploadBuffer[(m_cellHeight + 1) * destinationStride],
+			&m_uploadBuffer[m_cellHeight * destinationStride],
 			destinationStride);
-
 		if (m_channelCount == 4) {
-			u8* topAlpha = &m_uploadBuffer[3];
-			u8* bottomAlpha =
-				&m_uploadBuffer[borderedWidth * (m_cellHeight + 1) * channels + 3];
-			for (s32 offset = 0; offset < destinationStride; offset += 4) {
-				topAlpha[offset] = 0;
-				bottomAlpha[offset] = 0;
+			u8* pixel = m_uploadBuffer;
+			const u32 bottomOffset = (m_cellHeight + 1) * destinationStride;
+			for (u32 offset = 0; offset < destinationStride; offset += 4) {
+				pixel[3] = 0;
+				pixel[bottomOffset + 3] = 0;
+				pixel += 4;
 			}
 			const u32 cellWidth = m_cellWidth;
 			u8* borderedRow = m_uploadBuffer + destinationStride;
@@ -4433,21 +4203,18 @@ bool CKLBGridTextureObject::updateCell(
 				borderedRow += destinationStride;
 			}
 		}
-
-		if (decodeFailed) {
+		if (!succeeded) {
 			return false;
 		}
-		column *= m_cellWidth + 2;
-		row *= m_cellHeight + 2;
 		return m_pTexture->updateTexture(
-			column,
-			row,
+			column * (m_cellWidth + 2),
+			row * (m_cellHeight + 2),
 			m_cellWidth + 2,
 			m_cellHeight + 2,
 			m_uploadBuffer,
 			(m_cellWidth + 2) * (m_cellHeight + 2) * m_channelCount);
 	}
-	if (decodeFailed) {
+	if (!succeeded) {
 		return false;
 	}
 	return m_pTexture->updateTexture(
@@ -4459,65 +4226,78 @@ bool CKLBGridTextureObject::updateCell(
 		m_cellWidth * m_cellHeight * m_channelCount);
 }
 
-void gridTexturePngRead(
-	png_structp decoder,
-	png_bytep destination,
-	u32 byteCount
-)
+u16 CKLBGridTextureObject::loadRAW(ASSET_StreamDesc* source, const char* name)
 {
-	GridTexturePngSource* source =
-		static_cast<GridTexturePngSource*>(png_get_progressive_ptr(decoder));
-	if (source->remaining < byteCount) {
-		png_error(decoder, "EOF");
-	}
+	CKLBAssetManager& manager = CKLBAssetManager::getInstance();
+	if (!manager.findAsset(name)) {
+		u16 cellIndex = popFront(LIST_RECLAIM);
+		if (cellIndex == NULL_IDX) {
+			cellIndex = popBack(LIST_FREE);
+			if (cellIndex == NULL_IDX) {
+				gGridLastError = 3;
+				klb_assertAlways("GRID TEXTURE FULL, IMAGE LOADING FAIL");
+			}
+			// Recycling a live cell: its texture still owns a manager slot.
+			manager.freeAssetSlot(m_imagePointers[cellIndex]->getTexture()->getAssetID());
+		}
 
-	for (u32 index = 0; index < byteCount; index++) {
-		destination[index] = source->cursor[index];
+		KLBDELETEA(m_imagePointers[cellIndex]->m_pName);
+		KLBDELETEA(m_cellTextures[cellIndex].m_pName);
+
+		m_cellTextures[cellIndex].setNameDirect(name);
+		char imageName[1024];
+		sprintf(imageName, "%s.imag", name);
+		m_imagePointers[cellIndex]->setNameDirect(imageName);
+
+		const u16 columnCount = m_columnCount;
+		const u16 row = cellIndex / columnCount;
+		const u32 column = (u32)cellIndex - (u32)columnCount * row;
+		updateTexture(column, row, source);
+
+		manager.allocateAssetSlot(&m_cellTextures[cellIndex]);
+
+		pushListStart(LIST_FREE, cellIndex);
+		return cellIndex | m_gridID;
 	}
-	source->cursor += byteCount;
-	source->remaining -= byteCount;
+	return asyncLoadRAW(source, name);
 }
 
-void CKLBGridTextureObject::activateCell(CKLBTextureAsset* texture)
+u16 CKLBGridTextureObject::isInCacheOrActive(const char* name) const
+{
+	CKLBTextureAsset* asset =
+		(CKLBTextureAsset*)CKLBAssetManager::getInstance().findAsset(name);
+	u16 assetID = NULL_IDX;
+	if (asset) {
+		assetID = asset->getAssetID();
+		const u16 gridID = assetID >> 12;
+		const u16 cellIndex = assetID & 0x0fff;
+		if ((gridID != m_gridID) ||
+			(cellIndex >= (u32)m_rowCount * m_columnCount) ||
+			(&m_cellTextures[cellIndex] != asset)) {
+			assetID = NULL_IDX;
+		}
+	}
+	return assetID;
+}
+
+void CKLBGridTextureObject::reactivate(CKLBTextureAsset* texture)
 {
 	u16 cellIndex = texture - m_cellTextures;
-	CellState& cell = m_cellStates[cellIndex];
-	unlinkCell(LIST_FREE, cellIndex);
-
-	u16 oldHead = m_listHeads[LIST_LIVE];
-	cell.next = oldHead;
-	cell.previous = NULL_IDX;
-	cell.status.bytes.lifecycle &= 0xf;
-	m_listHeads[LIST_LIVE] = cellIndex;
-	if (oldHead != NULL_IDX) {
-		m_cellStates[oldHead].previous = cellIndex;
-	} else {
-		m_listTails[LIST_LIVE] = cellIndex;
-	}
+	remove(LIST_FREE, cellIndex);
+	pushListStart(LIST_LIVE, cellIndex);
 	texture->m_pTextureState->incrementRefCount();
 }
 
-void CKLBGridTextureObject::releaseCell(CKLBTextureAsset* texture)
+void CKLBGridTextureObject::deactivate(CKLBTextureAsset* texture)
 {
 	u16 cellIndex = texture - m_cellTextures;
 	CellState& cell = m_cellStates[cellIndex];
-	unlinkCell(LIST_LIVE, cellIndex);
+	remove(LIST_LIVE, cellIndex);
 
-	u16 state = cell.status.value;
-	u16 unregister = state & 1;
-	cell.status.value = state & ~1;
-
-	CellList destination = (CellList)(unregister + 1);
-	u16 oldHead = m_listHeads[destination];
-	cell.next = oldHead;
-	cell.previous = NULL_IDX;
-	cell.status.value = (state & 0xff0e) | (destination << 4);
-	m_listHeads[destination] = cellIndex;
-	if (oldHead != NULL_IDX) {
-		m_cellStates[oldHead].previous = cellIndex;
-	} else {
-		m_listTails[destination] = cellIndex;
-	}
+	u16 state = cell.status;
+	bool unregister = state & 1;
+	cell.status = state & ~1;
+	pushListStart(unregister ? LIST_RECLAIM : LIST_FREE, cellIndex);
 
 	if (unregister) {
 		CKLBAssetManager::getInstance().freeAssetSlot(texture->getAssetID());
@@ -4525,7 +4305,7 @@ void CKLBGridTextureObject::releaseCell(CKLBTextureAsset* texture)
 	texture->m_pTextureState->decrementRefCount();
 }
 
-u16 CKLBGridTextureObject::popFront(CellList list)
+u16 CKLBGridTextureObject::popFront(ELIST list)
 {
 	u16 cellIndex = m_listHeads[list];
 	if (cellIndex != NULL_IDX) {
@@ -4540,7 +4320,7 @@ u16 CKLBGridTextureObject::popFront(CellList list)
 	return cellIndex;
 }
 
-u16 CKLBGridTextureObject::popBack(CellList list)
+u16 CKLBGridTextureObject::popBack(ELIST list)
 {
 	u16 cellIndex = m_listTails[list];
 	if (cellIndex != NULL_IDX) {
@@ -4555,13 +4335,13 @@ u16 CKLBGridTextureObject::popBack(CellList list)
 	return cellIndex;
 }
 
-void CKLBGridTextureObject::pushFront(CellList list, u16 cellIndex)
+void CKLBGridTextureObject::pushListStart(ELIST list, u16 cellIndex)
 {
 	u16 oldHead = m_listHeads[list];
 	CellState& cell = m_cellStates[cellIndex];
 	cell.next = oldHead;
 	cell.previous = NULL_IDX;
-	cell.status.value = (cell.status.value & 0xff0f) | (list << 4);
+	cell.status = (cell.status & 0xff0f) | (list << 4);
 	m_listHeads[list] = cellIndex;
 	if (oldHead != NULL_IDX) {
 		m_cellStates[oldHead].previous = cellIndex;
@@ -4570,7 +4350,7 @@ void CKLBGridTextureObject::pushFront(CellList list, u16 cellIndex)
 	}
 }
 
-void CKLBGridTextureObject::unlinkCell(CellList list, u16 cellIndex)
+void CKLBGridTextureObject::remove(ELIST list, u16 cellIndex)
 {
 	CellState& cell = m_cellStates[cellIndex];
 	u16 next = cell.next;
@@ -4589,8 +4369,24 @@ void CKLBGridTextureObject::unlinkCell(CellList list, u16 cellIndex)
 
 void CKLBGridTextureObject::markCellReferenced(u16 cellIndex)
 {
-	m_cellStates[cellIndex].status.value |= 1;
+	m_cellStates[cellIndex].status |= 1;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /*
  * Here is the implementation of the ETC1 decoder part taken out from the 
@@ -4649,9 +4445,7 @@ void CKLBGridTextureObject::markCellReferenced(u16 cellIndex)
 #define RG_ETC1_BUILD_DEBUG
 #endif
 
-// The decoder is fed validated texture blocks; keep its internal diagnostics
-// independent from the engine's debug assertion configuration.
-#define RG_ETC1_ASSERT(expression) ((void)0)
+#define RG_ETC1_ASSERT assert
 
 namespace rg_etc1
 {
@@ -5034,8 +4828,6 @@ namespace rg_etc1
       }
    };
 
-#undef RG_ETC1_GET_KEY
-#undef RG_ETC1_GET_KEY_FROM_INDEX
 
    color_quad_u8 etc1_block::unpack_color5(uint16 packed_color5, bool scaled, uint alpha)
    {

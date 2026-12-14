@@ -31,7 +31,7 @@ public:
 
 	void processUI      ();
 	void resetSelectable(CKLBUISelectable * pSelectable);
-	void resetDragTarget(CKLBUISelectable * pSelectable);
+	void resetActiveSelectable(CKLBUISelectable * pSelectable);
 	void dumpFormList   ();
 
 	void registForm     (SFormCtrlList * pList);
@@ -43,7 +43,7 @@ public:
 		MV_BORDER = 20	// TAPからこのpixel数以上DRAGしたら、クリック操作ではないと判断
 	};
 private:
-	s32 processRelease(const PAD_ITEM * item, CKLBUISelectable ** ppCtrl);
+	s32 processReleaseCancel(const PAD_ITEM * item, CKLBUISelectable ** ppCtrl);
 
 	// 現在稼働中のフォームごとに、各フォームのコントロールリストが登録される。
 	SFormCtrlList		*	m_pFormBegin;

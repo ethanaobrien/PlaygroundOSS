@@ -699,7 +699,7 @@ CKLBImageAsset* CKLBSWFMovie::getImage(u16 movieID) {
 	return pBmpLoaded[movieID];
 }
 
-CKLBNode* CKLBSWFAsset::addMovieA(char* name, u16 layer, u16 maskLayer, u8 maskFlag, SMatrix2D* m, CKLBNode* root, const char** templateTable, u32 pairCount) {
+CKLBNode* CKLBSWFAsset::addMovieA(char* name, u16 layer, u16 maskLayer, bool maskFlag, SMatrix2D* m, CKLBNode* root, const char** templateTable, u32 pairCount) {
 	u16 index;
 	if (name == NULL) {
 		index = this->m_uiMovieCount-1;
@@ -767,7 +767,7 @@ CKLBNode* CKLBSWFAsset::addMovieA(char* name, u16 layer, u16 maskLayer, u8 maskF
 
 
 
-CKLBNode* CKLBSWFAsset::addMovieB(u16 movieID, u16 layer, u16 maskLayer, u8 maskFlag, SMatrix2D* m, CKLBNode* root, const char** convTable, u32 convCount) {
+CKLBNode* CKLBSWFAsset::addMovieB(u16 movieID, u16 layer, u16 maskLayer, bool maskFlag, SMatrix2D* m, CKLBNode* root, const char** convTable, u32 convCount) {
 	CKLBNode* newMovie = NULL; // Fail by default.
 	int movieIndex = movieID * SIZE_MOVIE_INFO;
 	int type = m_aMovieInfo[ movieIndex + CODE_FRAMECOUNT];
@@ -822,8 +822,8 @@ CKLBNode* CKLBSWFAsset::addMovieB(u16 movieID, u16 layer, u16 maskLayer, u8 mask
 			lMovie->m_movieEndCode	= m_aMovieInfo[ movieIndex + CODE_ENDINDEX];
 			lMovie->m_movieCode		= lMovie->m_movieStartCode + SKIP_SHOW; // Skip custom show frame "0"
 			lMovie->m_uiFrame		= 1;
-			lMovie->m_frameIncrement		= 1;
 			lMovie->m_isPlaying			= PLAYING;
+			lMovie->m_frameIncrement		= 1;
 			lMovie->m_isPlayingBackup	= PLAYING;
 			lMovie->m_msPerFrame	= m_msPerFrame;
 
@@ -891,15 +891,15 @@ CKLBNode* CKLBSWFAsset::addMovieB(u16 movieID, u16 layer, u16 maskLayer, u8 mask
 
 				CKLBNode* pMovie	= KLBNEW(CKLBNode);
 				if (pMovie) {
-					if (maskFlag != 0) {
+					if (maskFlag) {
 						float transparentColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 						pSpr->setColor(transparentColor);
-					}
-					if (maskFlag == 0) {
+						if (pMovie->setRenderSlotCount(2)) {
+							pMovie->setRender(maskWriteState, 0);
+							pMovie->setRender(pSpr, 1);
+						}
+					} else {
 						pMovie->setRender(pSpr, 0);
-					} else if (pMovie->setRenderSlotCount(2)) {
-						pMovie->setRender(maskWriteState, 0);
-						pMovie->setRender(pSpr, 1);
 					}
 					pMovie->setRenderOnDestroy(true);
 					newMovie = pMovie;
@@ -977,15 +977,15 @@ CKLBNode* CKLBSWFAsset::addMovieB(u16 movieID, u16 layer, u16 maskLayer, u8 mask
 
 		// Node added at construction already.
 		
-		if (maskFlag == 0) {
-			newMovie->m_useParentColor = true;
-		} else {
+		if (maskFlag) {
 			SColorVector color;
 			color.m_vector[0] = 0.0f;
 			color.m_vector[1] = 0.0f;
 			color.m_vector[2] = 0.0f;
 			color.m_vector[3] = 0.0f;
 			newMovie->setColorMatrix(color);
+		} else {
+			newMovie->m_useParentColor = true;
 		}
 	}
 	return newMovie;
@@ -1079,7 +1079,7 @@ void CKLBSWFMovie::freeTables() {
 
 void CKLBSWFMovie::replaceAsset(const char* sourceName, CKLBAsset* replacement) {
 	CKLBImageAsset** images = m_aBitmapLoaded ? m_aBitmapLoaded : m_player->m_aBitmapLoaded;
-	if (images && m_player->m_uiMovieCount) {
+	if (images) {
 		for (u32 n = 0; n < m_player->m_uiMovieCount; n++) {
 			CKLBImageAsset* image = images[n];
 			if (image && image->getFileSource() && strcmp(image->getFileSource(), sourceName) == 0) {
@@ -1485,11 +1485,11 @@ void CKLBSWFMovie::nextFrame(u16 frame) {
 			while (child) {
 				CKLBNode* nextChild = ((CKLBSWFMovie*)child)->m_pBrother;
 				if (!(((CKLBSWFMovie*)child)->m_layer & 1)) {
-					child->m_status |= CMATRIX_CHANGE;
-					child->m_localColorMatrix = s_firstFrameColor;
-					child->m_pColorMatrix = ((CKLBSWFMovie*)child)->m_parent->m_pColorMatrix;
-					child->m_useParentColor = true;
-					child->markUpTree();
+					child->setColorMatrix(s_firstFrameColor);
+
+
+
+
 				}
 				child = nextChild;
 			}
@@ -1723,7 +1723,7 @@ nextInstruction:
 							}
 
 							if (movie == NULL) {
-								movie = m_player->addMovieB(movieID, objectLayer, clipLayer, m_isClipped, NULL, this, NULL, 0); // Default matrix is set, update by place.
+								movie = addMovie(movieID, objectLayer, clipLayer, m_isClipped); // Default matrix is set, update by place.
 							}
 						}
 
@@ -1798,7 +1798,7 @@ nextInstruction:
 							//
 							// Layer field carries the optional render mode.
 							//
-							u8 renderMode = static_cast<u8>(layer >> 16);
+							u8 renderMode = (layer >> 16) & 0x0F;
 
 							if (matrixColIdx != NULL_IDX) {
 								float* pFL = movie->m_localColorMatrix.m_vector;
@@ -1979,8 +1979,8 @@ void CKLBSWFMovie::updateRenderMode(u8 mode) {
 		mode &= PLACE_RENDERMODE_MASK;
 		if ((m_renderMode & 0x0F) != mode) {
 			u8 inheritedMode = m_renderMode & 0xF0;
-			u32 effectiveMode = inheritedMode ? (inheritedMode >> 4) : mode;
 			m_renderMode = inheritedMode | mode;
+			u32 effectiveMode = inheritedMode ? (inheritedMode >> 4) : mode;
 			propagateRenderMode(effectiveMode << 4);
 			applyRenderMode(effectiveMode);
 		}
@@ -2014,7 +2014,7 @@ void CKLBNode::applyRenderMode(u8 mode) {
 		}
 		break;
 	default:
-		for (size_t index = 0; index < m_renderCount; index++) {
+		for (u32 index = 0; index < m_renderCount; index++) {
 			CKLBRenderCommand* command = m_pRender[index];
 			if (command && (command->getCommandType() & RENDERCOMMAND_SPRITE)) {
 				static_cast<CKLBSprite*>(command)->setRenderState(NULL);

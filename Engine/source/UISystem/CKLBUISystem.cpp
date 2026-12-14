@@ -262,7 +262,7 @@ CKLBUISystem::setFormList(SFormCtrlList * pList)
 }
 
 void
-CKLBUISystem::resetFormList()
+CKLBUISystem::popFormList()
 {
 	--s_formListStackDepth;
 	s_formList = s_formListStack[s_formListStackDepth];
@@ -355,7 +355,7 @@ CKLBUIElement::switchTo(UI_STATE newState)
 		case CKLBUIElement::NORMAL_ASSET:
 			pCurrAsset = m_pNormal;
 			if (m_pNormal && (m_pNormalTree == NULL)) {
-				m_pNormalTree	= createSubTree(m_pNormal, m_renderPrio);
+				m_pNormalTree	= wrapCreateTree(m_pNormal, m_renderPrio);
 				create = true;
 			}
 			pCurrNode		= m_pNormalTree;
@@ -363,7 +363,7 @@ CKLBUIElement::switchTo(UI_STATE newState)
 		case CKLBUIElement::DISABLED_ASSET:
 			pCurrAsset = m_pDisabled;
 			if (m_pDisabled && (m_pDisabledTree == NULL)) {
-				m_pDisabledTree = createSubTree(m_pDisabled, m_renderPrio);
+				m_pDisabledTree = wrapCreateTree(m_pDisabled, m_renderPrio);
 				create = true;
 			}
 			pCurrNode		= m_pDisabledTree;
@@ -373,7 +373,7 @@ CKLBUIElement::switchTo(UI_STATE newState)
 				CKLBUISelectable* pSelect = (CKLBUISelectable*)this;
 				pCurrAsset = pSelect->m_pFocus;
 				if (pSelect->m_pFocus && (pSelect->m_pFocusTree == NULL)) {
-					pSelect->m_pFocusTree = pCurrNode = createSubTree(pSelect->m_pFocus, m_renderPrio);
+					pSelect->m_pFocusTree = pCurrNode = wrapCreateTree(pSelect->m_pFocus, m_renderPrio);
 				}
 				pCurrNode	= pSelect->m_pFocusTree;
 				create = true;
@@ -384,7 +384,7 @@ CKLBUIElement::switchTo(UI_STATE newState)
 				CKLBUISelectable* pSelect = (CKLBUISelectable*)this;
 				pCurrAsset = pSelect->m_pPushed;
 				if (pSelect->m_pPushed && (pSelect->m_pPushedTree == NULL)) {
-					pCurrNode = pSelect->m_pPushedTree = createSubTree(pSelect->m_pPushed, m_renderPrio);
+					pCurrNode = pSelect->m_pPushedTree = wrapCreateTree(pSelect->m_pPushed, m_renderPrio);
 				}
 				pCurrNode	= pSelect->m_pPushedTree;
 				create = true;
@@ -557,7 +557,7 @@ void
 CKLBUISelectable::invisibleSelf()
 {
 	if (m_bLocked) {
-		CKLBTouchEventUIMgr::getInstance().resetDragTarget(this);
+		CKLBTouchEventUIMgr::getInstance().resetActiveSelectable(this);
 		m_bEnabled = false;
 		setEnabled(true);
 	}
@@ -591,7 +591,7 @@ CKLBUIElement::setEnabled(bool isEnabled)
 }
 
 CKLBNode*
-CKLBUIElement::createSubTree(CKLBAsset* pAsset, u32 priority)
+CKLBUIElement::wrapCreateTree(CKLBAsset* pAsset, u32 priority)
 {
 	return pAsset->createSubTree(priority);
 }
@@ -631,7 +631,7 @@ CKLBUIElement::processListener(CKLBAction* pAction)
 
 #define NO_RADIO_VALUE  (0xFFFFFFFF)
 
-static u64 s_eventSender = ~0ULL;
+u64 s_lastRecordID = ~0ULL;
 
 /*virtual*/
 bool 
@@ -705,7 +705,7 @@ CKLBUISelectable::recomputeCustom()
 CKLBUISelectable::~CKLBUISelectable() 
 {
 	if (m_bLocked) {
-		CKLBTouchEventUIMgr::getInstance().resetDragTarget(this);
+		CKLBTouchEventUIMgr::getInstance().resetActiveSelectable(this);
 	}
 
 	releaseAsset(m_pPushed);
@@ -941,9 +941,9 @@ CKLBUISelectable::processAction	(CKLBAction* pAction)
 
 		// Only check box deliver change event.
 		if ((down != this->m_bDown) && (this->m_bStick == true)) {
-			s_eventSender = m_recordID;
+			s_lastRecordID = m_recordID;
 			sendEvent(ACTION_CHANGE, m_bDown ? 1 : 0);
-			s_eventSender = ~0ULL;
+			s_lastRecordID = ~0ULL;
 		}
 	} else if (pAction->m_actionType == ACTION_UNDEF) {
 		// Cancel action on a checkbox.
@@ -958,17 +958,17 @@ CKLBUISelectable::processAction	(CKLBAction* pAction)
 	switch (pAction->m_actionType) {
 	case ACTION_PUSH:
 		m_bLocked = true;
-		s_eventSender = m_recordID;
+		s_lastRecordID = m_recordID;
 		sendEvent((ACTION_TYPE)pAction->m_actionType, 0);
-		s_eventSender = ~0ULL;
+		s_lastRecordID = ~0ULL;
 		break;
 	case ACTION_RELEASE:
 	case ACTION_CANCEL:
 		{
 			m_bLocked = false;
-			s_eventSender = m_recordID;
+			s_lastRecordID = m_recordID;
 			sendEvent(ACTION_RELEASE, 0);
-			s_eventSender = ~0ULL;
+			s_lastRecordID = ~0ULL;
 			int fid = CKLBTaskMgr::getInstance().getFrameID();
 			if ((fid != m_lastClick) && (pAction->m_actionType == ACTION_RELEASE)) {
 				m_lastClick = fid;
@@ -978,9 +978,9 @@ CKLBUISelectable::processAction	(CKLBAction* pAction)
 		break;
 	case ACTION_UNDEF:
 		m_bLocked = false;
-		s_eventSender = m_recordID;
+		s_lastRecordID = m_recordID;
 		sendEvent(ACTION_RELEASE, 1);
-		s_eventSender = ~0ULL;
+		s_lastRecordID = ~0ULL;
 		break;
 	}
 
@@ -1002,9 +1002,9 @@ CKLBUIElement::sendEvent(ACTION_TYPE type, u32 param)
 
 /*static*/
 u64
-CKLBUISelectable::getEventSender()
+CKLBUISelectable::getLastSelectableRecordID()
 {
-	return s_eventSender;
+	return s_lastRecordID;
 }
 
 bool 

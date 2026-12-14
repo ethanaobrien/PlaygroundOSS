@@ -195,7 +195,7 @@ public:
 	bool		setName				(const char * name);
 	CKLBNode*	search				(const char* name);
 	CKLBNode*	searchFirstByTypeID	(u32 typeID);
-	void		getWorldPosition	(float x, float y, float* worldX, float* worldY);
+	void		getAbsolutePosition	(float x, float y, float* worldX, float* worldY);
 
 	inline const char * getName() const { return m_name; }
 

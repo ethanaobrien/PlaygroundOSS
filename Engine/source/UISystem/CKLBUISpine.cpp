@@ -216,7 +216,8 @@ CKLBUISpine::initCore(u32 order, float x, float y, const char* assetName)
 	m_slotSprites = new std::vector<CKLBDynSprite*>(
 		m_skeleton->slotsCount, static_cast<CKLBDynSprite*>(NULL));
 
-	m_track = spAnimationState_setAnimation(m_animationState, 0, m_skeletonData->animations[0], 1);
+	spAnimation* animation = m_skeletonData->animations[0];
+	m_track = spAnimationState_setAnimation(m_animationState, 0, animation, 1);
 	spAnimationState_apply(m_animationState, m_skeleton);
 	updateAttachments();
 	return true;
@@ -233,7 +234,6 @@ CKLBUISpine::commandPlay(CLuaState& /* lua */)
 {
 	m_playing = 1;
 }
-
 
 
 
@@ -282,10 +282,10 @@ CKLBUISpine::updateAttachments()
 				updateRegionSprite(slot, attachment, sprite);
 			}
 		} else if (attachment->type == SP_ATTACHMENT_MESH) {
-			spMeshAttachment* mesh = reinterpret_cast<spMeshAttachment*>(attachment);
-			u16 vertexCount = static_cast<u16>(mesh->super.worldVerticesLength / 2);
-			u16 indexCount = static_cast<u16>(mesh->trianglesCount);
 			if (!sprite) {
+				spMeshAttachment* mesh = reinterpret_cast<spMeshAttachment*>(attachment);
+				u16 vertexCount = static_cast<u16>(mesh->super.worldVerticesLength / 2);
+				u16 indexCount = static_cast<u16>(mesh->trianglesCount);
 				sprite = renderingManager.allocateCommandDynSprite(vertexCount, indexCount, 0);
 				buildRegionMesh(slot, attachment, sprite, slotIndex);
 				(*m_slotSprites)[slotIndex] = sprite;
@@ -308,15 +308,11 @@ getAttachmentImage(void* rendererObject)
 	return pageAsset->asset;
 }
 
-static u32
-packSpineColor(const spSkeleton* skeleton, const spSlot* slot)
-{
-	u8 red = static_cast<u8>(skeleton->color.r * slot->color.r * 255.0f);
-	u8 green = static_cast<u8>(skeleton->color.g * slot->color.g * 255.0f);
-	u8 blue = static_cast<u8>(skeleton->color.b * slot->color.b * 255.0f);
-	s32 alpha = static_cast<s32>(skeleton->color.a * slot->color.a * 255.0f);
-	return (alpha << 24) | (blue << 16) | (green << 8) | red;
-}
+
+
+
+
+
 
 void
 CKLBUISpine::buildRegionSprite(spSlot* slot, void* attachment, void* renderCommand, int slotIndex)
@@ -345,10 +341,14 @@ CKLBUISpine::updateRegionSprite(spSlot* slot, void* attachment, void* renderComm
 		sprite->setVertexUV(vertex, region->uvs[vertex * 2], region->uvs[vertex * 2 + 1]);
 	}
 
+	u8 red = static_cast<u8>(m_skeleton->color.r * slot->color.r * 255.0f);
+	u8 green = static_cast<u8>(m_skeleton->color.g * slot->color.g * 255.0f);
+	u8 blue = static_cast<u8>(m_skeleton->color.b * slot->color.b * 255.0f);
+	s32 alpha = static_cast<s32>(m_skeleton->color.a * slot->color.a * 255.0f);
 	CKLBNode* node = m_pRootNode;
-	u32 color = packSpineColor(m_skeleton, slot);
 	for (u32 vertex = 0; vertex < 4; ++vertex) {
-		sprite->setVertexColor(node, vertex, color);
+		sprite->setVertexColor(node, vertex,
+			(alpha << 24) | (blue << 16) | (green << 8) | red);
 	}
 	sprite->setTexture(getAttachmentImage(region->rendererObject));
 }
@@ -452,10 +452,10 @@ CKLBUISpine::commandSetAnimation(CLuaState& lua)
 {
 	int argc = lua.numArgs();
 	klb_assertNull(argc >= 3, "SPINE : too few param");
-
 	spAnimation* animation;
 	if (lua.isNum(3)) {
-		animation = m_skeletonData->animations[lua.getInt(3)];
+		int index = lua.getInt(3);
+		animation = m_skeletonData->animations[index];
 	} else {
 		klb_assert(lua.isString(3), "SPINE : wrong cmd idx");
 		const char* animationName = lua.getString(3);
@@ -494,7 +494,7 @@ CKLBUISpine::callEventCallback(const char* eventName, const char* stringValue)
 	if (callback == m_eventCallbacks.end()) {
 		return;
 	}
-	CKLBScriptEnv::getInstance().call_eventSpineAnim(callback->second.c_str(), 0, stringValue, 0.0f);
+	CKLBScriptEnv::getInstance().call_eventSpineAnim(callback->second.c_str(), 0, 0.0f, stringValue);
 }
 
 void
@@ -512,6 +512,6 @@ CKLBUISpine::callEventCallback(spEvent* event)
 	CKLBScriptEnv::getInstance().call_eventSpineAnim(
 		callback->second.c_str(),
 		event->intValue,
-		stringValue,
-		event->floatValue);
+		event->floatValue,
+		stringValue);
 }

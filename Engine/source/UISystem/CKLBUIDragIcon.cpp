@@ -333,11 +333,11 @@ CKLBUIDragIcon::execute(u32 /*deltaT*/)
 					s32 x, y;
 					drag_clip(item->x, item->y, &x, &y);
 
-					if(m_flags & F_DICON_MODAL) {
-						m_modalStack.remove();
-						m_modalStack.setModal(true);
-						m_modalStack.push();
-					}
+					setModal(true);
+
+
+
+
 
 					m_dragX = item->x - m_center_x;
 					m_dragY = item->y - m_center_y;
@@ -383,11 +383,11 @@ CKLBUIDragIcon::execute(u32 /*deltaT*/)
 					m_pIconNode->setVisible(true);
 				}
 
-				if(m_flags & F_DICON_MODAL) {
-					m_modalStack.remove();
-					m_modalStack.setModal(false);
-					m_modalStack.push();
-				}
+				setModal(false);
+
+
+
+
 
 				// リリースされた座標をコールバックに通知する。
 				tpq.useItem(item, this);

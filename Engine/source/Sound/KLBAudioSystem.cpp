@@ -17,7 +17,7 @@
 #include "KLBOpenSLNewEngine.h"
 #include "AudioCodec.h"
 #include "CAndroidPathConv.h"
-#include "CAndroidRequest.h"
+
 #include "CKLBUtility.h"
 #include "CPFInterface.h"
 
@@ -36,10 +36,10 @@ KLBOpenSLNewSoundAsset* s_soundAssets = NULL;
 bool g_decompressBGM;
 s64 s_lastAudioNanoTime = 0;
 bool s_resetAudioNanoTime = true;
-static const s16 s_silentSample[4000] = { 0 };
+const s16 KLBOpenSLVoice::s_streamBufferZERO[4000] = { 0 };
 
 
-static inline s64 audioNanoTime() {
+static s64 audioNanoTime() {
 	s64 now = CPFInterface::getInstance().platform().nanotime();
 	if (now >= s_lastAudioNanoTime
 	 || ((s_lastAudioNanoTime ^ now) < 0)
@@ -52,7 +52,7 @@ static inline s64 audioNanoTime() {
 
 
 AudioCodecSource::AudioCodecSource()
-: CDecryptBaseClass(0x0e)
+: decryptor(0x0e)
 , sourceFile(NULL) {
 }
 
@@ -68,17 +68,17 @@ void KLBOpenSLVoice::reset() {
 	m_loopEndSample = 0;
 	m_playbackSampleLimit = 0;
 	m_fullyBuffered = false;
-	m_clock = &m_primaryClock;
-	m_primaryClock.elapsedTime = 0;
+	m_clock = &m_clocks[0];
+	m_clocks[0].elapsedTime = 0;
 	m_clock->lastUpdateTime = 0;
-	m_primaryBufferState.loopBoundary = false;
-	m_primaryBufferState.currentPosition = 0;
-	m_primaryBufferState.endReached = false;
-	m_primaryBufferState.positionChanged = false;
-	m_secondaryBufferState.loopBoundary = false;
-	m_secondaryBufferState.currentPosition = 0;
-	m_secondaryBufferState.endReached = false;
-	m_secondaryBufferState.positionChanged = false;
+	m_bufferStates[0].loopBoundary = false;
+	m_bufferStates[0].currentPosition = 0;
+	m_bufferStates[0].endReached = false;
+	m_bufferStates[0].positionChanged = false;
+	m_bufferStates[1].loopBoundary = false;
+	m_bufferStates[1].currentPosition = 0;
+	m_bufferStates[1].endReached = false;
+	m_bufferStates[1].positionChanged = false;
 	m_pendingRefillSamples = 0;
 	m_refillOffset = 0;
 	m_lifecycleState = 0;
@@ -111,8 +111,8 @@ void KLBOpenSLVoice::reset() {
 KLBOpenSLVoice::KLBOpenSLVoice() {
 	reset();
 	m_stagingBuffer = NULL;
-	m_primaryBufferState.bufferBegin = NULL;
-	m_primaryBufferState.bufferEnd = NULL;
+	m_bufferStates[0].bufferBegin = NULL;
+	m_bufferStates[0].bufferEnd = NULL;
 }
 
 void KLBOpenSLVoice::initialize(KLBOpenSLNewSoundAsset* asset) {
@@ -122,12 +122,12 @@ void KLBOpenSLVoice::initialize(KLBOpenSLNewSoundAsset* asset) {
 	m_interleavedStereo = asset->m_source.interleavedStereo;
 	m_bufferCapacity = static_cast<u32>(
 		static_cast<double>(
-			static_cast<u64>(asset->m_playback.sampleRate) << 24)
+			static_cast<u64>(asset->m_sampleRate) << 24)
 			/ static_cast<double>(
 				KLBOpenSLNewEngine::getInstance()->m_sampleRate));
-	m_playbackSampleLimit = asset->m_playback.sampleCount;
-	m_fullyBuffered = asset->m_playback.fullyBuffered;
-	const bool isSE = asset->m_playback.isSE;
+	m_playbackSampleLimit = asset->m_sampleCount;
+	m_fullyBuffered = asset->m_fullyBuffered;
+	const bool isSE = asset->m_isSE;
 
 	float masterVolume;
 	KLBOpenSLNewEngine* engine = KLBOpenSLNewEngine::getInstance();
@@ -143,50 +143,36 @@ void KLBOpenSLVoice::initialize(KLBOpenSLNewSoundAsset* asset) {
 	if (m_fullyBuffered) {
 		m_loopEnabled = true;
 		const u32 refillOffset =
-			asset->m_playback.sampleRate * asset->m_source.channelCount;
+			asset->m_sampleRate * asset->m_source.channelCount;
 		m_refillOffset = refillOffset;
-		m_refillSize = asset->m_playback.sampleRate / 2;
-		m_primaryBufferState.bufferBegin = asset->m_playback.pcmBufferBegin;
-		m_primaryBufferState.bufferEnd = asset->m_playback.pcmBufferHalf;
-		m_primaryBufferState.bufferOffset = 0;
-		m_primaryBufferState.currentPosition = 0;
-		m_secondaryBufferState.bufferOffset = 0;
-		m_secondaryBufferState.currentPosition = 0;
-		m_bufferState = &m_primaryBufferState;
+		m_refillSize = asset->m_sampleRate / 2;
+		m_bufferStates[0].bufferBegin = asset->m_pcmBufferBegin;
+		m_bufferStates[0].bufferEnd = asset->m_pcmBufferHalf;
+		m_bufferStates[0].bufferOffset = 0;
+		m_bufferStates[0].currentPosition = 0;
+		m_bufferStates[1].bufferOffset = 0;
+		m_bufferStates[1].currentPosition = 0;
+		m_bufferState = &m_bufferStates[0];
 		m_pendingRefillSamples = 0;
-		m_currentPcmBuffer = m_primaryBufferState.bufferBegin;
+		s16* volatile& sharedBufferBegin = m_bufferStates[0].bufferBegin;
+		m_currentPcmBuffer = sharedBufferBegin;
 
-		KLBOpenSLNewSoundAsset* voiceAsset = m_asset;
-		s16* volatile& sharedBufferBegin = m_primaryBufferState.bufferBegin;
-		s16* decodeTarget = sharedBufferBegin;
-		IPlatformRequest* platform = &CPFInterface::getInstance().platform();
-		platform->mutexLock(voiceAsset->m_playback.mutex);
-		voiceAsset->m_playback.decoder->decode(refillOffset, 0, decodeTarget);
-		platform->mutexUnlock(voiceAsset->m_playback.mutex);
+		m_asset->decode(0, refillOffset, sharedBufferBegin);
 		++m_asset->m_asyncReferences;
 	} else {
 		KLBOpenSLNewSoundAsset* voiceAsset = m_asset;
-		m_currentPcmBuffer = voiceAsset->m_playback.pcmReadCursor;
-		m_bufferState = &m_primaryBufferState;
-		m_primaryBufferState.bufferBegin = NULL;
-		m_primaryBufferState.bufferEnd = NULL;
-		m_primaryBufferState.bufferOffset = 0;
-		m_primaryBufferState.currentPosition = 0;
-		m_secondaryBufferState.bufferOffset = 0;
-		m_secondaryBufferState.currentPosition = 0;
+		m_currentPcmBuffer = voiceAsset->m_pcmReadCursor;
+		m_bufferState = &m_bufferStates[0];
+		m_bufferStates[0].bufferBegin = NULL;
+		m_bufferStates[0].bufferEnd = NULL;
+		m_bufferStates[0].bufferOffset = 0;
+		m_bufferStates[0].currentPosition = 0;
+		m_bufferStates[1].bufferOffset = 0;
+		m_bufferStates[1].currentPosition = 0;
 		++voiceAsset->m_asyncReferences;
 	}
 
-	m_state = 0x10;
-	m_callbackEnabled = false;
-	m_queuedBufferCount = m_bufferCapacity;
-	m_clock->elapsedTime = 0;
-	m_playbackStarted = true;
-	m_pendingCommands |= 1;
-	m_outputVolume = static_cast<s16>(
-		m_assetVolume * m_channelVolume
-			* m_masterVolume * m_fadeCurrentVolume);
-	m_volumeDirty = false;
+	startPlayback();
 	m_lifecycleState = 1;
 }
 
@@ -208,13 +194,13 @@ void KLBOpenSLVoice::setMasterVolume(float volume) {
 
 void KLBOpenSLNewSoundAsset::decode(u32 sampleOffset, s32 sampleCount, s16* output) {
 	IPlatformRequest* platform = &CPFInterface::getInstance().platform();
-	platform->mutexLock(m_playback.mutex);
-	m_playback.decoder->decode(sampleCount, sampleOffset, output);
-	platform->mutexUnlock(m_playback.mutex);
+	platform->mutexLock(m_mutex);
+	m_decoder->readSamples(sampleCount, sampleOffset, output);
+	platform->mutexUnlock(m_mutex);
 }
 
 void KLBOpenSLNewSoundAsset::resolvePcmPointer(u32 sampleOffset, u32, s16** output) {
-	*output = m_playback.pcmReadCursor
+	*output = m_pcmReadCursor
 		+ (sampleOffset << m_source.interleavedStereo);
 }
 
@@ -233,21 +219,14 @@ s32 KLBOpenSLVoice::getState() const {
 
 void KLBOpenSLVoice::resume(u32 msec, float targetVolume) {
 	if (static_cast<s32>(msec) > 0) {
-		configureFade(4, msec, targetVolume, 0.0f, 1);
+		configureFade(4, targetVolume, msec, 1, 0.0f);
 	}
 
 	KLBOpenSLNewEngine::getInstance()->resetWorkerClock();
-	if (m_state != 0x10) {
-		m_state = 0x10;
-		m_callbackEnabled = false;
-		m_queuedBufferCount = m_bufferCapacity;
-		m_pendingCommands |= 0x20;
-		m_outputVolume = static_cast<s16>(m_assetVolume * m_channelVolume * m_masterVolume * m_fadeCurrentVolume);
-		m_volumeDirty = false;
-	}
+	resumePlayback();
 }
 
-bool KLBOpenSLVoice::configureFade(s16 command, s32 duration, float targetVolume, float startVolume, u16 step) {
+bool KLBOpenSLVoice::configureFade(s16 command, float targetVolume, s32 duration, u16 step, float startVolume) {
 	float clampedStartVolume = startVolume;
 	if (clampedStartVolume < 0.0f) {
 		clampedStartVolume = 0.0f;
@@ -255,7 +234,15 @@ bool KLBOpenSLVoice::configureFade(s16 command, s32 duration, float targetVolume
 		clampedStartVolume = 1.0f;
 	}
 
-	if (static_cast<u16>(command - 1) <= 4 && duration > 0) {
+	if (static_cast<u16>(command - 1) > 4 || duration <= 0) {
+		m_fadeCommand = 0;
+		m_fadeTargetVolume = 0.0f;
+		m_fadeElapsedSamples = 0;
+		m_fadeCurrentVolume = 1.0f;
+		m_fadeDurationSamples = 0;
+		m_fadeFromCurrentVolume = false;
+		m_fadeStartTime = 0;
+	} else {
 		m_fadeElapsedSamples = 0;
 		m_fadeTargetVolume = targetVolume;
 		m_fadeCommand = command;
@@ -276,45 +263,18 @@ bool KLBOpenSLVoice::configureFade(s16 command, s32 duration, float targetVolume
 		u32 durationSamples = 0;
 		if (m_asset) {
 			durationSamples =
-				m_asset->m_playback.sampleRate * duration / 1000;
-		}
-		m_fadeDurationSamples = durationSamples;
-	} else {
-		m_fadeCommand = 0;
-		m_fadeTargetVolume = 0.0f;
-		m_fadeElapsedSamples = 0;
-		m_fadeCurrentVolume = 1.0f;
-		m_fadeDurationSamples = 0;
-	}
-	m_fadeFromCurrentVolume = false;
-	m_fadeStartTime = 0;
-	return true;
-}
-
-void KLBOpenSLNewEngine::resetWorkerClock() {
-	if (!m_pendingVoice) {
-		return;
-	}
-
-	m_pendingVoice->m_clock->lastUpdateTime = audioNanoTime();
-	KLBOpenSLNewEngine::getInstance()->m_lastWorkerTime = audioNanoTime();
-}
-
-void KLBOpenSLVoice::pause(s32 duration, float targetVolume) {
-	if (duration > 0) {
-		m_fadeElapsedSamples = 0;
-		m_fadeTargetVolume = targetVolume;
-		m_fadeCommand = 3;
-		m_fadeStep = 1;
-		m_fadeStartVolume = 0.0f;
-		u32 durationSamples = 0;
-		if (m_asset) {
-			durationSamples =
-				m_asset->m_playback.sampleRate * duration / 1000;
+				m_asset->m_sampleRate * duration / 1000;
 		}
 		m_fadeDurationSamples = durationSamples;
 		m_fadeFromCurrentVolume = false;
 		m_fadeStartTime = 0;
+	}
+	return true;
+}
+
+void KLBOpenSLVoice::pause(s32 duration, float targetVolume) {
+	if (duration > 0) {
+		configureFade(3, targetVolume, duration, 1, 0.0f);
 	} else if (m_state != 0x12) {
 		m_state = 0x12;
 		m_callbackEnabled = true;
@@ -333,7 +293,7 @@ void KLBOpenSLVoice::pause(s32 duration, float targetVolume) {
 void KLBOpenSLVoice::syncPlaybackClock() {
 	PlaybackClock* clock = m_clock;
 	s64 position = clock->decodedSampleCount;
-	position /= m_asset->m_playback.sampleRate;
+	position /= m_asset->m_sampleRate;
 	position *= 1000;
 	position >>= 14;
 	clock->elapsedTime =
@@ -346,30 +306,20 @@ void KLBOpenSLVoice::stop(s32 duration, float targetVolume) {
 			? m_fadeCurrentVolume
 			: m_assetVolume;
 		m_assetVolume = 1.0f;
-		float clampedVolume = startVolume;
-		if (clampedVolume < 0.0f) {
-			clampedVolume = 0.0f;
-		} else if (clampedVolume > 1.0f) {
-			clampedVolume = 1.0f;
-		}
-
-		m_fadeElapsedSamples = 0;
-		m_fadeTargetVolume = targetVolume;
-		m_fadeCommand = 2;
-		m_fadeStep = 1;
-		m_fadeStartVolume = clampedVolume;
-		u32 durationSamples = 0;
-		if (m_asset) {
-			durationSamples =
-				m_asset->m_playback.sampleRate * duration / 1000;
-		}
-		m_fadeDurationSamples = durationSamples;
-		m_fadeFromCurrentVolume = false;
-		m_fadeStartTime = 0;
+		configureFade(2, targetVolume, duration, 1, startVolume);
 	} else {
 		m_state = 0x11;
 		m_lifecycleState = 2;
 	}
+}
+
+void KLBOpenSLNewEngine::resetWorkerClock() {
+	if (!m_pendingVoice) {
+		return;
+	}
+
+	m_pendingVoice->m_clock->lastUpdateTime = audioNanoTime();
+	KLBOpenSLNewEngine::getInstance()->m_lastWorkerTime = audioNanoTime();
 }
 
 s32 KLBOpenSLVoice::playbackPosition() {
@@ -382,51 +332,49 @@ void KLBOpenSLVoice::setPositionQuery(u32 queryIndex) {
 
 s32 KLBOpenSLVoice::queryDecodedPosition() {
 	PlaybackClock* clock = m_clock;
-	s32 result;
 	if (m_callbackEnabled) {
-		result = clock->lastBufferSamples;
-	} else {
-		volatile s64 baseTime = clock->elapsedTime;
-		volatile s64 previousTime =
-			KLBOpenSLNewEngine::getInstance()->m_lastWorkerTime;
-		volatile s64 now = audioNanoTime();
-		s64 previousValue = previousTime;
-		s64 nowValue = now;
-		s64 elapsedValue = nowValue < previousValue
-			? nowValue - previousValue + 0x7fffffffffffffffLL
-			: nowValue - previousValue;
-		volatile s64 elapsed =
-			elapsedValue & 0x7fffffffffffffffLL;
-
-		volatile s64 decodedSamples = clock->decodedSampleCount;
-		volatile s64 decodedTime =
-			decodedSamples / m_asset->m_playback.sampleRate;
-		volatile s64 scaledTime = decodedTime * 1000;
-		volatile s64 position = scaledTime >> 14;
-		if (clock->presentedSampleCount <= position) {
-			clock->presentedSampleCount = position;
-
-			position = (baseTime + elapsed) / 1000000;
-			if (position < clock->lastBufferSamples) {
-				position = clock->lastBufferSamples;
-			} else {
-				if ((position - clock->lastBufferSamples) > 4096
-				 && m_playbackMode != 1) {
-					m_playbackMode = 1;
-					char timing[256];
-					sprintf(timing, "%lld, %u, %lld",
-						position, clock->lastBufferSamples, elapsed);
-					CPFInterface::getInstance().platform().addExtMsg(
-						"TimerInfo", timing, false);
-					CPFInterface::getInstance().platform().sendException(
-						"tellAudioByDAC");
-				}
-				clock->lastBufferSamples = static_cast<u32>(position);
-			}
-		}
-		result = clock->lastBufferSamples;
+		return clock->lastBufferSamples;
 	}
-	return result;
+	volatile s64 baseTime = clock->elapsedTime;
+	volatile s64 previousTime =
+		KLBOpenSLNewEngine::getInstance()->m_lastWorkerTime;
+	volatile s64 now = audioNanoTime();
+	s64 previousValue = previousTime;
+	s64 nowValue = now;
+	s64 elapsedValue = nowValue < previousValue
+		? nowValue - previousValue + 0x7fffffffffffffffLL
+		: nowValue - previousValue;
+	volatile s64 elapsed =
+		elapsedValue & 0x7fffffffffffffffLL;
+
+	volatile s64 decodedSamples = clock->decodedSampleCount;
+	volatile s64 decodedTime =
+		decodedSamples / m_asset->m_sampleRate;
+	volatile s64 scaledTime = decodedTime * 1000;
+	volatile s64 position = scaledTime >> 14;
+	if (clock->presentedSampleCount > position) {
+		return clock->lastBufferSamples;
+	}
+	clock->presentedSampleCount = position;
+
+	position = (baseTime + elapsed) / 1000000;
+	if (position < clock->lastBufferSamples) {
+		position = clock->lastBufferSamples;
+	} else {
+		if ((position - clock->lastBufferSamples) > 4096
+		 && m_playbackMode != 1) {
+			m_playbackMode = 1;
+			char timing[256];
+			sprintf(timing, "%lld, %u, %lld",
+				position, clock->lastBufferSamples, elapsed);
+			CPFInterface::getInstance().platform().addExtMsg(
+				"TimerInfo", timing, false);
+			CPFInterface::getInstance().platform().sendException(
+				"tellAudioByDAC");
+		}
+		clock->lastBufferSamples = static_cast<u32>(position);
+	}
+	return clock->lastBufferSamples;
 }
 
 s32 KLBOpenSLVoice::queryPlatformPosition() {
@@ -456,17 +404,17 @@ s32 KLBOpenSLVoice::queryPlatformPosition() {
 
 bool KLBOpenSLVoice::updateFade() {
 	s64 now = audioNanoTime();
-	if (!m_fadeFromCurrentVolume && !m_fadeCommand) {
-		return false;
-	}
-	if (!m_fadeFromCurrentVolume) {
+	if (!m_fadeFromCurrentVolume && m_fadeCommand) {
 		m_fadeFromCurrentVolume = true;
 		m_fadeStartTime = now;
+	}
+	if (!m_fadeFromCurrentVolume) {
+		return false;
 	}
 
 	s64 elapsedTime = now - m_fadeStartTime;
 	m_fadeElapsedSamples += static_cast<s32>(
-		elapsedTime * m_asset->m_playback.sampleRate / 1000000000);
+		elapsedTime * m_asset->m_sampleRate / 1000000000);
 	if (m_fadeElapsedSamples >= m_fadeDurationSamples) {
 		m_fadeElapsedSamples = m_fadeDurationSamples;
 	} else if (m_fadeElapsedSamples < 0) {
@@ -547,9 +495,9 @@ u64 KLBOpenSLVoice::advancePlayback(u32 samples, PlaybackBufferState* state) {
 		state->currentPosition = state->requestedPosition;
 		if (m_loopEnd >= 0) {
 			m_loopEnd = -1;
-			PlaybackClock* clock = &m_primaryClock;
+			PlaybackClock* clock = &m_clocks[0];
 			if (clock == m_clock) {
-				clock = &m_secondaryClock;
+				clock = &m_clocks[1];
 			}
 			m_clock = clock;
 		}
@@ -557,14 +505,13 @@ u64 KLBOpenSLVoice::advancePlayback(u32 samples, PlaybackBufferState* state) {
 
 	u64* position = &state->currentPosition;
 	u64 playbackPosition = *position;
-	u64 samplePosition = playbackPosition >> 24;
 	u64 requestedEnd =
-		state->bufferOffset + samplePosition + samples;
+		state->bufferOffset + (playbackPosition >> 24) + samples;
 	bool wrapped = false;
 	if (requestedEnd >= m_playbackSampleLimit) {
 		if (!m_loopEnabled) {
 			m_lifecycleState = 2;
-			m_currentPcmBuffer = s_silentSample;
+			m_currentPcmBuffer = s_streamBufferZERO;
 			m_queuedBufferCount = 0;
 			m_bufferCapacity = 0;
 			return 0;
@@ -575,6 +522,7 @@ u64 KLBOpenSLVoice::advancePlayback(u32 samples, PlaybackBufferState* state) {
 	}
 
 	if (m_fullyBuffered) {
+		u64 samplePosition = playbackPosition >> 24;
 		if (samplePosition >= m_refillSize) {
 			state->loopBoundary = true;
 		}
@@ -593,20 +541,20 @@ u64 KLBOpenSLVoice::advancePlayback(u32 samples, PlaybackBufferState* state) {
 }
 
 void KLBOpenSLVoice::setLoop(s32 start, s32 end) {
-	if (start != 1 || end != -1) {
+	if (end != -1 || start != 1) {
 		m_loopStartSample =
 			static_cast<u32>(
 				static_cast<u64>(start)
-					* static_cast<u64>(m_asset->m_playback.sampleRate)
+					* static_cast<u64>(m_asset->m_sampleRate)
 					/ 1000);
 		u32 loopEndSample;
 		u64 playbackSampleLimit;
 		if (end == -1) {
-			playbackSampleLimit = m_asset->m_playback.sampleCount;
+			playbackSampleLimit = m_asset->m_sampleCount;
 			loopEndSample = 0;
 		} else {
 			playbackSampleLimit =
-				static_cast<u64>(m_asset->m_playback.sampleRate)
+				static_cast<u64>(m_asset->m_sampleRate)
 					* static_cast<u64>(end) / 1000;
 			loopEndSample = static_cast<u32>(playbackSampleLimit);
 		}
@@ -614,7 +562,7 @@ void KLBOpenSLVoice::setLoop(s32 start, s32 end) {
 		m_loopEndSample = loopEndSample;
 		m_loopEnabled = true;
 
-		if (m_asset->m_playback.fullyBuffered) {
+		if (m_asset->m_fullyBuffered) {
 			if (!m_stagingBuffer) {
 				m_stagingBuffer =
 					new u8[static_cast<size_t>(m_refillOffset) * 2];
@@ -622,11 +570,11 @@ void KLBOpenSLVoice::setLoop(s32 start, s32 end) {
 			m_reusable = false;
 		}
 	} else {
-		u32 sampleCount = m_asset->m_playback.sampleCount;
+		u32 sampleCount = m_asset->m_sampleCount;
 		m_playbackSampleLimit = sampleCount;
 		m_loopEndSample = sampleCount;
 		m_loopStartSample = 0;
-		m_loopEnabled = !m_asset->m_playback.isSE;
+		m_loopEnabled = !m_asset->m_isSE;
 	}
 }
 
@@ -634,15 +582,9 @@ void KLBOpenSLVoice::setLoop(s32 start, s32 end) {
 s32 KLBOpenSLNewSoundAsset::loaderThread(void*, void* data) {
 	KLBOpenSLNewSoundAsset* asset =
 		static_cast<KLBOpenSLNewSoundAsset*>(data);
-	u32 sampleOffset = asset->m_loaderWorkUnit / asset->m_source.channelCount;
-	u32 remainingSamples =
-		asset->m_source.pcmByteCount - asset->m_loaderWorkUnit;
-	s16* output = asset->m_loaderWorkUnit + asset->m_source.pcmSamples;
-
-	IPlatformRequest* platform = &CPFInterface::getInstance().platform();
-	platform->mutexLock(asset->m_playback.mutex);
-	asset->m_playback.decoder->decode(remainingSamples, sampleOffset, output);
-	platform->mutexUnlock(asset->m_playback.mutex);
+	asset->decode(asset->m_loaderWorkUnit / asset->m_source.channelCount,
+		asset->m_source.pcmByteCount - asset->m_loaderWorkUnit,
+		&asset->m_source.pcmSamples[asset->m_loaderWorkUnit]);
 	asset->m_loaderFinished = true;
 	return 0;
 }
@@ -654,9 +596,9 @@ void KLBOpenSLNewSoundAsset::decodeLoaderChunk() {
 	s16* output = m_loaderWorkUnit + m_source.pcmSamples;
 
 	IPlatformRequest* platform = &CPFInterface::getInstance().platform();
-	platform->mutexLock(m_playback.mutex);
-	m_playback.decoder->decode(remainingSamples, sampleOffset, output);
-	platform->mutexUnlock(m_playback.mutex);
+	platform->mutexLock(m_mutex);
+	m_decoder->readSamples(remainingSamples, sampleOffset, output);
+	platform->mutexUnlock(m_mutex);
 	m_loaderFinished = true;
 }
 
@@ -680,60 +622,60 @@ KLBOpenSLNewSoundAsset* KLBOpenSLNewSoundAsset::load(const char* path, bool isSE
 	KLBOpenSLNewSoundAsset* asset = new KLBOpenSLNewSoundAsset();
 
 	bool useLoader = false;
-	bool skipLoader = isSE ? false : isBGMDecompressionDisabled();
 	u32 bufferSamples = 0;
-	if (!skipLoader) {
+	if (isSE || !isBGMDecompressionDisabled()) {
 		bufferSamples =
 			KLBOpenSLNewEngine::getInstance()->getMixBufferSamples() * 10;
 		useLoader = true;
 	}
 
-	if (!asset->initialize(path, isSE, bufferSamples)) {
-		delete asset;
-		return NULL;
-	}
 
-	asset->retain();
-	if (!asset->m_playback.loadingFailed) {
-		asset->m_playback.sampleRate = asset->m_source.sampleRate;
-		asset->m_playback.sampleCount =
-			asset->m_source.pcmByteCount / asset->m_source.channelCount;
-		asset->m_playback.pcmReadCursor = asset->m_source.pcmSamples;
-		asset->m_codecType = static_cast<u8>(mode);
-		asset->m_loadMode = static_cast<u8>(option);
+	if (asset->initialize(path, isSE, bufferSamples)) {
+		asset->retain();
+		if (!asset->m_loadingFailed) {
+			asset->m_sampleRate = asset->m_source.sampleRate;
+			asset->m_sampleCount =
+				asset->m_source.pcmByteCount / asset->m_source.channelCount;
+			asset->m_pcmReadCursor = asset->m_source.pcmSamples;
+			asset->m_codecType = static_cast<u8>(mode);
+			asset->m_loadMode = static_cast<u8>(option);
 
-		if (useLoader) {
-			s32 workUnit;
-			if (isSE) {
-				workUnit = asset->m_source.pcmSampleCount;
-			} else {
-				workUnit = (asset->m_source.channelCount * 3)
-					* asset->m_source.sampleRate;
-			}
+			if (useLoader) {
+				s32 workUnit;
+				if (isSE) {
+					workUnit = asset->m_source.pcmSampleCount;
+				} else {
+					workUnit = (asset->m_source.channelCount * 3)
+						* asset->m_source.sampleRate;
+				}
 
-			asset->m_playback.decoder->decode(
-				workUnit, 0, asset->m_playback.pcmReadCursor);
-			memset(
-				asset->m_playback.pcmReadCursor
-					+ static_cast<s32>(asset->m_source.pcmSampleCount),
-				0,
-				asset->m_source.channelCount * bufferSamples);
+				asset->m_decoder->readSamples(
+					workUnit, 0, asset->m_pcmReadCursor);
+				memset(
+					asset->m_pcmReadCursor
+						+ static_cast<s32>(asset->m_source.pcmSampleCount),
+					0,
+					asset->m_source.channelCount * bufferSamples);
 
-			if (isSE) {
-				asset->m_playback.decoder->close(&asset->m_source);
-			} else {
-				asset->m_loaderWorkUnit = workUnit;
-				asset->m_loaderFinished = false;
-				asset->m_loaderTask =
-					CPFInterface::getInstance().platform().createThread(
-						loaderThread, asset);
+				if (isSE) {
+					asset->m_decoder->shutDownInstance(&asset->m_source);
+				} else {
+					asset->m_loaderWorkUnit = workUnit;
+					asset->m_loaderFinished = false;
+					asset->m_loaderTask =
+						CPFInterface::getInstance().platform().createThread(
+							loaderThread, asset);
+				}
 			}
 		}
+
+		asset->m_next = s_soundAssets;
+		s_soundAssets = asset;
+		return asset;
 	}
 
-	asset->m_next = s_soundAssets;
-	s_soundAssets = asset;
-	return asset;
+	delete asset;
+	return NULL;
 }
 
 bool KLBOpenSLNewSoundAsset::isBGMDecompressionDisabled() {
@@ -754,24 +696,19 @@ KLBOpenSLNewSoundAsset::KLBOpenSLNewSoundAsset()
 , m_loaderFinished(true)
 , m_next(NULL)
 , m_source() {
-	m_playback.loadingFailed = false;
+	m_loadingFailed = false;
 	m_source.pcmSamples = NULL;
 	clearDecodeState();
 }
 
 KLBOpenSLNewSoundAsset::~KLBOpenSLNewSoundAsset() {
-	if (m_loaderTask) {
-		while (!m_loaderFinished) {
-		}
-		CPFInterface::getInstance().platform().deleteThread(m_loaderTask);
-		m_loaderTask = NULL;
-	}
+	stopLoader();
 
-	if (m_playback.decoder) {
-		m_playback.decoder->close(&m_source);
-		delete m_playback.decoder;
+	if (m_decoder) {
+		m_decoder->shutDownInstance(&m_source);
+		delete m_decoder;
 	}
-	m_playback.decoder = NULL;
+	m_decoder = NULL;
 
 	if (m_source.sourceFile) {
 		fclose(m_source.sourceFile);
@@ -779,14 +716,14 @@ KLBOpenSLNewSoundAsset::~KLBOpenSLNewSoundAsset() {
 	}
 
 	free(m_source.pcmSamples);
-	delete [] m_playback.archivePath;
-	delete [] m_playback.resolvedPath;
-	delete [] m_playback.sourcePath;
+	delete [] m_archivePath;
+	delete [] m_resolvedPath;
+	delete [] m_sourcePath;
 
-	if (m_playback.mutex) {
-		CPFInterface::getInstance().platform().freeMutex(m_playback.mutex);
+	if (m_mutex) {
+		CPFInterface::getInstance().platform().freeMutex(m_mutex);
 	}
-	delete [] m_playback.pcmBufferBegin;
+	delete [] m_pcmBufferBegin;
 }
 
 void KLBOpenSLNewSoundAsset::releaseReference() {
@@ -801,28 +738,49 @@ void KLBOpenSLNewSoundAsset::releaseAsyncReference() {
 	}
 }
 
-
 bool KLBOpenSLNewEngine::registerCodec(u32 index, IAudioCodec* codec) {
 	m_codecs[index] = codec;
-	return codec ? codec->initialize() : false;
+	return codec ? codec->init() : false;
+}
+
+inline bool KLBOpenSLNewSoundAsset::setupPlayback(IAudioCodecInstance* decoder, s32 bufferSamples) {
+	m_decoder = decoder;
+	bool allocated;
+	if (!m_fullyBuffered) {
+		u32 sampleCount = m_source.pcmSampleCount
+			+ m_source.channelCount * bufferSamples;
+		m_source.pcmSamples =
+			(s16*)malloc(sampleCount * sizeof(s16));
+		allocated = m_source.pcmSamples != NULL;
+	} else {
+		u32 halfSamples = m_source.sampleRate * m_source.channelCount;
+		m_pcmBufferBegin = new s16[halfSamples * 2];
+		m_pcmBufferHalf =
+			m_pcmBufferBegin + halfSamples;
+		m_source.pcmSamples = NULL;
+		allocated = true;
+	}
+	m_mutex =
+		CPFInterface::getInstance().platform().allocMutex();
+	return allocated & (m_mutex != NULL);
 }
 
 bool KLBOpenSLNewSoundAsset::initialize(const char* path, bool isSE, s32 bufferSamples) {
-	m_playback.isSE = isSE;
-	m_playback.fullyBuffered = isSE ? false : isBGMDecompressionDisabled();
+	m_isSE = isSE;
+	m_fullyBuffered = isSE ? false : isBGMDecompressionDisabled();
 
 	s32 bufferingMode;
-	if (m_playback.fullyBuffered) {
+	if (m_fullyBuffered) {
 		bufferingMode = 2;
 	} else {
-		bufferingMode = !m_playback.isSE;
+		bufferingMode = !m_isSE;
 	}
-	m_playback.resolvedPath = CKLBUtility::copyString(path);
+	m_resolvedPath = CKLBUtility::copyString(path);
 
 	if (!KLBOpenSLNewEngine::getInstance()->m_codecs[0]) {
-		for (u32 i = 0; i < IAudioCodec::getCodecCount(); ++i) {
+		for (u32 i = 0; i < IAudioCodec::getPlatformCodecCount(); ++i) {
 			KLBOpenSLNewEngine::getInstance()->registerCodec(
-				i, IAudioCodec::createCodec(i));
+				i, IAudioCodec::getPlatformCodec(i));
 			if (!KLBOpenSLNewEngine::getInstance()->m_codecs[i]) {
 				return false;
 			}
@@ -831,75 +789,117 @@ bool KLBOpenSLNewSoundAsset::initialize(const char* path, bool isSE, s32 bufferS
 
 	IAudioCodec* codec = NULL;
 	bool opened = false;
-	for (u32 i = 0; i < IAudioCodec::getCodecCount(); ++i) {
-		IAudioCodec* candidate = KLBOpenSLNewEngine::getInstance()->m_codecs[i];
-		m_playback.archivePath = CKLBPathConv::getInstance().fullpath(
-			path, candidate->getExtension());
-		if (m_playback.archivePath) {
-			m_source.sourceFile = fopen(m_playback.archivePath, "rb");
+	bool ready = false;
+	for (u32 i = 0; i < IAudioCodec::getPlatformCodecCount(); ++i) {
+		codec = KLBOpenSLNewEngine::getInstance()->m_codecs[i];
+		m_archivePath = CKLBPathConv::getInstance().fullpath(
+			path, codec->getExtension());
+		if (m_archivePath) {
+			m_source.sourceFile = fopen(m_archivePath, "rb");
 			if (m_source.sourceFile) {
-				codec = candidate;
 				opened = true;
+				fseek(m_source.sourceFile, 0, SEEK_END);
+				fgetpos(m_source.sourceFile, (fpos_t*)&m_source.sourceSize);
+				fseek(m_source.sourceFile, 0, SEEK_SET);
+
+				u8 header[4];
+				header[0] = 0;
+				header[1] = 0;
+				header[2] = 0;
+				header[3] = 0;
+				fread(header, 1, 4, m_source.sourceFile);
+
+				if (CPFInterface::getInstance().platform().useEncryption()) {
+					u32 headerSize = 0;
+					m_source.decryptor.decryptSetup(
+						(const u8*)m_archivePath, header, &headerSize);
+					if (headerSize >= 5) {
+						u8 extendedHeader[128];
+						fread(extendedHeader, 1, headerSize - 4, m_source.sourceFile);
+						m_source.decryptor.finishSetup(extendedHeader, m_archivePath);
+					}
+					fseek(m_source.sourceFile, headerSize, SEEK_SET);
+				} else {
+					fseek(m_source.sourceFile, 0, SEEK_SET);
+				}
+
+				IAudioCodecInstance* decoder = codec->getInstance();
+				ready = decoder && decoder->initInstance(&m_source, bufferingMode)
+					&& setupPlayback(decoder, bufferSamples);
 				break;
 			}
-			delete [] m_playback.archivePath;
-			m_playback.archivePath = NULL;
+			delete [] m_archivePath;
+			m_archivePath = NULL;
 		}
 	}
-
-	bool ready = false;
-	if (opened) {
-		fseek(m_source.sourceFile, 0, SEEK_END);
-		fgetpos(m_source.sourceFile, (fpos_t*)&m_source.sourceSize);
-		fseek(m_source.sourceFile, 0, SEEK_SET);
-
-		u8 header[4];
-		header[0] = 0;
-		header[1] = 0;
-		header[2] = 0;
-		header[3] = 0;
-		fread(header, 1, 4, m_source.sourceFile);
-
-		if (CPFInterface::getInstance().platform().useEncryption()) {
-			u32 headerSize = 0;
-			m_source.decryptSetup(
-				(const u8*)m_playback.archivePath, header, &headerSize);
-			if (headerSize >= 5) {
-				u8 extendedHeader[128];
-				fread(extendedHeader, 1, headerSize - 4, m_source.sourceFile);
-				m_source.finishSetup(extendedHeader, m_playback.archivePath);
-			}
-			fseek(m_source.sourceFile, headerSize, SEEK_SET);
-		} else {
-			fseek(m_source.sourceFile, 0, SEEK_SET);
-		}
-
-		IAudioCodecInstance* decoder = codec->createInstance();
-		if (decoder && decoder->open(&m_source, bufferingMode)) {
-			m_playback.decoder = decoder;
-			s32 channelCount = m_source.channelCount;
-			bool allocated;
-			if (m_playback.fullyBuffered) {
-				u32 halfSamples = channelCount * m_source.sampleRate;
-				m_playback.pcmBufferBegin = new s16[halfSamples * 2];
-				m_playback.pcmBufferHalf =
-					m_playback.pcmBufferBegin + halfSamples;
-				m_source.pcmSamples = NULL;
-				allocated = true;
-			} else {
-				u32 sampleCount = channelCount * bufferSamples
-					+ m_source.pcmSampleCount;
-				m_source.pcmSamples =
-					(s16*)malloc(sampleCount * sizeof(s16));
-				allocated = m_source.pcmSamples != NULL;
-			}
-			m_playback.mutex =
-				CPFInterface::getInstance().platform().allocMutex();
-			ready = allocated && m_playback.mutex != NULL;
-		}
+	if (!opened || !ready) {
+		return false;
 	}
-	return opened && ready;
+	return true;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 void assertUnsupportedAudioFeature() {
 	klb_assertAlways("UNUSED FEATURE, COMMENTED OUT");
@@ -959,22 +959,20 @@ void KLBOpenSLNewEngine::renderAudio(s16* buffer, u16 samples) {
 			volumeSteps[activeVoiceCount] = 0;
 		}
 		voice.m_previousOutputVolume = static_cast<u16>(outputVolume);
-		activeVoices[activeVoiceCount] = &voice;
+		activeVoices[activeVoiceCount++] = &voice;
 
 		const u64 playbackAdvance =
 			static_cast<u64>(voice.m_queuedBufferCount) * voiceSamples;
 		state->currentPosition += playbackAdvance;
 		clock->decodedSampleCount += playbackAdvance >> 10;
-		++activeVoiceCount;
 		clock->elapsedTime += voice.m_queuedBufferCount ? elapsed : 0;
 	}
 
-	const u32 voiceCount = activeVoiceCount;
 	for (u16 sample = 0; sample < samples; ++sample) {
-		s32 right = 0;
 		s32 left = 0;
+		s32 right = 0;
 
-		for (u32 i = 0; i < voiceCount; ++i) {
+		for (u32 i = 0; i < activeVoiceCount; ++i) {
 			KLBOpenSLVoice* voice = activeVoices[i];
 			KLBOpenSLVoice::PlaybackClock* clock = voice->m_clock;
 			const u32 stereoShift = voice->m_interleavedStereo;
@@ -982,34 +980,15 @@ void KLBOpenSLNewEngine::renderAudio(s16* buffer, u16 samples) {
 				static_cast<u32>(clock->startTime >> 24) << stereoShift;
 			const s16* pcm = voice->m_currentPcmBuffer;
 
-			const s64 leftBegin = pcm[sampleIndex];
-			const u64 leftBeginTime = clock->startTime;
-			const s64 leftEnd =
-				pcm[sampleIndex + stereoShift + 1];
-			const u64 leftEndTime = clock->startTime;
-			const s32 gain = volumes[i];
+			left += ((pcm[sampleIndex] * ((0x3ff - (clock->startTime >> 14)) & 0x3ff)
+				+ pcm[sampleIndex + stereoShift + 1] * ((clock->startTime >> 14) & 0x3ff))
+				>> 10) * (volumes[i] >> 22);
 			sampleIndex += stereoShift;
-			const s64 rightBegin =
-				pcm[sampleIndex];
-			const u64 rightBeginTime = clock->startTime;
-			const s64 rightEnd =
-				pcm[sampleIndex + stereoShift + 1];
-			const u64 rightEndTime = clock->startTime;
+			right += ((pcm[sampleIndex] * ((0x3ff - (clock->startTime >> 14)) & 0x3ff)
+				+ pcm[sampleIndex + stereoShift + 1] * ((clock->startTime >> 14) & 0x3ff))
+				>> 10) * (volumes[i] >> 22);
 			volumes[i] += volumeSteps[i];
-			const s32 scaledGain = gain >> 22;
 			clock->startTime += voice->m_queuedBufferCount;
-			const s64 leftInterpolated =
-				((((0x3ff - (leftBeginTime >> 14)) & 0x3ff)
-					* leftBegin)
-				+ (((leftEndTime >> 14) & 0x3ff) * leftEnd))
-				>> 10;
-			left += leftInterpolated * scaledGain;
-			const s64 rightInterpolated =
-				((((0x3ff - (rightBeginTime >> 14)) & 0x3ff)
-					* rightBegin)
-				+ (((rightEndTime >> 14) & 0x3ff) * rightEnd))
-				>> 10;
-			right += rightInterpolated * scaledGain;
 		}
 
 		left >>= 8;
@@ -1017,11 +996,11 @@ void KLBOpenSLNewEngine::renderAudio(s16* buffer, u16 samples) {
 		if (left < -32768) {
 			left = -32768;
 		}
-		if (right < -32768) {
-			right = -32768;
-		}
 		if (left > 32767) {
 			left = 32767;
+		}
+		if (right < -32768) {
+			right = -32768;
 		}
 		if (right > 32767) {
 			right = 32767;
@@ -1088,27 +1067,27 @@ void KLBOpenSLNewEngine::processAudio() {
 		if (voice.m_pendingCommands) {
 			if (voice.m_pendingCommands & 1) {
 				KLBOpenSLNewSoundAsset* asset = voice.m_asset;
-				pushAudioCommand(asset, asset->m_playback.isSE, 1, &voice,
+				pushAudioCommand(asset, asset->m_isSE, 1, &voice,
 					asset->m_source.durationMs,
-					reinterpret_cast<s64>(asset->m_playback.archivePath));
+					reinterpret_cast<s64>(asset->m_archivePath));
 			}
 			if (voice.m_pendingCommands & 2) {
 				KLBOpenSLNewSoundAsset* asset = voice.m_asset;
-				pushAudioCommand(asset, asset->m_playback.isSE, 2, &voice, 0, 0);
+				pushAudioCommand(asset, asset->m_isSE, 2, &voice, 0, 0);
 			}
 			if (voice.m_pendingCommands & 0x10) {
 				KLBOpenSLNewSoundAsset* asset = voice.m_asset;
 				pushAudioCommand(
-					asset, asset->m_playback.isSE, 0x10, &voice, 0, 0);
+					asset, asset->m_isSE, 0x10, &voice, 0, 0);
 			}
 			if (voice.m_pendingCommands & 0x20) {
 				KLBOpenSLNewSoundAsset* asset = voice.m_asset;
 				pushAudioCommand(
-					asset, asset->m_playback.isSE, 0x20, &voice, 0, 0);
+					asset, asset->m_isSE, 0x20, &voice, 0, 0);
 			}
 			if (voice.m_bufferState->endReached) {
 				KLBOpenSLNewSoundAsset* asset = voice.m_asset;
-				pushAudioCommand(asset, asset->m_playback.isSE, 4, &voice, 0, 0);
+				pushAudioCommand(asset, asset->m_isSE, 4, &voice, 0, 0);
 			}
 			if (voice.m_pendingCommands & 2) {
 				voice.m_asset->releaseAsyncReference();
@@ -1137,10 +1116,10 @@ void KLBOpenSLNewEngine::processAudio() {
 		}
 
 		KLBOpenSLNewSoundAsset* asset = voice.m_asset;
+		const bool soundEffect = asset->m_isSE;
 		KLBOpenSLVoice::PlaybackClock* playbackClock = voice.m_clock;
-		const bool soundEffect = asset->m_playback.isSE;
 		s64 decodedTime = playbackClock->decodedSampleCount
-			/ asset->m_playback.sampleRate;
+			/ asset->m_sampleRate;
 		u64 playbackPosition = static_cast<u64>(decodedTime * 1000) >> 14;
 		pushAudioCommand(asset, soundEffect, 8, &voice,
 			static_cast<s32>(playbackPosition),
@@ -1156,11 +1135,10 @@ void KLBOpenSLNewEngine::processAudio() {
 		// Streaming playback keeps two buffer halves in flight: one is played
 		// while the other is refilled from the decoder or the staging copy.
 		const s32 seekMsec = voice.m_loopStart;
-		KLBOpenSLVoice::PlaybackClock* clock = &voice.m_primaryClock;
-		if (clock == voice.m_clock) {
-			clock = &voice.m_secondaryClock;
-		}
-		if (!voice.m_asset->m_playback.fullyBuffered) {
+		KLBOpenSLVoice::PlaybackClock* clock =
+			&voice.m_clocks[0] == voice.m_clock
+			? &voice.m_clocks[1] : &voice.m_clocks[0];
+		if (!voice.m_asset->m_fullyBuffered) {
 			continue;
 		}
 
@@ -1171,10 +1149,8 @@ void KLBOpenSLNewEngine::processAudio() {
 		}
 
 		KLBOpenSLVoice::PlaybackBufferState* target =
-			&voice.m_primaryBufferState;
-		if (target == current) {
-			target = &voice.m_secondaryBufferState;
-		}
+			current == &voice.m_bufferStates[0]
+			? &voice.m_bufferStates[1] : &voice.m_bufferStates[0];
 		const u32 refillOffset = voice.m_refillOffset;
 		const bool seekRequested = seekMsec >= 0;
 		s16* bufferBegin = current->bufferBegin;
@@ -1183,21 +1159,14 @@ void KLBOpenSLNewEngine::processAudio() {
 
 		if (current->endReached || seekMsec >= 0) {
 			if (!seekRequested) {
-				const s64 sampleOffset =
+				target->bufferOffset =
 					static_cast<s32>(voice.m_loopStartSample);
-				target->bufferOffset = sampleOffset;
 
 				if (voice.m_stagingBuffer && voice.m_reusable) {
 					memcpy(bufferEnd, voice.m_stagingBuffer,
 						refillOffset * sizeof(s16));
 				} else {
-					KLBOpenSLNewSoundAsset* loopAsset = voice.m_asset;
-					IPlatformRequest* loopPlatform =
-						&CPFInterface::getInstance().platform();
-					loopPlatform->mutexLock(loopAsset->m_playback.mutex);
-					loopAsset->m_playback.decoder->decode(refillOffset,
-						sampleOffset & 0xFFFFFFFF, bufferEnd);
-					loopPlatform->mutexUnlock(loopAsset->m_playback.mutex);
+					voice.m_asset->decode(target->bufferOffset, refillOffset, bufferEnd);
 				}
 				target->requestedPosition = 0;
 			} else {
@@ -1206,7 +1175,7 @@ void KLBOpenSLNewEngine::processAudio() {
 				clock->elapsedTime = requestedMsec * 1000000;
 				clock->lastBufferSamples = seekMsec;
 				clock->decodedSampleCount =
-					(voice.m_asset->m_playback.sampleRate * requestedMsec
+					(voice.m_asset->m_sampleRate * requestedMsec
 						/ 1000) << 14;
 				clock->presentedSampleCount = 0;
 				const s64 sampleOffset = clock->decodedSampleCount >> 14;
@@ -1216,14 +1185,7 @@ void KLBOpenSLNewEngine::processAudio() {
 					memcpy(bufferEnd, voice.m_stagingBuffer,
 						voice.m_refillOffset * sizeof(s16));
 				} else {
-					KLBOpenSLNewSoundAsset* seekAsset = voice.m_asset;
-					u32 sampleCount = voice.m_refillOffset;
-					IPlatformRequest* seekPlatform =
-						&CPFInterface::getInstance().platform();
-					seekPlatform->mutexLock(seekAsset->m_playback.mutex);
-					seekAsset->m_playback.decoder->decode(sampleCount,
-						static_cast<u32>(sampleOffset), bufferEnd);
-					seekPlatform->mutexUnlock(seekAsset->m_playback.mutex);
+					voice.m_asset->decode(sampleOffset, voice.m_refillOffset, bufferEnd);
 				}
 				target->requestedPosition = 0;
 				voice.m_loopEnd = seekMsec;
@@ -1237,16 +1199,8 @@ void KLBOpenSLNewEngine::processAudio() {
 			const u64 bufferOffset = current->bufferOffset + advance;
 			target->bufferOffset = bufferOffset;
 
-			KLBOpenSLNewSoundAsset* decodeAsset = voice.m_asset;
-			const u32 decodeOffset =
-				static_cast<u32>(bufferOffset + advance);
-			s16* output = bufferEnd + halfSamples;
-			IPlatformRequest* decodePlatform =
-				&CPFInterface::getInstance().platform();
-			decodePlatform->mutexLock(decodeAsset->m_playback.mutex);
-			decodeAsset->m_playback.decoder->decode(
-				halfSamples, decodeOffset, output);
-			decodePlatform->mutexUnlock(decodeAsset->m_playback.mutex);
+			voice.m_asset->decode(bufferOffset + advance, halfSamples,
+				bufferEnd + halfSamples);
 
 			const s64 requestedPosition =
 				static_cast<s64>(current->currentPosition)
@@ -1268,15 +1222,8 @@ void KLBOpenSLNewEngine::processAudio() {
 	if (pendingRefill) {
 		u8* stagingBuffer = pendingRefill->m_stagingBuffer;
 		if (stagingBuffer && !pendingRefill->m_reusable) {
-			KLBOpenSLNewSoundAsset* asset = pendingRefill->m_asset;
-			u32 sampleCount = pendingRefill->m_refillOffset;
-			u32 sampleOffset = pendingRefill->m_loopStartSample;
-			IPlatformRequest* refillPlatform =
-				&CPFInterface::getInstance().platform();
-			refillPlatform->mutexLock(asset->m_playback.mutex);
-			asset->m_playback.decoder->decode(sampleCount, sampleOffset,
-				(s16*)stagingBuffer);
-			refillPlatform->mutexUnlock(asset->m_playback.mutex);
+			pendingRefill->m_asset->decode(pendingRefill->m_loopStartSample,
+				pendingRefill->m_refillOffset, (s16*)stagingBuffer);
 			pendingRefill->m_reusable = true;
 		}
 	}
@@ -1347,7 +1294,7 @@ void KLBOpenSLNewEngine::shutdown() {
 	for (u32 i = 0; i < 4; ++i) {
 		IAudioCodec* codec = m_codecs[i];
 		if (codec) {
-			codec->shutdown();
+			codec->shutDown();
 			delete codec;
 		}
 		m_codecs[i] = NULL;
@@ -1358,14 +1305,7 @@ void KLBOpenSLNewEngine::shutdown() {
 }
 
 KLBOpenSLNewEngine::~KLBOpenSLNewEngine() {
-	KLBOpenSLNewSoundAsset* asset = s_soundAssets;
-	while (asset) {
-		KLBOpenSLNewSoundAsset* next = asset->m_next;
-		--asset->m_releaseCountdown;
-		s_soundAssets = next;
-		delete asset;
-		asset = next;
-	}
+	beginAudioFrame(true);
 }
 
 void KLBOpenSLNewEngine::endAudioFrame() {
@@ -1375,14 +1315,14 @@ void KLBOpenSLNewEngine::endAudioFrame() {
 		}
 	}
 
-	s32 consecutiveIdleVoices = 0;
-	while (consecutiveIdleVoices < 32) {
-		if (m_voices[consecutiveIdleVoices].m_lifecycleState) {
-			consecutiveIdleVoices = 0;
-		} else {
-			++consecutiveIdleVoices;
+	s32 i;
+	do {
+		for (i = 0; i < 32; ++i) {
+			if (m_voices[i].m_lifecycleState) {
+				break;
+			}
 		}
-	}
+	} while (i < 32);
 	beginAudioFrame(true);
 }
 
@@ -1429,7 +1369,7 @@ bool KLBOpenSLNewEngine::playAudio(
 		static_cast<KLBOpenSLNewSoundAsset*>(handle);
 	KLBOpenSLVoice* voice = NULL;
 	prepareOpenSLPlayback(false);
-	if (asset->m_playback.isSE) {
+	if (asset->m_isSE) {
 		bool playbackAllowed = !isOpenSLPlaybackBlocked();
 		if (!playbackAllowed) {
 			return playbackAllowed;
@@ -1460,34 +1400,7 @@ bool KLBOpenSLNewEngine::playAudio(
 		voice->m_volumeDirty = false;
 	}
 	voice->m_previousOutputVolume = voice->m_outputVolume;
-
-	if (startVolume < 0.0f) {
-		startVolume = 0.0f;
-	} else if (startVolume > 1.0f) {
-		startVolume = 1.0f;
-	}
-	if (msec > 0) {
-		voice->m_fadeElapsedSamples = 0;
-		voice->m_fadeTargetVolume = targetVolume;
-		voice->m_fadeCommand = 1;
-		voice->m_fadeStep = 1;
-		voice->m_fadeStartVolume = startVolume;
-		voice->m_fadeCurrentVolume = startVolume;
-		u32 durationSamples = 0;
-		if (voice->m_asset) {
-			durationSamples =
-				voice->m_asset->m_playback.sampleRate * msec / 1000;
-		}
-		voice->m_fadeDurationSamples = durationSamples;
-	} else {
-		voice->m_fadeCommand = 0;
-		voice->m_fadeTargetVolume = 0.0f;
-		voice->m_fadeElapsedSamples = 0;
-		voice->m_fadeCurrentVolume = 1.0f;
-		voice->m_fadeDurationSamples = 0;
-	}
-	voice->m_fadeFromCurrentVolume = false;
-	voice->m_fadeStartTime = 0;
+	voice->configureFade(1, targetVolume, msec, 1, startVolume);
 	return acquired;
 }
 
@@ -1496,13 +1409,14 @@ bool KLBOpenSLNewEngine::acquireVoice(
 	KLBOpenSLVoice** result,
 	bool
 ) {
-	if (asset->m_playback.loadingFailed) {
+	if (asset->m_loadingFailed) {
 		return false;
 	}
 
 	IPlatformRequest* platform = &CPFInterface::getInstance().platform();
 	bool needsNewVoice = true;
 	KLBOpenSLVoice* voice = NULL;
+	s32 voiceIndex = 0;
 	if (asset->m_codecType == 1) {
 		platform->mutexLock(m_voiceMutex);
 		for (s32 i = 0; i < 32; ++i) {
@@ -1533,7 +1447,6 @@ bool KLBOpenSLNewEngine::acquireVoice(
 		platform->mutexUnlock(m_voiceMutex);
 	}
 
-	s32 voiceIndex = 0;
 	platform->mutexLock(m_voiceMutex);
 	for (; voiceIndex < 32; ++voiceIndex) {
 		if (m_voices[voiceIndex].m_lifecycleState == 0) {
@@ -1553,9 +1466,11 @@ bool KLBOpenSLNewEngine::acquireVoice(
 
 	voice->initialize(asset);
 	switch (asset->m_loadMode) {
-	case 0:
-		voice->m_loopEnabled = !asset->m_playback.isSE;
+	case 0: {
+		const bool loop = !asset->m_isSE;
+		voice->m_loopEnabled = loop;
 		break;
+	}
 	case 1:
 		voice->m_loopEnabled = true;
 		break;
@@ -1564,32 +1479,11 @@ bool KLBOpenSLNewEngine::acquireVoice(
 		break;
 	}
 
-	float assetVolume = voice->m_assetVolume;
-	float channelVolume = voice->m_channelVolume;
-	float fadeCurrentVolume = voice->m_fadeCurrentVolume;
-	if (asset->m_playback.isSE) {
-		float volume = m_seMultiProcessVolume * m_seMasterVolume;
-		float clampedVolume = volume < 0.0f ? 0.0f : volume;
-		clampedVolume = clampedVolume > 1.0f ? 1.0f : clampedVolume;
-		voice->m_masterVolume = clampedVolume * 256.0f;
-		voice->m_outputVolume = static_cast<s16>(
-			assetVolume
-				* channelVolume
-				* voice->m_masterVolume
-				* fadeCurrentVolume);
-		voice->m_volumeDirty = false;
-	} else {
-		float volume = m_bgmMultiProcessVolume * m_bgmMasterVolume;
-		float clampedVolume = volume < 0.0f ? 0.0f : volume;
-		clampedVolume = clampedVolume > 1.0f ? 1.0f : clampedVolume;
-		voice->m_masterVolume = clampedVolume * 256.0f;
-		voice->m_outputVolume = static_cast<s16>(
-			assetVolume
-				* channelVolume
-				* voice->m_masterVolume
-				* fadeCurrentVolume);
-		voice->m_volumeDirty = false;
+	if (!asset->m_isSE) {
+		voice->setMasterVolume(m_bgmMultiProcessVolume * m_bgmMasterVolume);
 		m_pendingVoice = voice;
+	} else {
+		voice->setMasterVolume(m_seMultiProcessVolume * m_seMasterVolume);
 	}
 	return true;
 }
@@ -1632,7 +1526,6 @@ s32 KLBOpenSLNewEngine::tellAudio(void* handle) {
 void KLBOpenSLNewEngine::setFadeParam(
 	void* handle, float targetVolume, u32 msec
 ) {
-	s32 duration = static_cast<s32>(msec);
 	for (u32 i = 0; i < 32; ++i) {
 		KLBOpenSLVoice& voice = m_voices[i];
 		if (voice.m_lifecycleState != 1) {
@@ -1642,28 +1535,7 @@ void KLBOpenSLNewEngine::setFadeParam(
 		if (voiceAsset != handle) {
 			continue;
 		}
-
-		if (duration > 0) {
-			voice.m_fadeElapsedSamples = 0;
-			voice.m_fadeTargetVolume = targetVolume;
-			voice.m_fadeCommand = 5;
-			voice.m_fadeStep = 1;
-			voice.m_fadeStartVolume = 1.0f;
-			u32 durationSamples = 0;
-			if (voiceAsset) {
-				durationSamples =
-					voiceAsset->m_playback.sampleRate * duration / 1000;
-			}
-			voice.m_fadeDurationSamples = durationSamples;
-		} else {
-			voice.m_fadeCommand = 0;
-			voice.m_fadeTargetVolume = 0.0f;
-			voice.m_fadeElapsedSamples = 0;
-			voice.m_fadeCurrentVolume = 1.0f;
-			voice.m_fadeDurationSamples = 0;
-		}
-		voice.m_fadeFromCurrentVolume = false;
-		voice.m_fadeStartTime = 0;
+		voice.configureFade(5, targetVolume, msec, 1, 1.0f);
 	}
 }
 
@@ -1679,51 +1551,13 @@ void KLBOpenSLNewEngine::setAudioLoop(
 		if (asset != handle) {
 			continue;
 		}
-
-		if (end != -1 || start != 1) {
-			voice.m_loopStartSample =
-				static_cast<u32>(
-					static_cast<u64>(asset->m_playback.sampleRate)
-						* static_cast<u64>(start) / 1000);
-			u64 playbackSampleLimit;
-			u32 loopEndSample = 0;
-			if (end == -1) {
-				playbackSampleLimit =
-					asset->m_playback.sampleCount;
-			} else {
-				playbackSampleLimit =
-					static_cast<u64>(asset->m_playback.sampleRate)
-						* static_cast<u64>(end) / 1000;
-				loopEndSample =
-					static_cast<u32>(playbackSampleLimit);
-			}
-			voice.m_playbackSampleLimit = playbackSampleLimit;
-			voice.m_loopEndSample = loopEndSample;
-			voice.m_loopEnabled = true;
-
-			if (asset->m_playback.fullyBuffered) {
-				if (!voice.m_stagingBuffer) {
-					voice.m_stagingBuffer =
-						new u8[
-							static_cast<size_t>(
-								voice.m_refillOffset) * 2];
-				}
-				voice.m_reusable = false;
-			}
-		} else {
-			u32 sampleCount = asset->m_playback.sampleCount;
-			voice.m_playbackSampleLimit = sampleCount;
-			voice.m_loopEndSample = sampleCount;
-			voice.m_loopStartSample = 0;
-			voice.m_loopEnabled = !asset->m_playback.isSE;
-		}
+		voice.setLoop(start, end);
 	}
 }
 
 void KLBOpenSLNewEngine::stopAudio(
 	void* handle, bool, float targetVolume, u32 msec
 ) {
-	s32 duration = static_cast<s32>(msec);
 	for (u32 i = 0; i < 32; ++i) {
 		KLBOpenSLVoice& voice = m_voices[i];
 		if (voice.m_lifecycleState != 1) {
@@ -1733,44 +1567,13 @@ void KLBOpenSLNewEngine::stopAudio(
 		if (voiceAsset != handle) {
 			continue;
 		}
-
-		if (duration <= 0) {
-			voice.m_state = 0x11;
-			voice.m_lifecycleState = 2;
-			continue;
-		}
-
-		float startVolume = voice.m_fadeFromCurrentVolume
-			? voice.m_fadeCurrentVolume
-			: voice.m_assetVolume;
-		voice.m_assetVolume = 1.0f;
-		float clampedVolume = startVolume;
-		if (clampedVolume < 0.0f) {
-			clampedVolume = 0.0f;
-		} else if (clampedVolume > 1.0f) {
-			clampedVolume = 1.0f;
-		}
-
-		voice.m_fadeElapsedSamples = 0;
-		voice.m_fadeTargetVolume = targetVolume;
-		voice.m_fadeCommand = 2;
-		voice.m_fadeStep = 1;
-		voice.m_fadeStartVolume = clampedVolume;
-		u32 durationSamples = 0;
-		if (voiceAsset) {
-			durationSamples =
-				voiceAsset->m_playback.sampleRate * duration / 1000;
-		}
-		voice.m_fadeDurationSamples = durationSamples;
-		voice.m_fadeFromCurrentVolume = false;
-		voice.m_fadeStartTime = 0;
+		voice.stop(msec, targetVolume);
 	}
 }
 
 void KLBOpenSLNewEngine::pauseAudio(
 	void* handle, bool, float targetVolume, u32 msec
 ) {
-	s32 duration = static_cast<s32>(msec);
 	for (u32 i = 0; i < 32; ++i) {
 		KLBOpenSLVoice& voice = m_voices[i];
 		if (voice.m_lifecycleState != 1) {
@@ -1780,41 +1583,7 @@ void KLBOpenSLNewEngine::pauseAudio(
 		if (voiceAsset != handle) {
 			continue;
 		}
-
-		if (duration > 0) {
-			voice.m_fadeElapsedSamples = 0;
-			voice.m_fadeTargetVolume = targetVolume;
-			voice.m_fadeCommand = 3;
-			voice.m_fadeStep = 1;
-			voice.m_fadeStartVolume = 0.0f;
-			u32 durationSamples = 0;
-			if (voiceAsset) {
-				durationSamples =
-					voiceAsset->m_playback.sampleRate * duration / 1000;
-			}
-			voice.m_fadeDurationSamples = durationSamples;
-			voice.m_fadeFromCurrentVolume = false;
-			voice.m_fadeStartTime = 0;
-		} else if (voice.m_state != 0x12) {
-			voice.m_state = 0x12;
-			voice.m_callbackEnabled = true;
-			voice.m_queuedBufferCount = 0;
-			voice.m_pendingCommands |= 0x10;
-			voice.m_outputVolume = static_cast<s16>(
-				voice.m_assetVolume
-				* voice.m_channelVolume
-				* voice.m_masterVolume
-				* voice.m_fadeCurrentVolume);
-			voice.m_volumeDirty = false;
-		}
-
-		KLBOpenSLVoice::PlaybackClock* clock = voice.m_clock;
-		s64 position = clock->decodedSampleCount;
-		position /= voiceAsset->m_playback.sampleRate;
-		position *= 1000;
-		position >>= 14;
-		clock->elapsedTime =
-			static_cast<s64>(static_cast<float>(position) * 1000000.0f);
+		voice.pause(msec, targetVolume);
 	}
 }
 
@@ -1882,12 +1651,12 @@ void KLBOpenSLNewEngine::setMasterVolume(float volume, bool seMode) {
 		KLBOpenSLVoice& voice = m_voices[i];
 		if (voice.m_lifecycleState == 1) {
 			if (seMode) {
-				if (voice.m_asset->m_playback.isSE) {
+				if (voice.m_asset->m_isSE) {
 					voice.setMasterVolume(
 						m_seMultiProcessVolume * volume);
 				}
 			} else {
-				if (!voice.m_asset->m_playback.isSE) {
+				if (!voice.m_asset->m_isSE) {
 					voice.setMasterVolume(
 						m_bgmMultiProcessVolume * volume);
 				}
@@ -1913,24 +1682,21 @@ void KLBOpenSLNewEngine::seekAudio(void* handle, s32 msec) {
 		 && m_voices[i].m_asset == handle) {
 			KLBOpenSLVoice& voice = m_voices[i];
 			voice.m_loopStart = msec;
-			if (!voice.m_asset->m_playback.fullyBuffered) {
+			if (!voice.m_asset->m_fullyBuffered) {
 				KLBOpenSLVoice::PlaybackClock* clock =
-					&voice.m_primaryClock;
-				if (voice.m_clock == clock) {
-					clock = &voice.m_secondaryClock;
-				}
+					&voice.m_clocks[0] == voice.m_clock
+					? &voice.m_clocks[1] : &voice.m_clocks[0];
 				clock->elapsedTime = elapsedTime;
 				clock->lastBufferSamples = msec;
 				clock->decodedSampleCount =
-					(voice.m_asset->m_playback.sampleRate
+					(voice.m_asset->m_sampleRate
 						* requestedTime / 1000) << 14;
 				clock->presentedSampleCount = 0;
 
 				KLBOpenSLVoice::PlaybackBufferState* state =
-					&voice.m_primaryBufferState;
-				if (voice.m_bufferState == state) {
-					state = &voice.m_secondaryBufferState;
-				}
+					voice.m_bufferState == &voice.m_bufferStates[0]
+					? &voice.m_bufferStates[1] : &voice.m_bufferStates[0];
+
 				state->bufferOffset = 0;
 				state->requestedPosition =
 					clock->decodedSampleCount << 10;
@@ -2096,7 +1862,7 @@ void IPlatformRequest::seekAudio(void* handle, s32 millisec) {
 	if (handle) m_audio->seekAudio(handle, millisec);
 }
 
-void IPlatformRequest::keepAudioSessions(void*, s32) {
+void IPlatformRequest::setKeepSessions(void*, s32) {
 }
 
 bool IPlatformRequest::setBufSize(void*, int) {

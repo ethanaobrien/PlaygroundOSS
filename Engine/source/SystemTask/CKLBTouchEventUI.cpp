@@ -127,7 +127,7 @@ CKLBTouchEventUIMgr::resetSelectable(CKLBUISelectable * pSelectable)
 }
 
 void
-CKLBTouchEventUIMgr::resetDragTarget(CKLBUISelectable * pSelectable)
+CKLBTouchEventUIMgr::resetActiveSelectable(CKLBUISelectable * pSelectable)
 {
 	if (m_pDragTarget == pSelectable) {
 		resetSelectable(pSelectable);
@@ -136,7 +136,7 @@ CKLBTouchEventUIMgr::resetDragTarget(CKLBUISelectable * pSelectable)
 }
 
 s32
-CKLBTouchEventUIMgr::processRelease(const PAD_ITEM * item, CKLBUISelectable ** ppCtrl)
+CKLBTouchEventUIMgr::processReleaseCancel(const PAD_ITEM * item, CKLBUISelectable ** ppCtrl)
 {
 	CKLBFormGroup& fGrp = CKLBFormGroup::getInstance();
 	bool result = false;
@@ -173,7 +173,7 @@ CKLBTouchEventUIMgr::processRelease(const PAD_ITEM * item, CKLBUISelectable ** p
 				}
 			} else {
 				bool cancel = pList && !pList->bEnable
-							 && m_pDragTarget && m_pDragTarget == *ppCtrl;
+							 && m_pDragTarget == *ppCtrl && m_pDragTarget;
 				if(pList && !pList->bEnable && !cancel) return true;
 
 				CKLBAction action;
@@ -323,7 +323,7 @@ CKLBTouchEventUIMgr::processUI()
 									releaseItem.type   = PAD_ITEM::RELEASE;
 									releaseItem.x      = item->x;
 									releaseItem.y      = item->y;
-									processRelease(&releaseItem, &hitObj);
+									processReleaseCancel(&releaseItem, &hitObj);
 									m_pTarget[item->id] = 0;
 								}
 							}
@@ -338,7 +338,7 @@ CKLBTouchEventUIMgr::processUI()
 					}
 
 					CKLBUISelectable * hitObj = NULL;
-					if(processRelease(item, &hitObj)) {
+					if(processReleaseCancel(item, &hitObj)) {
 						tpq.useItem(item, hitObj);
 					}
 					tapMask |= msk;

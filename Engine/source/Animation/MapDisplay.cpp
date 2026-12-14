@@ -418,12 +418,13 @@ void CKLBMapNode::updateScroll(s32 x, s32 y, s32 isometric) {
 		}
 	}
 
-	s32 rowHeight = m_tileHeight >> m_isometric;
 	m_firstColumn = scrollX / m_tileWidth;
-	s32 columnRemainder =
-		scrollX % m_tileWidth + ((scrollX >> 31) & m_tileWidth);
+	s32 columnRemainder = scrollX % m_tileWidth;
+	s32 rowShift = m_isometric;
+	s32 rowHeight = m_tileHeight >> rowShift;
 	m_lastColumn = scrollY / rowHeight;
 	s32 rowRemainder = scrollY % rowHeight;
+	if(scrollX < 0) columnRemainder += m_tileWidth;
 	if(scrollY < 0) {
 		rowRemainder += m_tileHeight >> m_isometric;
 	}
@@ -432,7 +433,6 @@ void CKLBMapNode::updateScroll(s32 x, s32 y, s32 isometric) {
 	if(m_isometric) {
 		m_firstRow = (scrollX + (m_tileWidth >> 1)) / m_tileWidth;
 	}
-
 	m_projectionX = (float)(m_originX - columnRemainder);
 	m_projectionY = (float)(m_originY - rowRemainder);
 	if(m_isometric) {
@@ -453,8 +453,8 @@ void CKLBMapNode::updateScroll(s32 x, s32 y, s32 isometric) {
 			u32* renderCells = m_layerRenderCells[layer];
 			RenderCell* window = m_layerWindows[layer];
 			CKLBImageAsset** defaultImage = &m_layerSprites[layer];
-			u32* defaultColor = &m_layerRenderIndex[layer];
 			for(s32 windowRow = 0; windowRow < m_visibleRows; ++windowRow) {
+				if(m_visibleColumns <= 0) continue;
 				s32 mapRow = m_lastColumn + windowRow;
 				s64 mapColumn = (mapRow & 1) ? m_firstRow : m_firstColumn;
 				s64 sourceIndex = m_mapWidth * mapRow + mapColumn;
@@ -464,16 +464,16 @@ void CKLBMapNode::updateScroll(s32 x, s32 y, s32 isometric) {
 
 				for(s64 windowColumn = 0;
 					windowColumn < m_visibleColumns;
-					++windowColumn, ++cells, ++tileIDs, ++colors) {
+					++windowColumn, ++cells) {
 					s64 sourceColumn = mapColumn + windowColumn;
 					u16 tileID = 0;
-					const u32* color = defaultColor;
+					const u32* color = &m_layerRenderIndex[layer];
 					if(mapRow >= 0
-					&& sourceColumn >= 0
 					&& mapRow < m_mapHeight
+					&& sourceColumn >= 0
 					&& sourceColumn < m_mapWidth) {
-						tileID = *tileIDs;
-						color = colors;
+						tileID = tileIDs[windowColumn];
+						color = &colors[windowColumn];
 					}
 
 					cells->color = *color;

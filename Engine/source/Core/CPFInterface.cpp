@@ -19,9 +19,9 @@
 
 #include "CPFInterface.h"
 #include "OSWidget.h"
-#if defined(__ANDROID__)
+
 #include "KLBOpenSLNewEngine.h"
-#endif
+
 ;
 
 IWidget::~IWidget() {}
@@ -37,6 +37,7 @@ IPlatformRequest::IPlatformRequest()
 IPlatformRequest::~IPlatformRequest() {}
 
 CPFInterface * CPFInterface::instance = NULL;
+KLBAudioImplementation* g_audioImplementation = NULL;
 
 // CPFInterface は登録された CPFStrategy の method を呼び出すだけなので、
 // Singleton 以外の部分については inline 定義される。
@@ -71,11 +72,11 @@ CPFInterface::isBigEndian()
 }
 
 bool IPlatformRequest::init() {
-#if defined(__ANDROID__)
+
 	m_audio = KLBOpenSLNewEngine::getInstance();
-#else
-	m_audio = getNewAudioImplementation();
-#endif
+
+
+
 	m_audio->init();
 	return true;
 }
@@ -84,29 +85,5 @@ void IPlatformRequest::shutdownAudioSystem() {
 	m_audio->shutdown();
 }
 
-void IPlatformRequest::deleteFontSystem(void* /*pFont*/) {
-}
-
-bool IPlatformRequest::isSafeAreaScreen() {
-	return false;
-}
-
-bool IPlatformRequest::setFrameRate(int /*frameRate*/) {
-	return false;
-}
-
-int IPlatformRequest::getMaxFrameRate() {
-	return 60;
-}
-
-void IPlatformRequest::getSafeAreaInset(float* insets) {
-	insets[0] = 0.0f;
-	insets[1] = 0.0f;
-	insets[2] = 0.0f;
-	insets[3] = 0.0f;
-}
-
-void IPlatformRequest::registerScriptSource(const char* /*source*/, int /*sourceSize*/, const char* /*sourceName*/) {
-}
 
 

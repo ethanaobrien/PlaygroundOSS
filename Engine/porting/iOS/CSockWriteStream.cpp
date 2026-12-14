@@ -19,6 +19,7 @@
 //
 
 #include <iostream>
+#include <unistd.h>
 #include "CSockWriteStream.h"
 #include "CSockReadStream.h"
 
@@ -36,7 +37,7 @@ CSockWriteStream::sendData(unsigned char *buffer, size_t sndSize)
     // ゲームで使う上で問題が生じたら、それはそれで考える。
     size_t pos = 0;
     do {
-        int result = write(m_fd, buffer + pos, sndSize - pos);
+        ssize_t result = write(m_fd, buffer + pos, sndSize - pos);
         if(result < 0) return false;
         pos += result;
     } while(pos < sndSize);

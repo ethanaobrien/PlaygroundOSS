@@ -37,6 +37,7 @@
     if( self != nil )
     {
         self.m_placeHolderColor = [UIColor grayColor]; // 初期値灰色
+        self.layer.borderColor = [UIColor colorWithRed:1.0 green:97/255.0 blue:156/255.0 alpha:1.0].CGColor;
     }
     
     return self;
@@ -64,9 +65,6 @@
 {
     if( (self = [super initWithFrame:frame]) )
     {
-        // UITextViewで上寄せが上端まで行かないためマージンをマイナスで設定(-8は固定値だけどフォントによっては違うかも)
-        self.contentInset = UIEdgeInsetsMake(-8,0,0,0);
-        
         [self setPlaceHolderString:m_placeHolder];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(changedPlaceHolder:) name:UITextViewTextDidChangeNotification object:nil];
     }
@@ -85,13 +83,16 @@ float rectMargin = 8.0f;
     if([[self text] length] == 0 && [[self m_placeHolder] length] > 0)
     {
         [m_placeHolderColor set];
+        NSMutableParagraphStyle * style = [[NSParagraphStyle defaultParagraphStyle] mutableCopy];
+        style.lineBreakMode = NSLineBreakByClipping;
+        style.alignment = self.textAlignment;
+        NSDictionary * attributes = @{ NSFontAttributeName: self.font,
+                                       NSParagraphStyleAttributeName: style };
         [m_placeHolder drawInRect:CGRectMake(rectMargin,
                                              rectMargin,
                                              self.frame.size.width - (rectMargin * 2),
                                              self.frame.size.height - (rectMargin * 2))
-                         withFont:self.font
-                    lineBreakMode:UILineBreakModeClip
-                        alignment:self.textAlignment];
+                   withAttributes:attributes];
     }
     
     // 表示

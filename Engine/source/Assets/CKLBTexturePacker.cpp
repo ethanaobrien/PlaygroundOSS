@@ -12,11 +12,11 @@ const bool g_useSWBuffer = true;
 
 /*static*/ u8 TexturePacker::s_currentTextureMode = STARTUP_FORMAT;
 
-u32 g_allocationSerial = 0;
+u32 g_pageAge = 0;
 u32 globalCount = 0;
 
-extern void KLBRegisterObjectName(void* object, const char* className, int flags);
-extern void KLBUnregisterObjectName(void* object, const char* className);
+extern void KLBRegisterObjectName(void* object, const char* className, long flags);
+extern void OnGlobalShutdown(void* object, const char* className);
 
 // =====================================
 //	Private Data Structure.
@@ -110,7 +110,7 @@ public:
 	TexturePacker::SurfaceHandle
 		 allocateSurface	(u16 w,		u16 h,		void* owner, SurfaceCompactionCallback compaction, SurfaceOwnerReleaseCallback releaseOwner, TexturePackerOnce** ppRealAlloc);
 	TexturePacker::SurfaceHandle
-		 reallocateSurface	(u16 surface,		u16 w,		u16 h,	void* owner, SurfaceCompactionCallback compaction, SurfaceOwnerReleaseCallback releaseOwner, TexturePackerOnce** ppRealAlloc);
+		 reallocateSurface	(TexturePacker::SurfaceHandle surface,		u16 w,		u16 h,	void* owner, SurfaceCompactionCallback compaction, SurfaceOwnerReleaseCallback releaseOwner, TexturePackerOnce** ppRealAlloc);
 	void releaseSurface		(TexturePacker::SurfaceHandle surface);
 	void setSurfaceOwner	(TexturePacker::SurfaceHandle surface, void* owner);
 	void getSurfaceInfo		(TexturePacker::SurfaceHandle surface,		u32*& pixel, float& u0, float& v0, float& u1, float& v1, float& stepU, float& stepV);
@@ -122,7 +122,7 @@ public:
 			getCompaction	(u16 surface)	{ return m_surface[surface].compaction;		}
 	SurfaceOwnerReleaseCallback
 			getOwnerRelease(u16 surface)	{ return m_surface[surface].releaseOwner;		}
-	void updateTexture		(u16 surface)	{ moveImage(surface);	}
+	void updateTexture		(TexturePacker::SurfaceHandle surface)	{ moveImage(surface);	}
 	u16				marker;
 private:
 	TexturePacker*	m_owner;
@@ -146,7 +146,7 @@ private:
 	u16			m_currFormat;
 
 	bool simpleAllocInternal(u16 x, u16 y, u16 w, u16 h, u16& found, bool& needsPlacement);
-	void moveImage			(u32 id);
+	void moveImage			(TexturePacker::SurfaceHandle surface);
 	bool refreshTexture		();
 };
 
@@ -511,6 +511,7 @@ TexturePacker::SurfaceHandle TexturePackerOnce::allocateSurface(u16 w, u16 h, vo
 	u16 y = 0;
 	klb_assertNull(ppRealAlloc, "null pointer");
 	*ppRealAlloc = this;
+	TexturePacker::SurfaceHandle result = NULL_IDX;
 	u16 foundIdx;
 	bool needsPlacement;
 	if (simpleAllocInternal(x,y,w,h, foundIdx, needsPlacement)) {
@@ -537,10 +538,10 @@ TexturePacker::SurfaceHandle TexturePackerOnce::allocateSurface(u16 w, u16 h, vo
 			m_surface[update].compaction = compaction;
 			m_surface[update].releaseOwner = releaseOwner;
 			m_surface[update].owner = owner;
-			m_allocationSerial = g_allocationSerial++;
+			m_allocationSerial = g_pageAge++;
 			m_freeSurface	-= (w+2) * (h+2);
 			INTERNAL_DUMP_TEXPACKER;
-			return update;
+			result = update;
 		} else {
 			// Item allocate FAILED.
 			u16 originalCount = foundIdx;
@@ -553,13 +554,13 @@ TexturePacker::SurfaceHandle TexturePackerOnce::allocateSurface(u16 w, u16 h, vo
 			m_packer.setSize(m_width,m_height);
 		
 			//	[.] For each already existing entry, register again
-			size_t write = 0;
+			u16 write = 0;
 
 			TexturePacker& packer = *m_owner;
 			packer.addIgnoreList(this);
 
 			m_freeSurface	= m_totalSurface;
-			for (u32 n = 0; n < originalCount; n++) {
+			for (u16 n = 0; n < originalCount; n++) {
 				SSurface* pSurf = &m_surface[n];
 				
 				if (!pSurf->free) {
@@ -567,7 +568,7 @@ TexturePacker::SurfaceHandle TexturePackerOnce::allocateSurface(u16 w, u16 h, vo
 														pSurf->h+2,
 														m_surface[n].x,
 														m_surface[n].y);
-					u16 newSurface;
+					TexturePacker::SurfaceHandle newSurface;
 					if (!success) {
 						// CAN NOT RECOMPACT OLD ITEM --> Need to move to another texture.
 						newSurface = packer.useOtherAlloc(pSurf->w, pSurf->h, pSurf->owner,
@@ -577,9 +578,9 @@ TexturePacker::SurfaceHandle TexturePackerOnce::allocateSurface(u16 w, u16 h, vo
 							// Not enough memory : can not escape from total failure.
 							// Avoid leak.
 							KLBDELETEA(buffer);
-							return NULL_IDX;
+							return result;
 						} else {
-							u32 localSurface = newSurface & SURFACE_INDEX_MASK;
+							u16 localSurface = newSurface & SURFACE_INDEX_MASK;
 							u16 texture = newSurface & TEXTURE_INDEX_MASK;
 							TexturePackerOnce* pOtherTextureAllocator = packer.m_allocatedPacker[texture >> SURFACE_INDEX_BITS];
 							*ppRealAlloc = pOtherTextureAllocator;
@@ -607,17 +608,17 @@ TexturePacker::SurfaceHandle TexturePackerOnce::allocateSurface(u16 w, u16 h, vo
 						m_surface[n].y++;
 
 						// Perform compaction of freed items.
-						u32 writeIndex = static_cast<u16>(write);
-						m_surface[writeIndex] = m_surface[n];
 
-						size_t surfaceMarker = this->marker;
-						newSurface = static_cast<u16>(writeIndex | surfaceMarker);
-						m_surface[writeIndex].compaction(m_surface[writeIndex].owner, static_cast<u16>(n | surfaceMarker), newSurface);
+						m_surface[write] = m_surface[n];
+
+						u16 oldSurface = n | this->marker;
+						newSurface = write | this->marker;
+						m_surface[write].compaction(m_surface[write].owner, oldSurface, newSurface);
 						// If a displacement in texture occurs, texture must be updated.
 						// if ((m_surface[write].x != oldX) || (m_surface[write].y != oldY)) {
-							moveImage(writeIndex);
+							moveImage(write);
 						// }
-						write = writeIndex + 1;
+						write++;
 					}
 					INTERNAL_DUMP_TEXPACKER;
 
@@ -652,11 +653,10 @@ TexturePacker::SurfaceHandle TexturePackerOnce::allocateSurface(u16 w, u16 h, vo
 				pSurf->compaction = compaction;
 				pSurf->releaseOwner = releaseOwner;
 				m_freeSurface	-= (w+2) * (h+2);
-				m_allocationSerial = g_allocationSerial++;
+				m_allocationSerial = g_pageAge++;
 
-				return m_surfaceCount - 1;
+				result = m_surfaceCount - 1;
 			} else {
-
 				// klb_assert((_CrtCheckMemory() != 0), "Heap Error !");
 
 				KLBDELETEA(buffer);
@@ -668,13 +668,13 @@ TexturePacker::SurfaceHandle TexturePackerOnce::allocateSurface(u16 w, u16 h, vo
 		}
 	}
 
-	return NULL_IDX;
+	return result;
 }
 
 bool g_useSecondaryTexturePacker = false;
-TexturePacker g_texturePackerInstances[2];
+extern TexturePacker g_texturePackerInstances[2];
 
-TexturePacker::SurfaceHandle TexturePackerOnce::reallocateSurface(u16 surface, u16 w, u16 h, void* owner, SurfaceCompactionCallback compaction, SurfaceOwnerReleaseCallback releaseOwner, TexturePackerOnce** ppRealAlloc) {
+TexturePacker::SurfaceHandle TexturePackerOnce::reallocateSurface(TexturePacker::SurfaceHandle surface, u16 w, u16 h, void* owner, SurfaceCompactionCallback compaction, SurfaceOwnerReleaseCallback releaseOwner, TexturePackerOnce** ppRealAlloc) {
 	klb_assertNull(ppRealAlloc, "null pointer");
 	SSurface* pSurf = &m_surface[surface];
 	if ((h <= pSurf->alloc_h) && (w <= pSurf->alloc_w)) {
@@ -703,7 +703,7 @@ void TexturePacker::setCurrentDelete(void* ptr) {
 #endif
 
 void TexturePackerOnce::releaseSurface(TexturePacker::SurfaceHandle surface) {
-	u32 surfaceIndex = surface;
+	u32 surfaceIndex = surface.value;
 	if (surfaceIndex != NULL_IDX) {
 		surface |= marker;
 		m_owner->addPendingSurface(surface);
@@ -836,7 +836,7 @@ bool TexturePackerOnce::simpleAllocInternal(u16 x, u16 y, u16 w, u16 h, u16& fou
 
 
 
-void TexturePackerOnce::moveImage(u32 id) {
+void TexturePackerOnce::moveImage(TexturePacker::SurfaceHandle surface) {
 	klb_assert(this, "Texture Packer Once NULL PTR");
 
 
@@ -897,14 +897,14 @@ void TexturePackerOnce::moveImage(u32 id) {
 
 
 
-
-	u16 surfaceID = (u16)id;
-	SSurface* pSurf = &m_surface[surfaceID];
+	SSurface* pSurf = &m_surface[surface];
+	int yTop = pSurf->y - 1;
+	int borderedWidth = pSurf->w + 2;
 	u8* pSrc = pSurf->swBuffer;
 	klb_assert(pSrc, "Texture Packer Once pSrc NULL PTR");
 
-	int yTop = pSurf->y - 1;
-	int borderedWidth = pSurf->w + 2;
+
+
 	size_t textureStride = m_width * m_currFormat;
 	u8* pDst = &m_swBuffer[(pSurf->x + pSurf->y * m_width) * m_currFormat];
 	u8* firstRow = pDst;
@@ -1088,7 +1088,7 @@ void TexturePackerOnce::moveImage(u16 id) {
 */
 
 void TexturePackerOnce::getSurfaceInfo(TexturePacker::SurfaceHandle surface, u32*& pixel, float& u0, float& v0, float& u1, float& v1, float &stepU, float &stepV) {
-	u32 surfaceIndex = surface;
+	u32 surfaceIndex = surface.value;
 	klb_assertNull((surfaceIndex < m_surfaceCount), "Texture Packer no more surface available");
 	klb_assertNull((m_surface[surfaceIndex].free == false), "Error : Try to access freed object");
 	float w = ((float)this->m_width );
@@ -1228,7 +1228,7 @@ TexturePacker::TexturePacker() {
 }
 
 TexturePacker::~TexturePacker() {
-	KLBUnregisterObjectName(this, "TexturePacker");
+	OnGlobalShutdown(this, "TexturePacker");
 	release();
 }
 
@@ -1735,26 +1735,14 @@ void TexturePacker::unusedHook1() {
 
 bool TexturePacker::initAll(u16 width, u16 height, u16 format, bool allocateSecondary) {
 	bool primaryReady = g_texturePackerInstances[0].init(width, height, format, true);
-	bool secondaryReady = g_texturePackerInstances[1].init(width, height, format, allocateSecondary);
+	bool ready = primaryReady & g_texturePackerInstances[1].init(width, height, format, allocateSecondary);
 	g_useSecondaryTexturePacker = allocateSecondary;
-	return primaryReady & secondaryReady;
+	return ready;
 }
 
 void TexturePacker::releaseAll() {
-	for (int instance = 0; instance < 2; instance++) {
-		for (int n = 0; n < MAX_TEXTURES; n++) {
-			TexturePackerOnce*& packer = g_texturePackerInstances[instance].m_allocatedPacker[n];
-			if (packer) {
-				packer->release();
-				KLBDELETE(packer);
-				packer = NULL;
-			}
-		}
-
-		g_texturePackerInstances[instance].m_lastUsedPacker[FORMAT_8888] = NULL;
-		g_texturePackerInstances[instance].m_lastUsedPacker[FORMAT_4444] = NULL;
-		g_texturePackerInstances[instance].m_lastUsedPacker[FORMAT_8]    = NULL;
-	}
+	g_texturePackerInstances[0].release();
+	g_texturePackerInstances[1].release();
 }
 
 void TexturePacker::dump(bool detail) {
@@ -1786,6 +1774,8 @@ void TexturePacker::reloadSurfaces() {
 	g_texturePackerInstances[0].reloadInstance();
 	g_texturePackerInstances[1].reloadInstance();
 }
+
+TexturePacker g_texturePackerInstances[2];
 
 // Placeholder name: shipped has an empty, unreferenced function here.
 void TexturePacker::unusedHook4() {

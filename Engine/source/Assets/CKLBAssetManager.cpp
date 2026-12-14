@@ -10,8 +10,8 @@
 #include "CKLBTask.h"
 #include "CKLBTexturePacker.h"
 
-extern void KLBUnregisterObjectName(void* object, const char* className);
-extern void KLBRegisterObjectName(void* object, const char* className, int flags);
+extern void OnGlobalShutdown(void* object, const char* className);
+extern void KLBRegisterObjectName(void* object, const char* className, long flags);
 
 // --------------------------------------------------------------
 //   Asset Manager
@@ -44,7 +44,7 @@ CKLBAssetManager::CKLBAssetManager()
 
 CKLBAssetManager::~CKLBAssetManager() 
 {
-	KLBUnregisterObjectName(this, "CKLBAssetManager");
+	OnGlobalShutdown(this, "CKLBAssetManager");
 	_release();
 }
 
@@ -89,7 +89,7 @@ CKLBAssetManager::_release()
 }
 
 u8*
-CKLBAssetManager::getLoadBuffer(u32 size)
+CKLBAssetManager::GetManagerBuffer(u32 size)
 {
 	if (m_loadBufferSize < size) {
 		u32 allocationSize;
@@ -398,10 +398,10 @@ CKLBAssetManager::loadAssetByFileName(const char* fileName, IKLBAssetPlugin* plu
 
 		if (entry == NULL_IDX) {
 			if (!m_loadingNotFound) {
-				KLBDELETEA(m_lastAssetPath);
-				m_lastAssetPath = NULL;
-				m_lastAssetPath = CKLBUtility::copyString(url);
+				setLastNotFoundName(url);
 			}
+
+
 
 
 
@@ -496,7 +496,7 @@ CKLBAssetManager::loadAssetStream(IReadStream* pReadStream, CKLBAbstractAsset** 
 	if (pReadStream && (pReadStream->getStatus() == IReadStream::NORMAL)) {
 		int size = pReadStream->getSize() - pReadStream->getPosition();
 		if (size) {
-			u8* pBuffer = getLoadBuffer(size);
+			u8* pBuffer = GetManagerBuffer(size);
 			klb_assert(pBuffer, "Alloc error");
 			if (pReadStream->readBlock(pBuffer, size))
 				res = loadAsset(pBuffer, size, ppAsset, plugIn,useAsync);
@@ -630,12 +630,12 @@ CKLBAssetManager::loadAsset(u8* stream, size_t streamSize, CKLBAbstractAsset** p
 			}
 			if (pStream) {
 				if (!m_assetNotFoundEnable) {
-					KLBDELETEA(m_lastAssetPath);
-					m_lastAssetPath = NULL;
-					m_lastAssetPath = CKLBUtility::copyString((const char*)stream);
+					setLastNotFoundName((const char*)stream);
 				}
 				delete pStream;
 			}
+
+
 			if (handleAssetNotFound(fileName, ppAsset)) {
 				return true;
 			}
@@ -911,7 +911,7 @@ CKLBAbstractAsset::incrementRefCount()
 	m_refCount++;
 	klb_assertNull((getAssetType() != ASSET_IMAGE),"Image Asset should never be using ref count");
 	if(m_refCountControlsResource && m_refCount == 1) {
-		onFirstReference();
+		onIncrementRefStart();
 	}
 	// printf("Inc %8X Type:%8X Cnt:%i\n", this, this->getAssetType(), m_refCount);
 }
@@ -929,7 +929,7 @@ CKLBAbstractAsset::decrementRefCount()
 			return false;
 		}
 
-		onLastReference();
+		onDecrementRefEnd();
 		return true;
 	}
 

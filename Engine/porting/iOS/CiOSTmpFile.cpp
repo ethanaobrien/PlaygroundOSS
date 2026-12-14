@@ -21,24 +21,28 @@
 //
 #include <unistd.h>
 #include <fcntl.h>
-#include "CiOSPathConv.h"
+#include "CAndroidPathConv.h"
 #include "CiOSTmpFile.h"
 #include "CPFInterface.h"
 
-CiOSTmpFile::CiOSTmpFile(const char * path) : m_fullpath(0)
+bool KLBCreateDirectories(const char * path);
+
+CiOSTmpFile::CiOSTmpFile(const char * path) : m_fullpath(0), m_closed(false)
 {
-    m_fullpath = CiOSPathConv::getInstance().fullpath(path);
+    m_fullpath = CKLBPathConv::getInstance().fullpath(path);
     // 平成24年11月27日(火)
     // ファイルが存在しない場合に該当ファイルが生成されない事への対応と
     // 権限の付与を行いました。
-    m_fd = open(m_fullpath, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);
-    CPFInterface::getInstance().platform().excludePathFromBackup(m_fullpath);
+    if(KLBCreateDirectories(m_fullpath)) {
+        m_fd = open(m_fullpath, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);
+        CPFInterface::getInstance().platform().excludePathFromBackup(m_fullpath);
+    }
 }
 
 CiOSTmpFile::~CiOSTmpFile()
 {
-    if(m_fd > 0) {
-        close(m_fd);
+    if(!m_closed) {
+        closeTmp();
     }
     delete [] m_fullpath;
 }
@@ -46,5 +50,15 @@ CiOSTmpFile::~CiOSTmpFile()
 size_t
 CiOSTmpFile::writeTmp(void *ptr, size_t size)
 {
-    return write(m_fd, ptr, size);
+    return (m_fd > 0) ? write(m_fd, ptr, size) : 0;
+}
+
+int
+CiOSTmpFile::closeTmp()
+{
+    if(!m_closed && isReady()) {
+        m_closed = true;
+        return close(m_fd);
+    }
+    return -1;
 }

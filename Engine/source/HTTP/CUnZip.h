@@ -58,9 +58,9 @@ public:
 protected:
 	// ファイル個別の展開が終了したときに、そのファイルのパス名と展開サイズを引数として呼び出される。
 	bool afterExtract(const char * extract_path, bool isDirectory, size_t size);
-
-protected:
+public:
 	static bool make_directory		(const char * dir_name);
+protected:
 	bool	CreateDirectoryReflex	(const char * strPath);
 	static bool IsFileExist			(const char * strFilename);
 	inline bool abortCurrentFile() {

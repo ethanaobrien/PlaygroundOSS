@@ -30,6 +30,7 @@
 int strncmpi(const char* str1, const char* str2, int len);
 bool allocateConnectionMutex();
 void releaseConnectionMutex();
+void sha1(const u8* input, int inputLength, u8 digest[20]);
 
 class ConnectionEntry {
 public:
@@ -71,8 +72,6 @@ public:
 	static void clear();
 };
 
-static void* s_connectionMutex = NULL;
-static char s_userAgent[256];
 static const char s_hexDigits[] = "0123456789abcdef";
 
 static inline u32
@@ -84,7 +83,7 @@ rotateLeft(u32 value, u32 bits)
 static void
 sha1Transform(u32 state[5], u32 words[80])
 {
-	volatile u32* schedule = words;
+	u32* schedule = words;
 	u32 a = state[0];
 	u32 b = state[1];
 	u32 c = state[2];
@@ -103,7 +102,7 @@ sha1Transform(u32 state[5], u32 words[80])
 	}
 	for(; round < 20; ++round) {
 		u32 word = rotateLeft(
-			schedule[round - 8] ^ schedule[round - 3] ^
+			schedule[round - 3] ^ schedule[round - 8] ^
 			schedule[round - 14] ^ schedule[round - 16], 1);
 		schedule[round] = word;
 		u32 next = rotateLeft(a, 5) + ((b & c) | (~b & d)) + e +
@@ -117,7 +116,7 @@ sha1Transform(u32 state[5], u32 words[80])
 
 	for(; round < 40; ++round) {
 		u32 word = rotateLeft(
-			schedule[round - 8] ^ schedule[round - 3] ^
+			schedule[round - 3] ^ schedule[round - 8] ^
 			schedule[round - 14] ^ schedule[round - 16], 1);
 		schedule[round] = word;
 		u32 next = rotateLeft(a, 5) + (b ^ c ^ d) + e +
@@ -131,7 +130,7 @@ sha1Transform(u32 state[5], u32 words[80])
 
 	for(; round < 60; ++round) {
 		u32 word = rotateLeft(
-			schedule[round - 8] ^ schedule[round - 3] ^
+			schedule[round - 3] ^ schedule[round - 8] ^
 			schedule[round - 14] ^ schedule[round - 16], 1);
 		schedule[round] = word;
 		u32 next = rotateLeft(a, 5) + ((b & c) | (b & d) | (c & d)) + e +
@@ -145,7 +144,7 @@ sha1Transform(u32 state[5], u32 words[80])
 
 	for(; round < 80; ++round) {
 		u32 word = rotateLeft(
-			schedule[round - 8] ^ schedule[round - 3] ^
+			schedule[round - 3] ^ schedule[round - 8] ^
 			schedule[round - 14] ^ schedule[round - 16], 1);
 		schedule[round] = word;
 		u32 next = rotateLeft(a, 5) + (b ^ c ^ d) + e +
@@ -164,52 +163,51 @@ sha1Transform(u32 state[5], u32 words[80])
 	state[4] += e;
 }
 
-static void
-sha1(const u8* input, int inputLength, u8 digest[20])
-{
-	u32 state[5] = {
-		0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0
-	};
-	u32 words[80];
-	int processed = 0;
 
-	// Whole 64-byte blocks are consumed straight from the input; the tail is
-	// copied into a zeroed block below, followed by the 0x80 marker and the
-	// bit length.
-	while(processed <= inputLength - 64) {
-		for(int i = 0; i < 16; ++i) {
-			const u8* source = input + processed + i * 4;
-			words[i] = source[3] |
-				(static_cast<u32>(source[2]) << 8) |
-				(static_cast<u32>(source[1]) << 16) |
-				(static_cast<u32>(source[0]) << 24);
-		}
-		processed += 64U;
-		sha1Transform(state, words);
-	}
 
-	int remaining = inputLength - processed;
-	memset((u8*)words, 0, 64);
-	int remainingIndex = 0;
-	for(; remainingIndex < remaining; ++remainingIndex) {
-		words[remainingIndex >> 2] |=
-			static_cast<u32>(input[processed + remainingIndex]) <<
-			(24 - (remainingIndex & 3) * 8);
-	}
-	words[remainingIndex >> 2] |=
-		0x80U << (24 - (remainingIndex & 3) * 8);
-	if(remaining >= 56) {
-		sha1Transform(state, words);
-		memset(words, 0, 64);
-	}
-	words[15] = static_cast<u32>(inputLength) << 3;
-	sha1Transform(state, words);
 
-	for(int i = 20; i-- > 0; ) {
-		digest[i] = static_cast<u8>(
-			state[i >> 2] >> (((3 - i) & 3) * 8));
-	}
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 // The HTTP signer keeps its working buffers together and allocates only the
 // request-sized inner message.  This is the natural 0x180-byte layout used by
@@ -252,7 +250,7 @@ ConnectionEntry::~ConnectionEntry()
 {
 	if(m_operation) {
 		CPFInterface::getInstance().platform().freeNetworkFormHeaders(m_operation);
-		CPFInterface::getInstance().platform().cleanupNetworkOperation(m_operation);
+		CPFInterface::getInstance().platform().cleanupHttpObject(m_operation);
 		CPFInterface::getInstance().platform().destroyNetworkOperation(m_operation);
 	}
 	KLBDELETEA(m_name);
@@ -261,7 +259,7 @@ ConnectionEntry::~ConnectionEntry()
 // static
 bool CKLBHTTPInterface::initHTTPLib()
 {
-	if(!CPFInterface::getInstance().platform().initNetwork()) {
+	if(!CPFInterface::getInstance().platform().globalInitHttpObject()) {
 		return false;
 	}
 	return allocateConnectionMutex();
@@ -271,7 +269,7 @@ bool CKLBHTTPInterface::initHTTPLib()
 void CKLBHTTPInterface::releaseHTTPLib() {
 	ConnectionPool::clear();
 	releaseConnectionMutex();
-	CPFInterface::getInstance().platform().shutdownNetwork();
+	CPFInterface::getInstance().platform().globalCleanupHttpObject();
 }
 
 bool
@@ -280,7 +278,9 @@ CKLBHTTPInterface::isConnectionAvailable(const char* connectionName)
 	return ConnectionEntry::isAvailable(connectionName);
 }
 
-static std::list<ConnectionEntry*> s_connections;
+std::list<ConnectionEntry*> s_connections;
+void* s_connectionMutex = NULL;
+char s_userAgent[256];
 bool allocateConnectionMutex()
 {
 	s_connectionMutex = CPFInterface::getInstance().platform().allocMutex();
@@ -342,24 +342,11 @@ ConnectionPool::unlock()
 	CPFInterface::getInstance().platform().mutexUnlock(s_connectionMutex);
 }
 
-bool
-ConnectionEntry::isAvailable(const char* name)
-{
-	bool available = true;
-	ConnectionPool::lock();
-	for(std::list<ConnectionEntry*>::iterator it = s_connections.begin();
-		it != s_connections.end(); ++it) {
-		ConnectionEntry* entry = *it;
-		if(strcmp(name, entry->m_name) == 0) {
-			if(entry) {
-				available = (entry->m_state == AVAILABLE);
-			}
-			break;
-		}
-	}
-	ConnectionPool::unlock();
-	return available;
-}
+
+
+
+
+
 
 char*
 ConnectionEntry::getConnectionName(const char* url)
@@ -382,6 +369,19 @@ ConnectionEntry::getConnectionName(const char* url)
 	memcpy(name, url, length);
 	name[length] = 0;
 	return name;
+}
+
+bool
+ConnectionEntry::isAvailable(const char* name)
+{
+	bool available = true;
+	ConnectionPool::lock();
+	ConnectionEntry* entry = getConnection(name);
+	if(entry) {
+		available = (entry->m_state == AVAILABLE);
+	}
+	ConnectionPool::unlock();
+	return available;
 }
 
 ConnectionEntry*
@@ -410,49 +410,24 @@ ConnectionEntry::create(bool pooled, const char* name, bool proxy)
 bool
 ConnectionEntry::start(CKLBHTTPInterface* request, const char* requestedName, bool proxy)
 {
-	char* derivedName = NULL;
 	const char* name = requestedName;
+	char* derivedName = NULL;
 	if(!name) {
-		const char* url = request->m_url;
-		size_t schemeLength;
-		if(strncmp(url, "http://", 7) == 0) {
-			schemeLength = 7;
-		} else if(strncmp(url, "https://", 8) == 0) {
-			schemeLength = 8;
-		} else {
+		derivedName = getConnectionName(request->m_url);
+		if(!derivedName) {
 			return false;
 		}
-
-		const char* end = url + schemeLength;
-		while(*end != '/') {
-			++end;
-		}
-		size_t length = end - url;
-		derivedName = KLBNEWA(char, length + 1);
-		memcpy(derivedName, url, length);
-		derivedName[length] = 0;
 		name = derivedName;
 	}
 
-	ConnectionEntry* connection = NULL;
 	ConnectionPool::lock();
-	for(std::list<ConnectionEntry*>::iterator it = s_connections.begin();
-		it != s_connections.end(); ++it) {
-		ConnectionEntry* entry = *it;
-		if(strcmp(name, entry->m_name) == 0) {
-			connection = entry;
-			break;
-		}
-	}
+	ConnectionEntry* connection = getConnection(name);
 	if(connection) {
 		if(connection->m_state != AVAILABLE) {
-			connection = KLBNEWC(ConnectionEntry, (false, name, proxy));
+			connection = create(false, name, proxy);
 		}
 	} else {
-		connection = KLBNEWC(ConnectionEntry, (true, name, proxy));
-		if(connection) {
-			s_connections.push_back(connection);
-		}
+		connection = create(true, name, proxy);
 	}
 	if(connection) {
 		connection->m_state = BUSY;
@@ -464,17 +439,42 @@ ConnectionEntry::start(CKLBHTTPInterface* request, const char* requestedName, bo
 	if(!connection) {
 		return false;
 	}
-
-	connection->m_request = request;
-	request->m_bDataComplete = false;
-	IPlatformRequest& platform = CPFInterface::getInstance().platform();
-	if(connection->m_request->m_thread) {
-		CPFInterface::getInstance().platform().deleteThread(connection->m_request->m_thread);
-		connection->m_request->m_thread = NULL;
-	}
-	connection->m_request->m_thread = platform.createThread(ConnectionEntry::threadMain, connection);
-	return connection->m_request->m_thread != NULL;
+	return connection->start(request);
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 s32
 ConnectionEntry::threadMain(void* /*thread*/, void* data)
@@ -496,22 +496,22 @@ void
 ConnectionEntry::download()
 {
 	if(!m_operation) {
-		m_operation = CPFInterface::getInstance().platform().createNetworkOperation();
+		m_operation = CPFInterface::getInstance().platform().initHttpObject();
 		if(!m_operation) {
 			return;
 		}
 	}
 
-	CPFInterface::getInstance().platform().resetNetworkOperation(m_operation);
+	CPFInterface::getInstance().platform().resetHttpObject(m_operation);
 	if(m_request->m_post) {
-		CPFInterface::getInstance().platform().appendNetworkHeader(m_operation, "Expect:");
+		CPFInterface::getInstance().platform().addHeaderHttpObject(m_operation, "Expect:");
 	}
 	for(u32 i = 0; i < m_request->m_headerEntryCount; ++i) {
-		CPFInterface::getInstance().platform().appendNetworkHeader(
+		CPFInterface::getInstance().platform().addHeaderHttpObject(
 			m_operation, m_request->m_headerEntry[i]);
 	}
 
-	char messageCode[64];
+	char messageCode[50];
 	bool hasMessageCode = false;
 	if(m_request->m_post && m_request->m_postForm) {
 		for(u32 i = 0; m_request->m_postForm[i]; ++i) {
@@ -522,7 +522,7 @@ ConnectionEntry::download()
 			}
 			if(*value) {
 				*value++ = 0;
-				CPFInterface::getInstance().platform().addNetworkFormData(
+				CPFInterface::getInstance().platform().formaddHttpObject(
 					m_operation,
 					formItem,
 					static_cast<long>(strlen(value)),
@@ -531,8 +531,9 @@ ConnectionEntry::download()
 				if(strncmp(formItem, "request_data", 12) == 0) {
 					CHMAC_SHA1* hmac = KLBNEW(CHMAC_SHA1);
 					CKLBNetAPIKeyChain& keyChain = CKLBNetAPIKeyChain::getInstance();
-					const u8* macKey = m_proxy
-						? keyChain.m_sessionMACKey : keyChain.m_requestMACKey;
+					const u8* macKey;
+					if(m_proxy) macKey = keyChain.m_sessionMACKey;
+					else macKey = keyChain.m_requestMACKey;
 					u8 digest[40];
 					hmac->HMAC_SHA1(
 						reinterpret_cast<u8*>(value), strlen(value),
@@ -540,10 +541,9 @@ ConnectionEntry::download()
 						digest
 					);
 					CKLBHTTPInterface::formatMessageCode(digest, messageCode);
-
 					char header[100];
 					snprintf(header, sizeof(header), "X-Message-Code: %s", messageCode);
-					CPFInterface::getInstance().platform().appendNetworkHeader(
+					CPFInterface::getInstance().platform().addHeaderHttpObject(
 						m_operation, header);
 					KLBDELETE(hmac);
 					hasMessageCode = true;
@@ -553,10 +553,10 @@ ConnectionEntry::download()
 		}
 	}
 	if(m_request->m_post) {
-		CPFInterface::getInstance().platform().setNetworkPostFields(m_operation);
+		CPFInterface::getInstance().platform().setMethodPostHttpObject(m_operation);
 	}
 
-	CPFInterface::getInstance().platform().setupNetworkConnection(
+	CPFInterface::getInstance().platform().setParamHttpObject(
 		m_operation,
 		m_request->m_url,
 		s_userAgent[0] ? s_userAgent : NULL,
@@ -565,13 +565,13 @@ ConnectionEntry::download()
 		reinterpret_cast<void*>(CKLBHTTPInterface::headerReceive_func),
 		reinterpret_cast<void*>(CKLBHTTPInterface::write_func)
 	);
-	int result = CPFInterface::getInstance().platform().performNetworkOperation(m_operation);
+	int result = CPFInterface::getInstance().platform().performHttpObject(m_operation);
 	m_request->m_errorCode = result;
 	if(result) {
 		m_request->m_tmpErrorCode = 500;
 	} else {
 		m_request->m_tmpErrorCode =
-			CPFInterface::getInstance().platform().getNetworkHttpCode(m_operation);
+			CPFInterface::getInstance().platform().getStatusHttpObject(m_operation);
 		m_request->m_receivedData = m_request->m_buffer;
 		m_request->m_receivedSize = m_request->m_writeIndex;
 
@@ -619,7 +619,7 @@ ConnectionEntry::download()
 	}
 
 	CPFInterface::getInstance().platform().freeNetworkFormHeaders(m_operation);
-	CPFInterface::getInstance().platform().cleanupNetworkOperation(m_operation);
+	CPFInterface::getInstance().platform().cleanupHttpObject(m_operation);
 	CPFInterface::getInstance().platform().destroyNetworkOperation(m_operation);
 	m_operation = NULL;
 
@@ -1084,6 +1084,54 @@ CHMAC_SHA1::HMAC_SHA1(u8* text, int textLength, u8* key, int keyLength, u8* dige
 	memcpy(m_outerMessage + sizeof(m_outerPad), m_innerDigest, 20);
 	sha1(m_outerMessage, 84, digest);
 	return true;
+}
+
+void
+sha1(const u8* input, int inputLength, u8 digest[20])
+{
+	u32 state[5] = {
+		0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0
+	};
+	u32 words[80];
+
+	// Whole 64-byte blocks are consumed straight from the input; the tail is
+	// copied into a zeroed block below, followed by the 0x80 marker and the
+	// bit length.
+	const int endOfFullBlocks = inputLength - 64;
+	int endCurrentBlock;
+	int currentBlock = 0;
+	while(currentBlock <= endOfFullBlocks) {
+		endCurrentBlock = currentBlock + 64;
+		for(int roundPos = 0; currentBlock < endCurrentBlock; currentBlock += 4) {
+			words[roundPos++] = (u32)input[currentBlock + 3] |
+				((u32)input[currentBlock + 2] << 8) |
+				((u32)input[currentBlock + 1] << 16) |
+				((u32)input[currentBlock] << 24);
+		}
+		sha1Transform(state, words);
+	}
+
+	int remaining = inputLength - currentBlock;
+	memset((u8*)words, 0, 64);
+	int remainingIndex = 0;
+	for(; remainingIndex < remaining; ++remainingIndex) {
+		words[remainingIndex >> 2] |=
+			static_cast<u32>(input[remainingIndex + currentBlock]) <<
+			(24 - (remainingIndex & 3) * 8);
+	}
+	words[remainingIndex >> 2] |=
+		0x80U << (24 - (remainingIndex & 3) * 8);
+	if(remaining >= 56) {
+		sha1Transform(state, words);
+		memset(words, 0, 64);
+	}
+	words[15] = static_cast<u32>(inputLength) << 3;
+	sha1Transform(state, words);
+
+	for(int i = 20; --i >= 0; ) {
+		digest[i] = static_cast<u8>(
+			state[i >> 2] >> (((3 - i) & 3) * 8));
+	}
 }
 
 #else

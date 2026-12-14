@@ -20,8 +20,8 @@
 
 #include "CKLBNetAPIKeyChain.h"
 
-extern void KLBUnregisterObjectName(void* object, const char* className);
-extern void KLBRegisterObjectName(void* object, const char* className, int flags);
+extern void OnGlobalShutdown(void* object, const char* className);
+extern void KLBRegisterObjectName(void* object, const char* className, long flags);
 
 CKLBNetAPIKeyChain::CKLBNetAPIKeyChain()
 : m_token   (NULL)
@@ -43,7 +43,7 @@ CKLBNetAPIKeyChain::CKLBNetAPIKeyChain()
 
 CKLBNetAPIKeyChain::~CKLBNetAPIKeyChain()
 {
-	KLBUnregisterObjectName(this, "CKLBNetAPIKeyChain");
+	OnGlobalShutdown(this, "CKLBNetAPIKeyChain");
 	release();
 }
 

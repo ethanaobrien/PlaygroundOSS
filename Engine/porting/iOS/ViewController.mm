@@ -24,10 +24,9 @@
 #include "CPFInterface.h"
 #import "CiOSPlatform.h"
 #import "EAGLView.h"
-
-#ifdef USE_EXTERNAL_SDK_LOVELIVE
 #import "SDKWrapper.h"
-#endif
+#import "KLBPlaygroundExtension.h"
+#include "assert_klb.h"
 
 @implementation ViewController
 
@@ -40,39 +39,10 @@
 NSMutableDictionary* transactionDict =[NSMutableDictionary dictionary];
 #pragma mark - View lifecycle
 
-// 回転を検出した際に呼び出される
-- (void) willRotateToInterfaceOrientation:(UIInterfaceOrientation)toInterfaceOrientation duration:(NSTimeInterval)duration
-{
-    CPFInterface& pfif = CPFInterface::getInstance();
-    if(!pfif.isClient()) return;
-    CGRect f = self.view.frame;
-    // Retina対応で描画領域をxibに合わせる処理に合わせてここでも変更
-    int width = f.size.width * [EAGLView getScaleFactor];
-    int height = f.size.height * [EAGLView getScaleFactor];
-    // 縦位置か横位置かを検出
-    if(UIInterfaceOrientationIsPortrait(toInterfaceOrientation)) {
-        // 縦位置
-        pfif.client().changeScreenInfo(IClientRequest::LEFT_TOP, width, height);
-    } else {
-        // 横位置
-        pfif.client().changeScreenInfo(IClientRequest::LEFT_TOP, height, width);        
-    }
-}
-
 - (void)viewDidLoad
 {
     [super viewDidLoad];
     
-    if(![SKPaymentQueue canMakePayments]) {
-        UIAlertView * alert = [[UIAlertView alloc] initWithTitle:@"課金制限"
-                                                         message:@"設定によりアプリ内課金が制限されています。"
-                                                        delegate:nil
-                                               cancelButtonTitle:nil
-                                               otherButtonTitles:@"OK", nil];
-        [alert show];
-        [alert release];
-    }
-        
     [UIApplication sharedApplication].statusBarHidden = YES;
     [self.view setFrame:[[UIScreen mainScreen] bounds]];
     self.view.contentScaleFactor = [EAGLView getScaleFactor];
@@ -80,14 +50,11 @@ NSMutableDictionary* transactionDict =[NSMutableDictionary dictionary];
     [viewGL setViewController:self];
 
 	// Do any additional setup after loading the view, typically from a nib.
-#ifdef USE_EXTERNAL_SDK_LOVELIVE
     [SDKWrapper onLoad];
-#endif
 }
 - (void)viewDidUnload
 {
     [viewGL stopAnimation];
-//    [self setViewBase:nil];
     [super viewDidUnload];
     // Release any retained subviews of the main view.
     // e.g. self.myOutlet = nil;
@@ -113,30 +80,6 @@ NSMutableDictionary* transactionDict =[NSMutableDictionary dictionary];
 	[super viewDidDisappear:animated];
 }
 
-// 実際ローテーションされた場合に呼び出される。
-- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)interfaceOrientation
-{
-    IClientRequest::SCRMODE mode;
-
-    switch(interfaceOrientation)
-    {
-        case UIInterfaceOrientationPortrait:
-        case UIInterfaceOrientationPortraitUpsideDown:
-            mode = IClientRequest::PORTRAIT;
-            break;
-        case UIInterfaceOrientationLandscapeLeft:
-        case UIInterfaceOrientationLandscapeRight:
-            mode = IClientRequest::LANDSCAPE;
-            break;
-    }
-
-    CPFInterface& pfif = CPFInterface::getInstance();
-    //if(!pfif.isClient()) {
-        return (mode == IClientRequest::LANDSCAPE) ? YES : NO;
-    //}
-    return pfif.client().reportScreenRotation(IClientRequest::LEFT_TOP, mode) ? YES : NO;
-}
-
 - (void)viewRecovery
 {
     [viewGL setTimePrev:0];
@@ -158,8 +101,18 @@ NSMutableDictionary* transactionDict =[NSMutableDictionary dictionary];
 }
 
 - (void)dealloc {
-    [viewBase release];
     [super dealloc];
+}
+
+- (void)request:(SKRequest *)request didFailWithError:(NSError *)error {
+    NSLog(@"[store]didFailWithError");
+    [request release];
+    CiOSPlatform::getInstance()->failedStoreKitRequest();
+}
+
+- (void)requestDidFinish:(SKRequest *)request {
+    NSLog(@"[store]requestDidFinish");
+    [request release];
 }
 
 - (void)productsRequest:(SKProductsRequest *)request didReceiveResponse:(SKProductsResponse *)response {
@@ -181,8 +134,7 @@ NSMutableDictionary* transactionDict =[NSMutableDictionary dictionary];
                            (void*)utf8_id,
                            0,
                            0);
-          CPFInterface::getInstance().platform().logging("[store] invalid item id: %s.",
-                                                         utf8_id);
+          NSLog(@"[store] invalid item id: %s.", utf8_id);
         }
     }
 
@@ -198,15 +150,14 @@ NSMutableDictionary* transactionDict =[NSMutableDictionary dictionary];
 {
 	SKPaymentTransaction * transaction = [transactionDict objectForKey:receipt];
     if (transaction) {
+        [SDKWrapper onPayment:transaction];
+        [[KLBPlaygroundExtension sharedInstance] finishStoreTransaction:transaction];
+
         [[SKPaymentQueue defaultQueue] finishTransaction:transaction];
     
         [transactionDict removeObjectForKey:receipt];
-    
-#ifdef USE_EXTERNAL_SDK_LOVELIVE
-        [SDKWrapper onPayment:transaction];
-#endif
     } else {
-      /* oh hell.. we are doomed */
+        NSLog(@"[store] missing transaction: %@.", receipt);
     }
 }
 
@@ -236,63 +187,100 @@ NSMutableDictionary* transactionDict =[NSMutableDictionary dictionary];
                 [[NSUserDefaults standardUserDefaults] synchronize];
               }
                 cli.controlEvent(IClientRequest::E_STORE_PURCHASHING, 0, len, (void *)utf8_id, 0, 0);
+                NSLog(@"[store] SKPaymentTransactionStatePurchasing");
                 break;
             }
             case SKPaymentTransactionStatePurchased: {
                 // 購入処理成功
-                
-                // レシート情報を取得する
-                NSString * receipt = [transaction.transactionReceipt base64EncodedString];
+                NSMutableDictionary * receiptDict = [NSMutableDictionary dictionary];
+
+                // レシート情報を取得する (iOS 7 以降の App Store レシート)
+                klb_assertNull([[[UIDevice currentDevice] systemVersion] floatValue] >= 7.0f, "unsupported os version");
+                NSURL * receiptURL = [[NSBundle mainBundle] appStoreReceiptURL];
+                NSData * receiptData = [NSData dataWithContentsOfURL:receiptURL];
+                if (!receiptData) {
+                    NSLog(@"[store] nil receipt try next startup");
+                    break;
+                }
+                receiptDict[@"base64EncodedReceipt"] = [receiptData base64EncodedStringWithOptions:0];
+                receiptDict[@"receiptAPIVersion"] = @"v2";
+                receiptDict[@"transactionIdentifier"] = transaction.transactionIdentifier;
+
+                NSData * data = [NSJSONSerialization dataWithJSONObject:receiptDict options:NSJSONWritingPrettyPrinted error:nil];
+                NSString * receipt = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+                NSLog(@"[store] data: %@", data);
+                NSLog(@"[store] receipt: %@", receipt);
+
                 const char * utf8_receipt = [receipt UTF8String];
+                NSLog(@"[store] utf8_receipt: %s", utf8_receipt);
                 size_t len_receipt = strlen(utf8_receipt) + 1;
-                
+                NSLog(@"[store] size_t %lu", len_receipt);
+            
                 cli.controlEvent(IClientRequest::E_STORE_PURCHASHED, 0,
                                  len, (void *)utf8_id, len_receipt, (void *)utf8_receipt);
 
                 [transactionDict setObject:transaction forKey:[NSString stringWithFormat:@"%s", utf8_receipt]];
+                NSLog(@"[store] SKPaymentTransactionStatePurchased");
                 break;
             }
             case SKPaymentTransactionStateFailed: {
               // 購入処理エラーもしくはキャンセル
+              IClientRequest::EVENT_TYPE event = IClientRequest::E_STORE_FAILED;
               switch ([transaction.error code])
                 {
                 case SKErrorUnknown:
                   {
+                    NSLog(@"[store] SKErrorUnknown");
                   }
                   break;
                 case SKErrorClientInvalid:
                   {
+                    NSLog(@"[store] SKErrorClientInvalid");
                   }
                   break;
                 case SKErrorPaymentCancelled:
                   {
+                    NSLog(@"[store] SKErrorPaymentCancelled");
+                    CPFInterface::getInstance().platform().logging("[store] SKErrorPaymentCancelled");
+                    event = IClientRequest::E_STORE_CANCELED;
                   }
                   break;
                 case SKErrorPaymentInvalid:
                   {
+                    NSLog(@"[store] SKErrorPaymentInvalid");
                   }
                   break;
                 case SKErrorPaymentNotAllowed:
                   {
+                    NSLog(@"[store] SKErrorPaymentNotAllowed");
                   }
                   break;
                 case SKErrorStoreProductNotAvailable:
                   {
+                    NSLog(@"[store] SKErrorStoreProductNotAvailable");
                   }
                   break;
                 default:
                   {
+                    NSLog(@"[store] Unknown error: %ld", (long)[transaction.error code]);
                   }
                   break;
                 }
-                cli.controlEvent(IClientRequest::E_STORE_FAILED, 0, len, (void *)utf8_id, 0, 0);
+                cli.controlEvent(event, 0, len, (void *)utf8_id, 0, 0);
                 [queue finishTransaction:transaction];
                 break;
             }
             case SKPaymentTransactionStateRestored: {
                 // アイテムのリストア(購入済みアイテムの再付与(再インストール等で最6初から持っている状態にすべき、など)完了
+                NSLog(@"[store] SKPaymentTransactionStateRestored");
                 cli.controlEvent(IClientRequest::E_STORE_RESTORE, 0, len, (void *)utf8_id, 0, 0);
                 [queue finishTransaction:transaction];
+                break;
+            }
+            case SKPaymentTransactionStateDeferred: {
+                // 購入処理が保留中 (承認待ち等)
+                NSLog(@"[store] SKPaymentTransactionStateDeferred");
+                cli.controlEvent(IClientRequest::E_STORE_DEFERRED, 0, len, (void *)utf8_id, 0, 0);
                 break;
             }
             default: break; // unreachable
@@ -313,6 +301,32 @@ NSMutableDictionary* transactionDict =[NSMutableDictionary dictionary];
 }
 
 - (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
-    abort();
+    [[KLBPlaygroundExtension sharedInstance] afterCrashButtonClick];
+}
+
+- (NSUInteger)supportedInterfaceOrientations
+{
+    return UIInterfaceOrientationMaskLandscape;
+}
+
+- (BOOL)shouldAutorotate
+{
+    return YES;
+}
+
+- (void)mailComposeController:(MFMailComposeViewController *)controller didFinishWithResult:(MFMailComposeResult)result error:(NSError *)error
+{
+    [controller dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)safariViewControllerDidFinish:(SFSafariViewController *)controller
+{
+    // KLab ID の画面が閉じられた
+    ((CiOSPlatform&)CPFInterface::getInstance().platform()).onKLabIdResult(1, "");
+}
+
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures
+{
+    return UIRectEdgeAll;
 }
 @end

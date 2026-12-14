@@ -195,7 +195,7 @@ protected:
 	bool			m_disableJump;
 	bool			m_playMode;
 	bool			m_supportCaching;
-	u8				m_isClipped;
+	bool			m_isClipped;
 
 	virtual
 	void			animate				(u32 deltaTimeMilli);
@@ -261,8 +261,8 @@ public:
 	virtual void	replaceAsset		(const char* name, CKLBAbstractAsset* asset);
 	void		setVolumeSE			(float volume);
 
-	CKLBNode*	addMovieA			(char* name, u16 layer, u16 maskLayer, u8 maskFlag, SMatrix2D* m, CKLBNode* root, const char** templateInfo, u32 pairCount);
-	CKLBNode*	addMovieB			(u16 movieID, u16 layer, u16 maskLayer, u8 maskFlag, SMatrix2D* m, CKLBNode* root, const char** templateInfo, u32 pairCount);
+	CKLBNode*	addMovieA			(char* name, u16 layer, u16 maskLayer, bool maskFlag, SMatrix2D* m, CKLBNode* root, const char** templateInfo, u32 pairCount);
+	CKLBNode*	addMovieB			(u16 movieID, u16 layer, u16 maskLayer, bool maskFlag, SMatrix2D* m, CKLBNode* root, const char** templateInfo, u32 pairCount);
 
 	inline CKLBNode* addMovieA(char* name, u16 layer, SMatrix2D* m, CKLBNode* root, const char** templateInfo, u32 pairCount) {
 		return addMovieA(name, layer, NULL_IDX, 0, m, root, templateInfo, pairCount);

@@ -23,9 +23,9 @@
 #include "hash_sha1.h"
 #include <string.h>
 #include <stdio.h>
-
+#include "CKLBCrypto.h"
 s32
-CKLBUtility::numStringS64(char * buf, s64 value)
+CKLBUtility::Int64ToString(char * buf, s64 value)
 {
 	// 符号付き64bit整数を数列文字列に変換し、符号を含む桁数を返す。
 	const s64	MINIMUM_VALUE	= (s64)0x8000000000000000LL;
@@ -38,7 +38,7 @@ CKLBUtility::numStringS64(char * buf, s64 value)
 	if (value < 0) {
 		// INT64_MIN は符号反転できないので、1 を足してから反転し最後に戻す。
 		minimum		= (value == MINIMUM_VALUE);
-		value		= -(value + (minimum ? 1 : 0));
+		value		= -(minimum ? value + 1 : value);
 		negative	= true;
 	}
 	while (value) {
@@ -290,7 +290,7 @@ CKLBUtility::stringNum64(const char * string)
 }
 
 s64
-CKLBUtility::stringNum(const char * string)
+CKLBUtility::stringNumU64(const char * string)
 {
 	s64 value = 0;
 	char current = *string;
@@ -497,7 +497,7 @@ CKLBUtility::loadAsset(const char * asset, u32 * handle, IKLBAssetPlugin* plugIn
 		const char * name = NULL;
 		for(int i = 0; scheme_pattern[i]; i++) {
 			const char * pattern = scheme_pattern[i];
-			int len = strlen(pattern);
+			size_t len = strlen(pattern);
 			if(!strncmp(asset, pattern, len)) {
 				name = asset + len;
 				break;
@@ -556,11 +556,11 @@ CKLBUtility::createCompositeNodeScript(CKLBUITask * pTask, const char * asset, u
 	CKLBAsset * pAsset = loadAssetScript(asset, handle, plugIn);
 	if(!pAsset) { return NULL; }
 	CKLBCompositeAsset* pComposite = (CKLBCompositeAsset *)pAsset;
-	pComposite->setFormSize(formWidth, formHeight);
+	pComposite->forceSize(formWidth, formHeight);
 	pComposite->setDirectComposite(false);
 	if(dataTask) {
 		IDataSourceUpdateNotifier* notifier = dataTask;
-		pComposite->setRecord(notifier->getDataSource());
+		pComposite->setRecord(notifier->getRecords());
 	}
 	CKLBNode * pNode = pComposite->createSubTree(pTask, order);
 
@@ -1194,7 +1194,7 @@ CKLBUtility::lua2json_rec(CLuaState& lua, JSON_BUF * jsonBuf)
 			double  num_f   = lua.getDouble(-1);
 			double  sub     = fabs((double)num_i - num_f);
 			if(sub < 0.00001) {	// 整数扱い
-				numStringS64(buf, num_i);
+				Int64ToString(buf, num_i);
 			} else {					// 実数扱い
 				sprintf(buf, "%f", (float)num_f);
 			}
@@ -1478,7 +1478,7 @@ CKLBUtility::URLencode(char * retbuf, int maxlen, const char ** postForm)
 }
 
 const char*
-CKLBUtility::insertAssetDirPrefix(const char* fullPath, const char* subFolder, size_t logicalPathLength)
+CKLBUtility::makePathVariation(const char* fullPath, const char* subFolder, size_t logicalPathLength)
 {
 	klb_assertNull(subFolder, "Do not support empty subFolder");
 	size_t subFolderLength = strlen(subFolder);
@@ -1490,16 +1490,16 @@ CKLBUtility::insertAssetDirPrefix(const char* fullPath, const char* subFolder, s
 	memcpy(result, fullPath, basePathLength);
 	memcpy(result + basePathLength, subFolder, subFolderLength);
 	size_t outputOffset = basePathLength + subFolderLength;
-	result[outputOffset++] = fullPath[fullPathLength - (logicalPathLength + 1)];
-	memcpy(result + outputOffset,
-		   fullPath + basePathLength,
+	result[outputOffset] = fullPath[fullPathLength - (logicalPathLength + 1)];
+	outputOffset++;
+	memcpy(result + outputOffset, fullPath + basePathLength,
 		   logicalPathLength);
 	result[outputOffset + logicalPathLength] = 0;
 	return result;
 }
 
 bool
-CKLBUtility::hasAssetDirPrefix(const char* fullPath, const char* subFolder, size_t logicalPathLength)
+CKLBUtility::hasPathVariation(const char* fullPath, const char* subFolder, size_t logicalPathLength)
 {
 	bool hasPrefix = true;
 	if (subFolder) {
@@ -1517,7 +1517,7 @@ CKLBUtility::hasAssetDirPrefix(const char* fullPath, const char* subFolder, size
 }
 
 // The shipped codec follows Apache APR-util's apr_base64.c implementation.
-static const u8 s_base64DecodeTable[256] = {
+static const u8 pr2six[256] = {
 	64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,
 	64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,
 	64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 62, 64, 64, 64, 63,
@@ -1536,7 +1536,7 @@ static const u8 s_base64DecodeTable[256] = {
 	64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64
 };
 
-static const char s_base64EncodeTable[] =
+static const char basis_64[] =
 	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 int Base64decode_len(const char* bufcoded)
@@ -1546,7 +1546,7 @@ int Base64decode_len(const char* bufcoded)
 	register int nprbytes;
 
 	bufin = reinterpret_cast<const unsigned char*>(bufcoded);
-	while (s_base64DecodeTable[*(bufin++)] <= 63);
+	while (pr2six[*(bufin++)] <= 63);
 
 	nprbytes = bufin - reinterpret_cast<const unsigned char*>(bufcoded) - 1;
 	nbytesdecoded = ((nprbytes + 3) / 4) * 3;
@@ -1562,7 +1562,7 @@ int Base64decode(char* bufplain, const char* bufcoded)
 	register int nprbytes;
 
 	bufin = reinterpret_cast<const unsigned char*>(bufcoded);
-	while (s_base64DecodeTable[*(bufin++)] <= 63);
+	while (pr2six[*(bufin++)] <= 63);
 	nprbytes = bufin - reinterpret_cast<const unsigned char*>(bufcoded) - 1;
 	nbytesdecoded = ((nprbytes + 3) / 4) * 3;
 
@@ -1571,32 +1571,32 @@ int Base64decode(char* bufplain, const char* bufcoded)
 
 	while (nprbytes > 4) {
 		*(bufout++) = static_cast<unsigned char>(
-			s_base64DecodeTable[*bufin] << 2
-			| s_base64DecodeTable[bufin[1]] >> 4);
+			pr2six[*bufin] << 2
+			| pr2six[bufin[1]] >> 4);
 		*(bufout++) = static_cast<unsigned char>(
-			s_base64DecodeTable[bufin[1]] << 4
-			| s_base64DecodeTable[bufin[2]] >> 2);
+			pr2six[bufin[1]] << 4
+			| pr2six[bufin[2]] >> 2);
 		*(bufout++) = static_cast<unsigned char>(
-			s_base64DecodeTable[bufin[2]] << 6
-			| s_base64DecodeTable[bufin[3]]);
+			pr2six[bufin[2]] << 6
+			| pr2six[bufin[3]]);
 		bufin += 4;
 		nprbytes -= 4;
 	}
 
 	if (nprbytes > 1) {
 		*(bufout++) = static_cast<unsigned char>(
-			s_base64DecodeTable[*bufin] << 2
-			| s_base64DecodeTable[bufin[1]] >> 4);
+			pr2six[*bufin] << 2
+			| pr2six[bufin[1]] >> 4);
 	}
 	if (nprbytes > 2) {
 		*(bufout++) = static_cast<unsigned char>(
-			s_base64DecodeTable[bufin[1]] << 4
-			| s_base64DecodeTable[bufin[2]] >> 2);
+			pr2six[bufin[1]] << 4
+			| pr2six[bufin[2]] >> 2);
 	}
 	if (nprbytes > 3) {
 		*(bufout++) = static_cast<unsigned char>(
-			s_base64DecodeTable[bufin[2]] << 6
-			| s_base64DecodeTable[bufin[3]]);
+			pr2six[bufin[2]] << 6
+			| pr2six[bufin[3]]);
 	}
 
 	*bufout = 0;
@@ -1616,22 +1616,22 @@ int Base64encode(char* encoded, const char* string, int len)
 
 	p = encoded;
 	for (i = 0; i < len - 2; i += 3) {
-		*p++ = s_base64EncodeTable[(string[i] >> 2) & 0x3f];
-		*p++ = s_base64EncodeTable[((string[i] & 3) << 4)
+		*p++ = basis_64[(string[i] >> 2) & 0x3f];
+		*p++ = basis_64[((string[i] & 3) << 4)
 								| ((string[i + 1] & 0xf0) >> 4)];
-		*p++ = s_base64EncodeTable[((string[i + 1] & 0xf) << 2)
+		*p++ = basis_64[((string[i + 1] & 0xf) << 2)
 								| ((string[i + 2] & 0xc0) >> 6)];
-		*p++ = s_base64EncodeTable[string[i + 2] & 0x3f];
+		*p++ = basis_64[string[i + 2] & 0x3f];
 	}
 	if (i < len) {
-		*p++ = s_base64EncodeTable[(string[i] >> 2) & 0x3f];
+		*p++ = basis_64[(string[i] >> 2) & 0x3f];
 		if (i == (len - 1)) {
-			*p++ = s_base64EncodeTable[((string[i] & 3) << 4)];
+			*p++ = basis_64[((string[i] & 3) << 4)];
 			*p++ = '=';
 		} else {
-			*p++ = s_base64EncodeTable[((string[i] & 3) << 4)
+			*p++ = basis_64[((string[i] & 3) << 4)
 									| ((string[i + 1] & 0xf0) >> 4)];
-			*p++ = s_base64EncodeTable[((string[i + 1] & 0xf) << 2)];
+			*p++ = basis_64[((string[i + 1] & 0xf) << 2)];
 		}
 		*p++ = '=';
 	}
@@ -1650,4 +1650,78 @@ void
 KLBNetAPI_decodeBase64(const char* source, char* destination, u32* outputLength)
 {
 	*outputLength = Base64decode(destination, source);
+}
+
+bool
+cryptoSHA1(unsigned char* output, const char* input,
+	int inputLength, int outputLength)
+{
+	SHA1Context context;
+	SHA1Reset(&context);
+	SHA1Input(&context, reinterpret_cast<const unsigned char*>(input), inputLength);
+	if (!SHA1Result(&context)) {
+		return false;
+	}
+
+	unsigned char digest[20];
+	for (int index = 0; index < 5; ++index) {
+		digest[index * 4]     = static_cast<unsigned char>(context.Message_Digest[index] >> 24);
+		digest[index * 4 + 1] = static_cast<unsigned char>(context.Message_Digest[index] >> 16);
+		digest[index * 4 + 2] = static_cast<unsigned char>(context.Message_Digest[index] >> 8);
+		digest[index * 4 + 3] = static_cast<unsigned char>(context.Message_Digest[index]);
+	}
+
+	if (outputLength != 20) {
+		if (outputLength == 40) {
+			for (int index = 0; index < 20; ++index) {
+				sprintf(reinterpret_cast<char*>(output), "%02x", digest[index]);
+				output += strlen(reinterpret_cast<char*>(output));
+			}
+			return true;
+		}
+		klb_assertNull(false, "sha1 buf size must be 20 or 40");
+		return false;
+	}
+	memcpy(output, digest, sizeof(digest));
+	return true;
+}
+
+bool
+cryptoHmacSHA1(unsigned char* output, const char* input,
+	size_t inputLength, const char* key, size_t keyLength)
+{
+	unsigned char* innerMessage = new unsigned char[inputLength + 64];
+	unsigned char innerPadding[64];
+	unsigned char outerPadding[64];
+	unsigned char normalizedKey[64];
+	unsigned char innerDigest[80];
+	unsigned char outerMessage[100];
+
+	memset(normalizedKey, 0, sizeof(normalizedKey));
+	memset(innerPadding, 0x36, sizeof(innerPadding));
+	memset(outerPadding, 0x5c, sizeof(outerPadding));
+	if (keyLength > sizeof(normalizedKey)) {
+		cryptoSHA1(normalizedKey, key, keyLength, 20);
+	} else {
+		memcpy(normalizedKey, key, keyLength);
+	}
+
+	for (int index = 0; index < 64; ++index) {
+		innerPadding[index] ^= normalizedKey[index];
+	}
+
+	memcpy(innerMessage, innerPadding, 64);
+	memcpy(innerMessage + 64, input, inputLength);
+
+	const size_t innerMessageLength = inputLength + 64;
+	cryptoSHA1(innerDigest, reinterpret_cast<const char*>(innerMessage), innerMessageLength, 20);
+
+	for (int index = 0; index < 64; ++index) {
+		outerPadding[index] ^= normalizedKey[index];
+	}
+	memcpy(outerMessage, outerPadding, 64);
+	memcpy(outerMessage + 64, innerDigest, 20);
+	const size_t outerMessageLength = 64 + 20;
+	cryptoSHA1(output, reinterpret_cast<const char*>(outerMessage), outerMessageLength, 20);
+	return true;
 }

@@ -185,7 +185,7 @@ CKLBScrollBarIF::init(
 			0
 		};
 		for(int j = 0; scheme[j]; j++) {
-			int len = strlen(scheme[j]);
+			size_t len = strlen(scheme[j]);
 			if(!strncmp(imgname, scheme[j], len)) {
 				imgname += len;
 				break;
@@ -370,12 +370,12 @@ CKLBScrollBarIF::setTouchActive(bool active)
 {
 	m_active = active;
 	if (!active) {
-		reset();
+		releaseTouch();
 	}
 }
 
 void
-CKLBScrollBarIF::reset()
+CKLBScrollBarIF::releaseTouch()
 {
 	if (m_state == S_DRAG && m_mode) {
 		setMode(0);

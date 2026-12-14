@@ -42,8 +42,8 @@ CKLBLuaLibAPP::addLibrary()
 	addFunction("APP_CallApplication",		CKLBLuaLibAPP::luaCallApplication);
 	addFunction("APP_ClearCookies",			CKLBLuaLibAPP::luaClearCookies);
 	addFunction("APP_GetPhysicalMem",		CKLBLuaLibAPP::luaGetPhysicalMem);
-	addFunction("APP_TimeSinceStart",		CKLBLuaLibAPP::luaTimeSinceStart);
-	addFunction("APP_TimeSinceReboot",		CKLBLuaLibAPP::luaTimeSinceReboot);
+	addFunction("APP_TimeSinceStart",		CKLBLuaLibAPP::luaGetTimeSinceStart);
+	addFunction("APP_TimeSinceReboot",		CKLBLuaLibAPP::luaGetTimeSinceReboot);
 	addFunction("APP_DateTimeNow",			CKLBLuaLibAPP::luaDateTimeNow);
 	addFunction("APP_ScreenShot",			CKLBLuaLibAPP::luaScreenShot);
 	addFunction("APP_SetIdleTimerActivity",	CKLBLuaLibAPP::luaSetIdleTimerActivity);
@@ -156,7 +156,7 @@ CKLBLuaLibAPP::luaCallApplication(lua_State * L)
 }
 
 int
-CKLBLuaLibAPP::luaTimeSinceStart(lua_State * L)
+CKLBLuaLibAPP::luaGetTimeSinceStart(lua_State * L)
 {
 	CLuaState lua(L);
 	s64 milliseconds = CKLBTaskMgr::getInstance().getFrameTimeAccumulator();
@@ -165,7 +165,7 @@ CKLBLuaLibAPP::luaTimeSinceStart(lua_State * L)
 }
 
 int
-CKLBLuaLibAPP::luaTimeSinceReboot(lua_State * L)
+CKLBLuaLibAPP::luaGetTimeSinceReboot(lua_State * L)
 {
 	CLuaState lua(L);
 	s64 milliseconds = CKLBTaskMgr::getInstance().getActiveTimeAccumulator();
@@ -196,14 +196,12 @@ CKLBLuaLibAPP::luaScreenShot(lua_State * L)
 	char path[256];
 	CKLBPathConv& pathConv = CKLBPathConv::getInstance();
 	sprintf(path, "%s%s", pathConv.external(), "ScreenShot.png");
-	CKLBOGLWrapper::getInstance().screenshot(path);
+	CKLBOGLWrapper& ogl = CKLBOGLWrapper::getInstance();
+	ogl.screenshot(path);
 
-	if (lua.getType(1) == LUA_TBOOLEAN) {
-		if (lua.getBoolUnchecked(1)) {
-			CPFInterface::getInstance().platform().savePng2Album(path);
-		}
-	} else {
-		lua.errorMsg("boolean", 1);
+	bool save = lua.getBool(1);
+	if (save) {
+		CPFInterface::getInstance().platform().savePng2Album(path);
 	}
 
 	lua.retString(path);

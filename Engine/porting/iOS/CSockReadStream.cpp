@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <unistd.h>
 #include <iostream>
 
 #include "CPFInterface.h"
@@ -134,21 +135,21 @@ bool
 CSockReadStream::readRingBuf()
 {
     if((m_lastPos > m_getPos) && (m_lastPos < READ_BUFSIZ)) {
-        int result = read(m_fd, m_readBuf + m_lastPos, READ_BUFSIZ - m_lastPos);
+        ssize_t result = read(m_fd, m_readBuf + m_lastPos, READ_BUFSIZ - m_lastPos);
         if(result < 0) return false;
         m_lastPos += result;
     }
     if((m_lastPos == READ_BUFSIZ) && (m_getPos > 0)) {
-        int result = read(m_fd, m_readBuf, m_getPos);
+        ssize_t result = read(m_fd, m_readBuf, m_getPos);
         if(result < 0) return false;
         if(result > 0) m_lastPos = result;
     } else if(m_lastPos < m_getPos) {
-        int result = read(m_fd, m_readBuf + m_lastPos, m_getPos - m_lastPos);
+        ssize_t result = read(m_fd, m_readBuf + m_lastPos, m_getPos - m_lastPos);
         if(result < 0) return false;
         m_lastPos += result;
     } else if(m_getPos == 0 && m_lastPos == 0) {
         // バッファが完全に空の状態
-        int result = read(m_fd, m_readBuf, READ_BUFSIZ);
+        ssize_t result = read(m_fd, m_readBuf, READ_BUFSIZ);
         if(result < 0) return false;
         m_lastPos += result;
     }
@@ -184,7 +185,7 @@ CSockReadStream::requestData(unsigned char * buf, size_t reqSize)
         return false;
     }
     // リングバッファから指定のバッファに指定サイズを転送する
-    int rdsiz = ((READ_BUFSIZ - m_getPos) >= reqSize) ? reqSize : (READ_BUFSIZ - m_getPos);
+    size_t rdsiz = ((READ_BUFSIZ - m_getPos) >= reqSize) ? reqSize : (READ_BUFSIZ - m_getPos);
     memcpy(buf, m_readBuf + m_getPos, rdsiz);
     m_getPos += rdsiz;
     if(m_getPos == READ_BUFSIZ) {
@@ -221,7 +222,7 @@ CSockReadStream::openStream(const char * sockName)
                 strHost = new char [ i + 1 ];
                 strncpy(strHost, sockName, i);
                 strHost[i] = 0;
-                int plen = strlen(sockName + i + 1);
+                size_t plen = strlen(sockName + i + 1);
                 strPort = new char [ plen + 1 ];
                 strcpy(strPort, sockName + i + 1);
                 break;

@@ -293,13 +293,13 @@ CKLBTaskMgr::clearTaskList()
 	// 削除リストに登録されたタスクを、登録順に削除する。
 	// 必ず子→親の順番にリストが作成されている。
 	remove_killlist();
-	m_bClearingTaskList = false;
 
 	for(i = 0; i < CKLBTask::P_MAX; i++) {
 		// should not be necessary as each task will update the links.
 		m_lstTask[i].end	= NULL;
 		m_lstTask[i].begin	= NULL;
     }
+	m_bClearingTaskList = false;
 }
 
 // 指定されたタスクをステージタスク登録する

@@ -139,14 +139,14 @@ private:
 private:
 	bool lua_callback(int uniq, int msg, int status, CKLBJsonItem * pRoot, int dataSize);
 	bool isCanceled(Session* request);
-	bool matchesClientVersion(const char* serverVersion,
+	bool header_value_cmp(const char* serverVersion,
 							  const char* clientVersion,
 							  size_t comparisonLength);
-	char* copyServerVersion(const char* serverVersion);
+	char* header_value_copy(const char* serverVersion);
 	bool processRequest(Session* request, u32 deltaT);
 	bool startRequest(Session* request, const char* path, u8 command);	// guess: u8, narrower than prepareAuthorizationHeader's int; shipped callers still pass the dead command (DeadArgElim keeps it alive through the widening)
 	bool prepareAuthorizationHeader(int command, const char* token);
-	bool installRequestHeaders(CKLBHTTPInterface* connection);
+	bool set_header(CKLBHTTPInterface* connection);
 	s64 encodeBase64(const char* input, size_t inputLength, char** output);
 	s64 decodeBase64(const char* input, size_t inputLength, char** output);
 	bool publicKeyEncryptThenBase64(const u8* input, int inputLength,
@@ -159,13 +159,13 @@ private:
 	bool decryptFromBase64(const char* input, u8** output);
 	bool buildLoginRequest(const char* loginKey, const char* loginPassword,
 						   char** output);
-	bool installUserIDHeader();
+	bool set_user_id();
 	bool cancel(int requestID);
-	void cancelRequests();
-	Session* newSession(Session::State state, int timeout);
-	bool enqueueLogin(const char* loginKey, const char* loginPassword,
+	void cancelAll();
+	Session* createSession(Session::State state, int timeout);
+	bool login(const char* loginKey, const char* loginPassword,
 					  int timeout, int* requestID, Session::State state);
-	bool enqueueSend(const char* endPoint, const char* json, int timeout,
+	bool sendHTTP(const char* endPoint, const char* json, int timeout,
 					 bool checkVersion, int* requestID, bool absolute,
 					 const char* specialKey, bool hasSessionMACKey);
 

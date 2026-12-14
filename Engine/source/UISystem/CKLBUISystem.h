@@ -73,7 +73,7 @@ public:
 	static void					releaseTouchSurface	(CKLBUISelectable*	pSurface);
 	static void					releaseAll          ();
 	static void					setFormList			(SFormCtrlList * pList);
-	static void					resetFormList		();
+	static void					popFormList		();
 	static void*				registerClip		(CKLBRenderState* startClip, CKLBRenderState* endClip);
 	static void					unregisterClip		(void* clipHandle);
 private:
@@ -172,7 +172,7 @@ protected:
 	bool	processListener		(CKLBAction* pAction);
 
 	virtual void setUpperEnabled(bool isEnabled);
-	virtual CKLBNode* createSubTree(CKLBAsset* pAsset, u32 priority);
+	virtual CKLBNode* wrapCreateTree(CKLBAsset* pAsset, u32 priority);
 	static void retainAsset	(CKLBAsset* pAsset);
 	void releaseAsset			(CKLBAsset* pAsset);
 	void switchTo				(UI_STATE newState);
@@ -283,7 +283,7 @@ public:
 	inline
 	CKLBUISelectable*	getNextSelectable() { return m_pNextSelectable; }
 	inline void setRecordID(u64 recordID) { m_recordID = recordID; }
-	static u64			getEventSender();
+	static u64			getLastSelectableRecordID();
 protected:
 	virtual void invisibleSelf	();
 	void	resetSticked		(CKLBUIElement* pElement);

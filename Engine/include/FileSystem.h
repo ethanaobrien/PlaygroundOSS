@@ -37,7 +37,7 @@ public:
 	};
 
 	virtual ~IReadStream() { }
-	virtual		bool	isUserEncrypted() = 0;
+	virtual		bool	setUserOnly() = 0;
 	
 	virtual		s32		getSize		()	= 0;	// -1 : Undefined, >= 0 file size
 	virtual		s32		getPosition	()	= 0;

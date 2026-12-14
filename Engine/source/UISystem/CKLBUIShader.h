@@ -118,7 +118,7 @@ private:
 	void releaseResources();
 	static float advanceAnimation(ShaderAnimation* animation, float deltaT);
 
-	const char*			m_shaderName;
+	u32					m_reserved[2];		// 8 bytes on every ABI, never read or written by the shipped code
 	u32					m_order;
 	u32					m_textureHandles[10];
 	bool				m_textureStateChanged;
@@ -126,7 +126,6 @@ private:
 	u32					m_shaderDefinition;
 	s32					m_textureFrame;
 	u32					m_textureByteSize;
-	u32					m_textureFrameCapacity;
 	u8*					m_texturePixels;
 	void*				m_shaderInstance;
 	CKLBRenderState*		m_shaderCommand;

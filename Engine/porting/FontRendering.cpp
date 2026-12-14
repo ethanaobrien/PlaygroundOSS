@@ -34,35 +34,13 @@ private:
 // ==========================================================================================
 
 bool s_nativeFont;
-/*static*/ CharDictionnary	CharDictionnary::s_dicoArray[DICO_ELEMENT_COUNT];
-/*static*/ u16				CharDictionnary::s_freeList = 0xFFFF;
-/*static*/ u16				CharDictionnary::s_usedList = 0xFFFF;
-
-/*static*/ CharCache		CharCache::s_cacheArray[CHAR_CACHE_SIZE];
-/*static*/ u16				CharCache::s_cacheStart		= 0xFFFF;
-/*static*/ u16				CharCache::s_cacheEnd		= 0;// First allocated object.
-/*static*/ u16				CharCache::s_allocCounter	= 0;
-
-/*static*/ FontObject*		FontObject::s_list			= NULL;
-/*static*/ bool				FontObject::s_init			= false;
-/*static*/ FT_Library		FontObject::s_library;
-/*static*/ FontObject::FONTALIAS	FontObject::g_fonts[5];
-/*static*/ u32				FontObject::g_fontInstalled	= 0;
-/*static*/ u32*			FontObject::s_textCodepoints	= NULL;
-/*static*/ u32*			FontObject::s_textFormatting	= NULL;
-/*static*/ u32				FontObject::s_textCapacity	= 0;
-/*static*/ bool				FontObject::s_useHinting		= true;
-
-
-/*static*/ MemoryBlock*		MemoryBlock::s_blockList	= NULL;
-/*static*/ u16				MemoryBlock::s_blockCounter	= 0;
 
 bool IPlatformRequest::registerFont(const char* logicalName, const char* physicalFont, bool asDefault, bool useHinting) {
 	return FontObject::registerFont(logicalName, physicalFont, asDefault, useHinting) | m_bNoDefaultFont;
 }
 
-bool IPlatformRequest::registerFont(const char* logicalName, const char* fallbackName) {
-	return FontObject::registerFont(logicalName, fallbackName);
+bool IPlatformRequest::bindFont(const char* logicalName, const char* fallbackName) {
+	return FontObject::bindFont(logicalName, fallbackName);
 }
 
 void* IPlatformRequest::getFont(int size, const char* fontName, u32 type) {
@@ -119,16 +97,38 @@ bool IPlatformRequest::getTextInfo(const char* text, void* font, STextInfo* info
 	return true;
 }
 
-// ==========================================================================================
-//   Global reboot function
-// ==========================================================================================
-
-int g_checkCount = 0;
-int g_counterChar;
-
 void IPlatformRequest::setNativeFont(bool native) {
 	s_nativeFont = native;
 }
+
+/*static*/ CharDictionnary	CharDictionnary::s_dicoArray[DICO_ELEMENT_COUNT];
+/*static*/ u16				CharDictionnary::s_freeList = 0xFFFF;
+/*static*/ u16				CharDictionnary::s_usedList = 0xFFFF;
+
+/*static*/ CharCache		CharCache::s_cacheArray[CHAR_CACHE_SIZE];
+/*static*/ u16				CharCache::s_cacheStart		= 0xFFFF;
+/*static*/ u16				CharCache::s_cacheEnd		= 0;// First allocated object.
+/*static*/ u16				CharCache::s_allocCounter	= 0;
+
+/*static*/ FontObject*		FontObject::s_list			= NULL;
+/*static*/ bool				FontObject::s_init			= false;
+/*static*/ FT_Library		FontObject::s_library;
+/*static*/ FontObject::FONTALIAS	FontObject::g_fonts[5];
+/*static*/ u32				FontObject::g_fontInstalled	= 0;
+/*static*/ u32*			FontObject::g_fontUnicodeArrayTmp	= NULL;
+/*static*/ u32*			FontObject::s_textFormatting	= NULL;
+/*static*/ u32				FontObject::g_fontUnicodeArrayTmpSize	= 0;
+/*static*/ bool				FontObject::s_useHinting		= true;
+
+
+/*static*/ MemoryBlock*		MemoryBlock::s_blockList	= NULL;
+/*static*/ u16				MemoryBlock::s_blockCounter	= 0;
+
+// ==========================================================================================
+//   Global reboot function
+// ==========================================================================================
+int g_checkCount = 0;
+int g_counterChar;
 
 void FntDebug::check() {
 	/*
@@ -636,11 +636,11 @@ CharDictionnary::CharDictionnary()
 	if (!releaseAllAliases) {
 		g_fontInstalled = g_fonts[0].isSystemFont;
 	}
-	KLBDELETEA(s_textCodepoints);
+	KLBDELETEA(g_fontUnicodeArrayTmp);
 	KLBDELETEA(s_textFormatting);
-	s_textCodepoints = NULL;
+	g_fontUnicodeArrayTmp = NULL;
 	s_textFormatting = NULL;
-	s_textCapacity = 0;
+	g_fontUnicodeArrayTmpSize = 0;
 }
 
 /*static*/ bool	FontObject::registerFont(const char* logicalName, const char* physicalFont, bool asDefault, bool useHinting) {
@@ -696,21 +696,21 @@ CharDictionnary::CharDictionnary()
 	s_useHinting = false;
 }
 
-bool FontObject::ensureTextCapacity(u32 required) {
-	if (s_textCapacity < required) {
+bool FontObject::reallocUnicodeBuffer(u32 required) {
+	if (g_fontUnicodeArrayTmpSize < required) {
 		required++;
 		u32* codepoints = KLBNEWA(u32, required);
 		u32* formatting = KLBNEWA(u32, required);
-		KLBDELETEA(s_textCodepoints);
+		KLBDELETEA(g_fontUnicodeArrayTmp);
 		KLBDELETEA(s_textFormatting);
-		s_textCodepoints = codepoints;
+		g_fontUnicodeArrayTmp = codepoints;
 		s_textFormatting = formatting;
-		s_textCapacity = required;
+		g_fontUnicodeArrayTmpSize = required;
 	}
 	return true;
 }
 
-/*static*/ bool FontObject::registerFont(const char* logicalName, const char* fallbackName) {
+/*static*/ bool FontObject::bindFont(const char* logicalName, const char* fallbackName) {
 	if (logicalName) {
 		u32 fontCount = g_fontInstalled;
 		s32 logicalIndex = -1;
@@ -744,15 +744,15 @@ bool FontObject::ensureTextCapacity(u32 required) {
 	// 0. Init library if not done yet.
 	s32 error;
 	if (!s_init) {
-		if (s_textCapacity < 1500) {
-			u32* codepoints = KLBNEWA(u32, 1501);
-			u32* formatting = KLBNEWA(u32, 1501);
-			KLBDELETEA(s_textCodepoints);
-			KLBDELETEA(s_textFormatting);
-			s_textCodepoints = codepoints;
-			s_textFormatting = formatting;
-			s_textCapacity = 1501;
-		}
+		reallocUnicodeBuffer(1500);
+
+
+
+
+
+
+
+
 		error = FT_Init_FreeType( &s_library );              /* initialize library */
 		if (error) {
 			return NULL;
@@ -1100,28 +1100,28 @@ void FontObject::renderText	(s32 x, s32 y, const char* text, u8* Buffer8888, u32
 
 	u32* codepoints;
 	size_t charCount;
-	for (;;) {
-		codepoints = s_textCodepoints;
-		charCount = s_textCapacity;
+	bool retry;
+	do {
+		retry = false;
+		codepoints = g_fontUnicodeArrayTmp;
+		charCount = g_fontUnicodeArrayTmpSize;
 		s32 result = wind_utf8ucs4(text, codepoints, NULL, &charCount);
 		if (result == WIND_ERR_INVALID_UTF8) {
 			return;
 		}
-		if (result == 0) {
-			break;
+		if (result != 0) {
+			reallocUnicodeBuffer(strlen(text));
+			retry = true;
 		}
-		u32 required = strlen(text);
-		if (s_textCapacity < required) {
-			required++;
-			u32* grownCodepoints = KLBNEWA(u32, required);
-			u32* grownFormatting = KLBNEWA(u32, required);
-			KLBDELETEA(s_textCodepoints);
-			KLBDELETEA(s_textFormatting);
-			s_textCodepoints = grownCodepoints;
-			s_textFormatting = grownFormatting;
-			s_textCapacity = required;
-		}
-	}
+	} while (retry);
+
+
+
+
+
+
+
+
 
 	for (u32 n=0; n < (u32)charCount; n++) {
 		u32 charcode = codepoints[n];
@@ -1238,7 +1238,7 @@ void FontObject::renderText	(s32 x, s32 y, const char* text, u8* Buffer8888, u32
 				u8* pSrcL		= &buffSrc		[roundX + (startY * strideSrc) + slab];
 
 				klb_assertNull((pixelBytes == 1) || (pixelBytes == 4), "INVALID PIXEL FORMAT");
-				if (pixelBytes == 1) {
+				if (pixelBytes != 4) {
 					u8* pDstL	= &Buffer8888[px + (py * strideByte) + slab];
 					u8* pDstE	= &pDstL[Wheight * strideByte];
 
@@ -1365,9 +1365,9 @@ void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, 
 	u32* formatting;
 	s32 conversionResult;
 	for (;;) {
-		codepoints = s_textCodepoints;
+		codepoints = g_fontUnicodeArrayTmp;
 		formatting = s_textFormatting;
-		charCount = s_textCapacity;
+		charCount = g_fontUnicodeArrayTmpSize;
 		conversionResult = wind_utf8ucs4(text, codepoints, formatting, &charCount);
 		if (conversionResult == WIND_ERR_INVALID_UTF8) {
 			break;
@@ -1375,7 +1375,7 @@ void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, 
 		if (conversionResult == 0) {
 			break;
 		}
-		ensureTextCapacity(strlen(text));
+		reallocUnicodeBuffer(strlen(text));
 	}
 
 	if (conversionResult != 0) {
@@ -1409,11 +1409,12 @@ void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, 
 		bool isFormatTag = (charcode == '{') && parseInlineFormatting;
 		if (isFormatTag && codepoints[n + 1] == 'b') {
 			u8 format = (u8)codepoints[n + 2];
+			bool outlineFormat = ((format >= 'x') && (format <= 'z'));
 			bool validFormat = ((format >= '0') && (format <= '9'))
 				|| ((format >= 'X') && (format <= 'Z'))
-				|| ((format >= 'x') && (format <= 'z'));
+				|| outlineFormat;
 			if (validFormat) {
-				hasOutline |= ((format >= 'x') && (format <= 'z'));
+				hasOutline |= outlineFormat;
 				u32 close = n + 3;
 				if (codepoints[close] == '}') {
 					u32 formattingStart = n;
@@ -1459,12 +1460,12 @@ void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, 
 	result->width = (float)(currX >> 6);
 	if (fallbackCharacters) {
 		if (baseFontCharacters) {
-			result->height = (float)((roundedAscender26_6 - roundedDescender26_6 + 63) >> 6);
-			result->height = (result->height > fallbackInfo.height) ? result->height : fallbackInfo.height;
-			result->ascent = (float)(roundedAscender26_6 >> 6);
-			result->ascent = (result->ascent > fallbackInfo.ascent) ? result->ascent : fallbackInfo.ascent;
-			result->descent = (float)(roundedDescender26_6 >> 6);
-			result->descent = (result->descent > fallbackInfo.descent) ? result->descent : fallbackInfo.descent;
+			float height = (float)((roundedAscender26_6 - roundedDescender26_6 + 63) >> 6);
+			result->height = (height > fallbackInfo.height) ? height : fallbackInfo.height;
+			float ascent = (float)(roundedAscender26_6 >> 6);
+			result->ascent = (ascent > fallbackInfo.ascent) ? ascent : fallbackInfo.ascent;
+			float descent = (float)(roundedDescender26_6 >> 6);
+			result->descent = (descent > fallbackInfo.descent) ? descent : fallbackInfo.descent;
 		} else {
 			result->height = fallbackInfo.height;
 			result->ascent = fallbackInfo.ascent;
@@ -1482,4 +1483,3 @@ void FontObject::getTextInfo(const char* text, STextInfo* result, float scaleX, 
 	result->height += outlineExtraHeight;
 	result->outlineExtraHeight = outlineExtraHeight;
 }
-

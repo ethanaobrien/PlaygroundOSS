@@ -434,13 +434,13 @@ bool CKLBMapAsset::buildSurfaceTable() {
 	}
 
 	CKLBAssetManager& assetManager = CKLBAssetManager::getInstance();
-	char imageName[512];
 	for (tileset = m_mapData.tilesets; tileset; tileset = tileset->next) {
 		if (tileset->noImage) {
 			continue;
 		}
 
 		u32 tilesetFirstGid = tileset->firstGid;
+		char imageName[512];
 		sprintf(imageName, "%s.imag", tileset->image);
 		u16 assetId = assetManager.getAssetIDFromName(imageName, 'I');
 		CKLBAbstractAsset* asset = assetManager.getAsset(assetId);

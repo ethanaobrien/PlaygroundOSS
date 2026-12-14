@@ -29,7 +29,7 @@ private:
     
 public:
     virtual ~CWin32HttpStream();
-    bool isUserEncrypted() { return false; }
+    bool setUserOnly() { return false; }
     
     static CWin32HttpStream * openStream(const char * path, const char * home);
     

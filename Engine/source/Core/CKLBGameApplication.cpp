@@ -68,7 +68,7 @@
 
 extern "C" void spAnimationState_disposeStatics();
 
-bool g_objectCleanupStarted = false;
+bool gHasShutdownViaCRT = false;
 bool g_enableTextureBorderPatch = true;
 
 namespace {
@@ -113,7 +113,7 @@ CKLBGameApplication::pauseGame(bool pause)
 	} else {
 		resumeUITasks(CKLBDrawResource::getInstance().getRoot());
 		CKLBTouchPadQueue::getInstance().invalidateActiveTouchState();
-		CKLBRenderingManager::getInstance().onResume();
+		CKLBRenderingManager::getInstance().restoreAfterSleep();
 		CKLBTaskMgr::getInstance().setFreeze(false);
 		m_freezeOnNextFrame = false;
 	}
@@ -133,16 +133,16 @@ CKLBGameApplication::resumeUITasks(CKLBNode* node)
 }
 
 void
-CKLBGameApplication::resumeTextInputTasks(CKLBNode* node)
+CKLBGameApplication::reCreateFont(CKLBNode* node)
 {
 	CKLBUITask* task = node->getUITask();
 	if (task && task->getClassID() == CLS_KLBUITEXTINPUT) {
-		static_cast<CKLBUITextInput*>(task)->CKLBUITextInput::onResume();
+		static_cast<CKLBUITextInput*>(task)->CKLBUITextInput::reCreateFont();
 		return;
 	}
 
 	for (CKLBNode* child = node->getChild(); child; child = child->getBrother()) {
-		resumeTextInputTasks(child);
+		reCreateFont(child);
 	}
 }
 
@@ -191,7 +191,7 @@ CKLBGameApplication::setFilePath(const char * strPath)
 bool
 CKLBGameApplication::initGame()
 {
-	g_objectCleanupStarted = false;
+	gHasShutdownViaCRT = false;
 	g_enableTextureBorderPatch = true;
 	initNMAsset(0);
 	bool res;
@@ -431,7 +431,7 @@ CKLBGameApplication::setupAllocation(AllocationSize* /*pStruct*/)
 }
 
 void
-KLBRegisterObjectName(void* /* object */, const char* /* className */, int /* flags */)
+KLBRegisterObjectName(void* /* object */, const char* /* className */, long /* flags */)
 {
 }
 
@@ -442,20 +442,20 @@ CKLBGameApplication::changeScreenMatrix(ORIGIN /*origin*/, int /*width*/, int /*
 }
 
 void
-KLBUnregisterObjectName(void* /* object */, const char* /* className */)
+OnGlobalShutdown(void* /* object */, const char* /* className */)
 {
-	if(g_objectCleanupStarted) {
+	if(gHasShutdownViaCRT) {
 		return;
 	}
 
-	g_objectCleanupStarted = true;
+	gHasShutdownViaCRT = true;
 	CPFInterface::getInstance().client().finishGame(true);
 }
 
 void
 CKLBGameApplication::finishGame(bool complete)
 {
-	g_objectCleanupStarted = true;
+	gHasShutdownViaCRT = true;
 
     CKLBTaskMgr::getInstance().clearTaskList();
 	teardownActiveConnectionList();
@@ -586,7 +586,7 @@ CKLBGameApplication::getString(char* buffer, u32 bufferSize, const char* key,
 
 	CPFInterface::getInstance().platform().mutexLock(m_callbackMutex);
 	const char* string = m_stringCallback
-		? CKLBScriptEnv::getInstance().call_getString(m_stringCallback, key)
+		? CKLBScriptEnv::getInstance().call_langString(m_stringCallback, key)
 		: CKLBLanguageDatabase::getInstance().findString(key);
 	if (!string) {
 		string = fallback;
@@ -599,16 +599,16 @@ CKLBGameApplication::getString(char* buffer, u32 bufferSize, const char* key,
 		result = true;
 	} else {
 		s32 length = strlen(string) + 1;
-		if (length > bufferSize) {
+		result = (length <= bufferSize);
+		if (!result) {
 			buffer[0] = 0;
 			*charCount = 0;
-			result = false;
 		} else {
 			memcpy(buffer, string, length);
 			*charCount = CKLBUtility::charCountUtf8(string);
-			result = true;
 		}
 	}
+
 
 	CPFInterface::getInstance().platform().mutexUnlock(m_callbackMutex);
 	return result;

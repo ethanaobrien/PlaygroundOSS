@@ -126,7 +126,7 @@ private:
     unsigned int                m_cols[4];
     int                         m_maxlen;
     int                         m_chartype;
-    int                         m_alignType;
+    NSTextAlignment             m_alignType;
     
     enum E_CONSOLE_TYPE
     {
@@ -149,8 +149,9 @@ private:
 public:
     bool create(CONTROL type, int id,
                 const char * caption, int x, int y, int width, int height,
-                const char * token, const char * region, const char * client,
-                const char * consumerKey, const char * applicationId, const char * userID);
+                const char * token, const char * region, const char * bundleVersion,
+                const char * clientVersion, const char * consumerKey,
+                const char * applicationId, const char * userID, const char * lang);
 
  	int getTextLength();
 	bool getText(char * pBuf, int maxlen);
@@ -163,8 +164,8 @@ public:
     inline bool getJump() const { return m_bJump || m_bFirst; }
     inline void setFirst() { m_bFirst = false; }
     
-    // 指定された UIWebView を持つ CiOSWebWidget を検索
-    static CiOSWebWidget * searchWidget(UIWebView * pWebView);
+    // 指定された WKWebView を持つ CiOSWebWidget を検索
+    static CiOSWebWidget * searchWidget(WKWebView * pWebView);
 
 private:
     void set_move(int x, int y, int width, int height);

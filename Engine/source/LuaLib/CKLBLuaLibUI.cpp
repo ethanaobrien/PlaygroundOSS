@@ -81,7 +81,7 @@ CKLBLuaLibUI::luaGetRecordID(lua_State * L)
 {
 	CLuaState lua(L);
 	char recordID[100];
-	CKLBUtility::numString64(recordID, CKLBUISelectable::getEventSender());
+	CKLBUtility::numString64(recordID, CKLBUISelectable::getLastSelectableRecordID());
 	lua.retString(recordID);
 	return 1;
 }

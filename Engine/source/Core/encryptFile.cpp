@@ -425,11 +425,11 @@ namespace NMAsset {
 		u32 order[s_permutedBitCount];
 		u64 state;
 		buildPermutation(order, s_permutedBitCount, seed, &state);
-
 		u32 permuted = 0;
 		for (s32 bit = 0; bit < s_permutedBitCount; ++bit) {
 			const u32 position = order[bit];
-			permuted |= ((value >> bit) & 1) << position;
+			const s32 bitValue = value & (1 << bit);
+			permuted |= (bitValue >> bit) << position;
 		}
 		return permuted;
 	}
@@ -461,7 +461,7 @@ namespace NMAsset {
 	}
 
 
-	static void advanceCounterKey(SUserStruct* ctx) {
+	static inline void advanceCounterKey(SUserStruct* ctx) {
 		const u32 last = ctx->m_headerKeyBytes[3];
 		if (last >= ctx->m_blockRemaining) {
 			if (ctx->m_headerKeyBytes[2] == 0xff) {
@@ -495,17 +495,17 @@ namespace NMAsset {
 	DecryptRoutine getDecryptRoutine(s32 index) {
 		return g_encryptionRegistry->decryptors[index];
 	}
-
 	PositionRoutine getPositionRoutine(s32 index) {
 		return g_encryptionRegistry->positioners[index];
 	}
 
 	void setDecryptRoutine(s32 group, DecryptRoutine routine) {
-		g_encryptionRegistry->decryptors[wrapTransformIndex(group)] = routine;
+		const s32 slot = wrapTransformIndex(group);
+		g_encryptionRegistry->decryptors[slot] = routine;
 	}
-
 	void setPositionRoutine(s32 group, PositionRoutine routine) {
-		g_encryptionRegistry->positioners[wrapTransformIndex(group)] = routine;
+		const s32 slot = wrapTransformIndex(group);
+		g_encryptionRegistry->positioners[slot] = routine;
 	}
 }
 
@@ -626,11 +626,9 @@ namespace NMAsset {
 			++paddedBits;
 		}
 		const s32 paddedBytes = paddedBits / 8;
-
 		u8* message = KLBNEWA(u8, paddedBytes + s_md5BlockBytes);
 		const u8* const shiftAmounts =
 			g_encryptionRegistry->md5ShiftAmounts;
-
 		memset(message, 0, paddedBytes + s_md5BlockBytes);
 		memcpy(message, text, messageLength);
 		message[messageLength] = 0x80;
@@ -643,24 +641,26 @@ namespace NMAsset {
 			u32 b = h1;
 			u32 c = h2;
 			u32 d = h3;
-			for (u32 step = 0; step < s_md5RoundCount; ++step) {
+			s32 step;
+			for (step = 0; step < s_md5RoundCount; ++step) {
+				const u32 index = step;
 				u32 mixed;
 				u32 word;
-				if (step < 16) {
+				if (index < 16) {
 					mixed = (b & c) | (~b & d);
-					word = step;
-				} else if (step < 32) {
+					word = index;
+				} else if (index < 32) {
 					mixed = (d & b) | (~d & c);
-					word = (5 * step + 1) % 16;
-				} else if (step < 48) {
+					word = (5 * index + 1) % 16;
+				} else if (index < 48) {
 					mixed = b ^ c ^ d;
-					word = (3 * step + 5) % 16;
+					word = (3 * index + 5) % 16;
 				} else {
 					mixed = c ^ (b | ~d);
-					word = (7 * step) % 16;
+					word = (7 * index) % 16;
 				}
 				const u32 rotated = rotateLeft(
-					mixed + a + g_md5RoundConstants[step] + words[word],
+					mixed + a + g_md5RoundConstants[index] + words[word],
 					shiftAmounts[step]);
 				a = d;
 				d = c;
@@ -910,7 +910,7 @@ void CDecryptBaseClass::decryptSetup(
 		static_cast<u16>(NMAsset::wrapTransformIndex(format));
 
 	const bool transparent = (format == 0);
-	const u32 allowed = (1u << format) & m_allowedFormats;
+	const u32 allowed = m_allowedFormats & (1u << format);
 	m_useNew = static_cast<u8>(transparent | (2 * (allowed == 0)));
 
 	klb_assert(allowed != 0 || (hdr[0] | hdr[1] | hdr[2] | hdr[3]) == 0,
@@ -1146,13 +1146,14 @@ void NMAsset::initializeReservedB(CDecryptBaseClass*, const u8*, const char*) {
 }
 
 namespace NMAsset {
-	static const char* findSeparator(const char* text) {
-		for (; *text != '\0'; ++text) {
-			if (*text == '/') {
-				return text + 1;
+	static const char* skipDirectories(const char* path) {
+		const char* name = path;
+		for (const char* scan = path; *scan != '\0'; ++scan) {
+			if (*scan == '/') {
+				name = scan + 1;
 			}
 		}
-		return NULL;
+		return name;
 	}
 }
 
@@ -1184,10 +1185,9 @@ void CDecryptBaseClass::finishSetup(
 			this, extendedHeader, path);
 		return;
 	default: {
-		const char* separator;
-		while ((separator = NMAsset::findSeparator(path)) != NULL) {
-			path = separator;
-		}
+		path = NMAsset::skipDirectories(path);
+
+
 		NMAsset::g_encryptionRegistry->primaryInitializerEnd[-1](
 			this, extendedHeader, path);
 		return;
@@ -1198,7 +1198,7 @@ void CDecryptBaseClass::finishSetup(
 void CDecryptBaseClass::decryptBlck(void* ptr, u32 length) {
 	if (!(m_useNew & 2)) {
 		NMAsset::DecryptRoutine routine =
-			NMAsset::g_encryptionRegistry->decryptors[m_transformIndex];
+			NMAsset::getDecryptRoutine(m_transformIndex);
 		(this->*routine)(ptr, length);
 	}
 }
@@ -1207,11 +1207,11 @@ void CDecryptBaseClass::gotoOffset(u32 offset) {
 	// Recompute and update your encryption context if we jump at a certain position into the encrypted stream.
 	// gotoOffset is ALWAYS called BEFORE decrypt if a jump in the decoding stream occurs.
 	NMAsset::PositionRoutine routine =
-		NMAsset::g_encryptionRegistry->positioners[m_transformIndex];
+		NMAsset::getPositionRoutine(m_transformIndex);
 	(this->*routine)(offset);
 }
 
-bool CDecryptBaseClass::isUserEncrypted() const {
+bool CDecryptBaseClass::isUserEncrypt() const {
 	return m_useNew & 1;
 }
 
@@ -1288,18 +1288,18 @@ void CDecryptBaseClass::decryptFeedback(void* buffer, u32 length) {
 	u8* bytes = static_cast<u8*>(buffer);
 	u32 state = m_userCtx.m_primaryState;
 	u8 feedback = 0x59;
-	while (length) {
-		u8 encrypted = *bytes;
+	for (u32 n = 0; n < length; ++n) {
+		u8 encrypted = bytes[n];
 		feedback ^= encrypted;
-		*bytes = feedback;
-		*bytes ^= static_cast<u8>(state >> m_primaryShift);
+		bytes[n] = feedback;
+		bytes[n] ^= static_cast<u8>(state >> m_primaryShift);
 		state = state * m_primaryMultiplier + m_primaryIncrement;
-		++bytes;
-		--length;
 		feedback = encrypted;
 	}
 	m_userCtx.m_primaryState = state;
 }
+
+
 
 void CDecryptBaseClass::gotoOffsetFeedback(u32) {
 	klb_assertAlways("Can not do this operation (M5).");
@@ -1436,8 +1436,8 @@ void CDecryptBaseClass::decryptLehmer(void* ptr, u32 length) {
 		return;
 	}
 
-	const u32 modulus = NMAsset::g_minstdParameters[0];
 	const u32 multiplier = NMAsset::g_minstdParameters[1];
+	const u32 modulus = NMAsset::g_minstdParameters[0];
 
 	u8* bytes = static_cast<u8*>(ptr);
 	if (m_userCtx.m_streamPhase & 1) {
@@ -1454,10 +1454,9 @@ void CDecryptBaseClass::decryptLehmer(void* ptr, u32 length) {
 	u32 step;
 	if ((reinterpret_cast<size_t>(bytes) & 1) != 0) {
 		for (step = 0; step < stepCount; ++step) {
-			bytes[0] ^= m_userCtx.m_headerKeyBytes[0];
-			bytes[1] ^= m_userCtx.m_headerKeyBytes[1];
+			*bytes++ ^= m_userCtx.m_headerKeyBytes[0];
+			*bytes++ ^= m_userCtx.m_headerKeyBytes[1];
 			NMAsset::advanceLehmerKey(&m_userCtx, multiplier, modulus);
-			bytes += 2;
 		}
 	} else {
 		for (step = 0; step < stepCount; ++step) {
@@ -1468,11 +1467,12 @@ void CDecryptBaseClass::decryptLehmer(void* ptr, u32 length) {
 		bytes = reinterpret_cast<u8*>(words);
 	}
 
-	if (length != stepBytes) {
+	if ((length - stepBytes) != 0) {
 		*bytes ^= m_userCtx.m_headerKeyBytes[0];
 		m_userCtx.m_streamPhase = 1;
 	}
 }
+
 
 void CDecryptBaseClass::decryptCounterKey(void* ptr, u32 length) {
 	if (length == 0) {
@@ -1489,8 +1489,8 @@ void CDecryptBaseClass::decryptCounterKey(void* ptr, u32 length) {
 				bytes[1] ^= m_userCtx.m_headerKeyBytes[1];
 				bytes[2] ^= m_userCtx.m_headerKeyBytes[2];
 				bytes[3] ^= m_userCtx.m_headerKeyBytes[3];
-				NMAsset::advanceCounterKey(&m_userCtx);
 				bytes += 4;
+				NMAsset::advanceCounterKey(&m_userCtx);
 				length -= 4;
 			}
 		} else {
@@ -1553,22 +1553,22 @@ void CDecryptBaseClass::gotoOffsetLehmer(u32 offset) {
 
 	m_userCtx.m_streamPhase = static_cast<u8>(offset);
 
-	u32 steps = offset >> 1;
-	if (steps != 0) {
-		s64 multiplier = NMAsset::g_minstdParameters[1];
-		const s64 modulus =
-			static_cast<s32>(NMAsset::g_minstdParameters[0]);
-		do {
-			if (steps & 1) {
-				state = static_cast<u32>(
-					(static_cast<s64>(state) * multiplier)
-					% NMAsset::s_lehmerModulus);
-				m_userCtx.m_payloadLength = state;
-			}
-			multiplier = (multiplier * multiplier) % modulus;
-			steps >>= 1;
-		} while (steps != 0);
+	s64 multiplier = NMAsset::g_minstdParameters[1];
+	const s32 modulus = NMAsset::g_minstdParameters[0];
+	for (u32 steps = offset >> 1; steps != 0; steps >>= 1) {
+		if (steps & 1) {
+			state = static_cast<u32>(
+				(static_cast<s64>(state) * multiplier)
+				% NMAsset::s_lehmerModulus);
+			m_userCtx.m_payloadLength = state;
+		}
+		multiplier = (multiplier * multiplier) % modulus;
 	}
+
+
+
+
+
 
 	m_userCtx.m_headerKeyBytes[0] = static_cast<u8>(state >> 23);
 	m_userCtx.m_headerKeyBytes[1] = static_cast<u8>(state >> 15);

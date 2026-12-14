@@ -146,17 +146,18 @@ CKLBTextureMovie::initScript(CLuaState& lua)
 
 	const char* movieURL = lua.getString(1);
 	const char* textureName = lua.getString(2);
-	s32 height = -1;
 	s32 width;
 	if (argc < 3) {
 		width = -1;
 	} else {
 		width = lua.getInt(3);
-		if (argc >= 4) {
-			height = lua.getInt(4);
-		}
 	}
-
+	s32 height;
+	if (argc < 4) {
+		height = -1;
+	} else {
+		height = lua.getInt(4);
+	}
 	CKLBTextureMoviePost* postTask = KLBNEW(CKLBTextureMoviePost);
 	return postTask && init(
 		NULL, movieURL, textureName, width, height, postTask
@@ -215,7 +216,7 @@ CKLBTextureMovie::commandScript(CLuaState& lua)
 	int command = lua.getInt(2);
 	klb_assertNull(command < 3, "Error: function idx overflow");
 	MovieCommand method = m_commands[command];
-	klb_assertNull(method, "Error: function is null");
+	klb_assertNull(method != NULL, "Error: function is null");
 	(this->*method)();
 	return 0;
 }

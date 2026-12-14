@@ -641,7 +641,7 @@ CKLBFormIF::updateUISelectable(u32 * pClassID, CLuaState& lua, int argc, int bas
 			u32 color = lua.getInt(argc);
 			if (pNode->getClassID() == CLS_KLBUISCALE9BTN) {
 				CKLBUIScale9Btn* button = (CKLBUIScale9Btn*)pNode;
-				button->setTextColor(color);
+				button->setColor(color);
 				button->rebuildText();
 			}
 			return true;

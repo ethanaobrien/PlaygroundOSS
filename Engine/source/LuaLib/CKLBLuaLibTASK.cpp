@@ -252,33 +252,28 @@ CKLBLuaLibTASK::setUIRenderState(lua_State * L)
 {
 	CLuaState lua(L);
 	int argc = lua.numArgs();
-	int result = 0;
 	if(argc > 0) {
 		CKLBUITask * pTask = (CKLBUITask *)lua.getScriptPtr(1);
-		if(!pTask) return result;
+		if(!pTask) return 0;
 
 		SRenderState * pState = NULL;
 		int state = (lua.numArgs() >= 2) ? lua.getInt(2) : 0;
 		CKLBNode * nodeStack[40];
 		int nodeCount = 1;
 		nodeStack[0] = pTask->getNode();
-		switch(state) {
-		case 0:
+		if(state == 0) {
 			pState = CKLBRenderingManager::getInstance().getNoAlphaState();
-			break;
-		case 1:
+		} else if(state == 1) {
 			pState = CKLBRenderingManager::getInstance().getAlphaState();
-			break;
-		case 2:
+		} else if(state == 2) {
 			pState = CKLBRenderingManager::getInstance().getAdditiveState();
-			break;
 		}
 
 		if(pState) {
 			while(nodeCount) {
 				CKLBNode * pNode = nodeStack[--nodeCount];
 				CKLBRenderCommand ** renderList = pNode->getRenderList();
-				for(size_t index = 0; index < pNode->getRenderCount(); index++) {
+				for(u32 index = 0; index < pNode->getRenderCount(); index++) {
 					CKLBRenderCommand * pCommand = renderList[index];
 					if(pCommand->getCommandType() == RENDERCOMMAND_SPRITE) {
 						((CKLBSprite *)pCommand)->setRenderState(pState);
@@ -297,6 +292,5 @@ CKLBLuaLibTASK::setUIRenderState(lua_State * L)
 	}
 
 	lua.retBoolean(argc > 0);
-	result = 1;
-	return result;
+	return 1;
 }

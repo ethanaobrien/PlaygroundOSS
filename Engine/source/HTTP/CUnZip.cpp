@@ -128,13 +128,13 @@ CUnZip::extractCurrentFile(const char * extract_root)
 	m_targetPath = new char [ strlen(extract_root) + 512 + 1 ];
 	strcpy(m_targetPath, extract_root);
 	strcat(m_targetPath, m_currentPath);
-	const char * targetPath = m_targetPath;
-	const char * strPath = CPFInterface::getInstance().platform().getFullPath(targetPath);
-	bool directoryReady = strPath && KLBCreateDirectories(strPath);
-	delete [] strPath;
-	if (!directoryReady) {
+	if (!CreateDirectoryReflex(m_targetPath)) {
 		return abortCurrentFile();
 	}
+
+
+
+
 	m_extractFinish = true;
 
 	// ディレクトリの場合
@@ -209,19 +209,14 @@ CUnZip::isFinishExtract(bool * hasError)
         delete m_wrfile;
         m_wrfile = NULL;
     }
-	bool extractionResult;
 	if(unzCloseCurrentFile(m_hUnzip) != UNZ_OK) {
 		*hasError = true;
-		extractionResult = true;
-	} else {
-		extractionResult = *hasError;
-		if(!extractionResult) {
-			m_finished_entry++;
-			m_finished_file++;
-			extractionResult = false;
-		}
 	}
-	result = extractionResult;
+	if(!*hasError) {
+		m_finished_entry++;
+		m_finished_file++;
+	}
+	result = *hasError;
 	if(m_targetPath) {
 		delete [] m_targetPath;
 	}

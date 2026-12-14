@@ -55,8 +55,8 @@ private:
 	};
 
 	Command					m_commands[2];
-	const char*				m_callbackSuccess;
-	const char*				m_callbackFailure;
+	const char*				m_callbacks[2];
+
 	std::list<AdResult*>	m_results;
 	IAdManager*				m_adService;
 

@@ -56,7 +56,7 @@ CKLBOGLWrapper::CKLBOGLWrapper():
 }
 
 
-void CKLBOGLWrapper::onResume() {
+void CKLBOGLWrapper::restoreAfterSleep() {
 }
 
 
@@ -837,7 +837,7 @@ CTexture* CKLBOGLWrapper::createTexture(s32 width, s32 height, GLenum pixelForma
 										TEX_CHANNEL channelCount, void* data,
 										s32 dataLength, TEX_OPTION option,
 										s32 /*depth*/, CTexture* reload) {
-	TextureCreateInfo info;
+	STextureCreateEX info;
 	info.width = width;
 	info.height = height;
 	info.pixelFormat = pixelFormat;
@@ -845,10 +845,10 @@ CTexture* CKLBOGLWrapper::createTexture(s32 width, s32 height, GLenum pixelForma
 	info.data = data;
 	info.dataLength = dataLength;
 	info.option = option;
-	return createTexture(info, reload);
+	return createTextureEX(info, reload);
 }
 
-CTexture* CKLBOGLWrapper::createTexture(const TextureCreateInfo& info, CTexture* reload) {
+CTexture* CKLBOGLWrapper::createTextureEX(const STextureCreateEX& info, CTexture* reload) {
 	s32 width = info.width;
 	s32 height = info.height;
 	GLenum pixelFormat = info.pixelFormat;
@@ -1161,12 +1161,10 @@ void CKLBOGLWrapper::screenshot(const char* path) {
 	png_infop info = png_create_info_struct(png);
 	png_init_io(png, file);
 
-	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-	u32 width = draw.phisicalWidth();
-	u32 height = draw.phisicalHeight();
-	u8* pixels = KLBNEWA(u8, width * height * 4);
-	dglReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-	dglGetError();	// 読み出し後にGLのエラー状態を読み捨てる
+	u8* pixels;
+	u32 width = 0;
+	u32 height = 0;
+	readScreenPixels(&pixels, &width, &height);
 
 	png_set_IHDR(png, info, width, height, 8, PNG_COLOR_TYPE_RGBA,
 		PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
@@ -1183,6 +1181,8 @@ void CKLBOGLWrapper::screenshot(const char* path) {
 	free(rows);
 	KLBDELETEA(pixels);
 }
+
+
 
 
 SRenderState::SRenderState()
@@ -1626,7 +1626,9 @@ void CKLBOGLWrapper::resetSampler(s32 sampler) {
 }
 
 void CKLBOGLWrapper::resetSamplers() {
-	memset(samplerUnit, 0, sizeof(samplerUnit));
+	for (USampler* pUnit = samplerUnit; pUnit < &samplerUnit[8]; pUnit++) {
+		pUnit->texture = 0;
+	}
 }
 
 void CKLBOGLWrapper::assignSampler(CTextureUsage* pTextureInstance, s32 sampler) {

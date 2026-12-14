@@ -106,7 +106,7 @@ CKLBUITextInput::getClassID()
 }
 
 void
-CKLBUITextInput::onResume() const
+CKLBUITextInput::reCreateFont() const
 {
 	const char* fontName = m_pTextBox->getFontName();
 	if (fontName) {

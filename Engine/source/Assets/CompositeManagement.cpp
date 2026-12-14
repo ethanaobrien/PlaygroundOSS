@@ -46,8 +46,6 @@
 #define DB_VAR_CHECKED				(1)
 #define DB_VAL_COLOR				(3)
 
-static const u32 LAYOUT_SIZE_MODES[] = { 1, 1, 2, 2 };
-
 struct SCompositeLayoutRecord {
 	float x;
 	float y;
@@ -64,11 +62,11 @@ SCompositeLayoutRecord::clearCoordinates()
 	x = y = width = height = 0.0f;
 }
 
-SCompositeLayoutRecord g_layoutRecords[200];
-SCompositeLayoutRecord s_designRects[20];
-const char* s_designRectNames[20];
-CKLBNode* s_designRectNodes[20];
-s32 g_layoutRecordCount = 0;
+SCompositeLayoutRecord g_formatRect[200];
+SCompositeLayoutRecord g_memoryRect[20];
+const char* g_memoryName[20];
+CKLBNode* g_memoryNode[20];
+s32 g_maxUsed = 0;
 
 /*
 {
@@ -394,7 +392,7 @@ CKLBCompositeAssetPlugin::~CKLBCompositeAssetPlugin() {
 #define STANDARD_PARSER_MODE	(0)
 #define GENERIC_MODE			(1)
 
-float s_deviceScale;
+float g_ratioDP;
 
 CKLBCompositeAsset::CKLBCompositeAsset()
 :parserCtx			(NULL)
@@ -426,7 +424,7 @@ CKLBCompositeAsset::CKLBCompositeAsset()
 {
 	m_parentStack[0] = NULL;
 	m_bLowRes = CPFInterface::getInstance().client().getPhysicalScreenHeight() < 480;
-	s_deviceScale = CPFInterface::getInstance().platform().getDeviceScale();
+	g_ratioDP = CPFInterface::getInstance().platform().getDeviceScale();
 }
 
 CKLBCompositeAsset::~CKLBCompositeAsset() {
@@ -470,19 +468,19 @@ void CKLBCompositeAsset::replaceAsset(const char* name, CKLBAbstractAsset* asset
 }
 
 void
-CKLBCompositeAsset::getDesignRect(u32 index, const char*& name, CKLBNode*& node,
+CKLBCompositeAsset::getRect(u32 index, const char*& name, CKLBNode*& node,
 	float& x, float& y, float& width, float& height) const
 {
-	name   = s_designRectNames[index];
-	node   = s_designRectNodes[index];
-	x      = s_designRects[index].x;
-	y      = s_designRects[index].y;
-	width  = s_designRects[index].width;
-	height = s_designRects[index].height;
+	name   = g_memoryName[index];
+	node   = g_memoryNode[index];
+	x      = g_memoryRect[index].x;
+	y      = g_memoryRect[index].y;
+	width  = g_memoryRect[index].width;
+	height = g_memoryRect[index].height;
 }
 
 u32
-CKLBCompositeAsset::getDesignRectCount() const
+CKLBCompositeAsset::getRegisteredRectCount() const
 {
 	return m_designRectCount;
 }
@@ -502,13 +500,7 @@ CKLBCompositeAsset::STRINGENTRY::STRINGENTRY()
 CKLBCompositeAsset::STRINGENTRY::~STRINGENTRY() {
 	if (string)	{ KLBFREE(string); string = NULL; }
 
-	if (assetCache) {
-		if (assetCache->getAssetType() != ASSET_IMAGE) {
-			assetCache->decrementRefCount();
-		} else {
-			((CKLBImageAsset*)assetCache)->getTexture()->decrementRefCount();
-		}
-	}
+	decrementRefCount();
 }
 
 void CKLBCompositeAsset::STRINGENTRY::incrementRefCount() {
@@ -564,10 +556,16 @@ CKLBCompositeAsset::STRINGENTRY* CKLBCompositeAsset::registerString(const char* 
 }
 
 s32 CKLBCompositeAsset::readLayoutInt(s32 value, u32 layoutShift) {
-	s32 layoutMode = ((static_cast<u32>(value) >> 24) & 0xF) - 1;
 	u32 layoutMask = 0;
-	if (static_cast<u32>(layoutMode) < 4) {
-		layoutMask = LAYOUT_SIZE_MODES[layoutMode];
+	switch ((static_cast<u32>(value) >> 24) & 0xF) {
+	case 1:
+	case 2:
+		layoutMask = 1;
+		break;
+	case 3:
+	case 4:
+		layoutMask = 2;
+		break;
 	}
 	m_pCurrInnerDef->layoutInfo |= layoutMask << layoutShift;
 	return (value << 8) >> 8;
@@ -671,30 +669,14 @@ int CKLBCompositeAsset::readInt(long long integerVal)
 		break;
 	case WIDTH_FIELD:
 		if (m_root != m_pCurrInnerDef) {
-			s32 layoutMode = ((((u32)integerVal) >> 24) & 0xF) - 1;
-			u32 layoutMask = 0;
-			if ((u32)layoutMode < 4) {
-				layoutMask = LAYOUT_SIZE_MODES[layoutMode] << 4;
-			}
-			m_pCurrInnerDef->layoutInfo |= layoutMask;
-			s32 width = (s32)integerVal;
-			width = (width << 8) >> 8;
-			m_pCurrInnerDef->width = (float)width;
+			m_pCurrInnerDef->width = (float)readLayoutInt((s32)integerVal, 4);
 		} else {
 			m_width = (s16)integerVal;
 		}
 		break;
 	case HEIGHT_FIELD:
 		if (m_root != m_pCurrInnerDef) {
-			s32 layoutMode = ((((u32)integerVal) >> 24) & 0xF) - 1;
-			u32 layoutMask = 0;
-			if ((u32)layoutMode < 4) {
-				layoutMask = LAYOUT_SIZE_MODES[layoutMode] << 6;
-			}
-			m_pCurrInnerDef->layoutInfo |= layoutMask;
-			s32 height = (s32)integerVal;
-			height = (height << 8) >> 8;
-			m_pCurrInnerDef->height = (float)height;
+			m_pCurrInnerDef->height = (float)readLayoutInt((s32)integerVal, 6);
 		} else {
 			m_height = (s16)integerVal;
 		}
@@ -1476,6 +1458,24 @@ static const int keyWordCount[9] = {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 static u32 bin_search(const key_name_value* searchArray, const unsigned char *key, u32 start, u32 finish)
 {
 	if (start >= finish) {
@@ -1707,7 +1707,7 @@ CKLBNode* CKLBCompositeAsset::createSubTree(u32 /*priorityBase*/) {
 }
 
 void
-CKLBCompositeAsset::setFormSize(u32 width, u32 height)
+CKLBCompositeAsset::forceSize(u32 width, u32 height)
 {
 	m_formWidth  = width;
 	m_formHeight = height;
@@ -1715,21 +1715,21 @@ CKLBCompositeAsset::setFormSize(u32 width, u32 height)
 
 
 CKLBNode* CKLBCompositeAsset::createSubTree(CKLBUITask* pParentTask,u32 priorityBase) {
-	m_rectXYWH = s_designRects;
-	m_rectName = s_designRectNames;
-	m_rectNode = s_designRectNodes;
+	m_rectXYWH = g_memoryRect;
+	m_rectName = g_memoryName;
+	m_rectNode = g_memoryNode;
 	m_designRectCount = 0;
 
-	for (s32 i = 0; i < g_layoutRecordCount; i++) {
-		g_layoutRecords[i].clearCoordinates();
+	for (s32 i = 0; i < g_maxUsed; i++) {
+		g_formatRect[i].clearCoordinates();
 	}
-	g_layoutRecordCount = 0;
+	g_maxUsed = 0;
 
 	m_slotBase = 1;
 	m_slotCurrent = 0;
-	g_layoutRecords[0].isRect = true;
-	g_layoutRecords[0].width = static_cast<float>((m_formWidth != -1) ? m_formWidth : m_width);
-	g_layoutRecords[0].height = static_cast<float>((m_formHeight != -1) ? m_formHeight : m_height);
+	g_formatRect[0].isRect = true;
+	g_formatRect[0].width = static_cast<float>((m_formWidth != -1) ? m_formWidth : m_width);
+	g_formatRect[0].height = static_cast<float>((m_formHeight != -1) ? m_formHeight : m_height);
 
 	// Node have priority set into data stream.
 	if ((m_recCount == 0) && m_rootParent && m_root && createSubTreeRecursive(m_groupID, pParentTask, m_rootParent, m_root, priorityBase)) {
@@ -1760,7 +1760,7 @@ static inline u32 layoutMode(const CKLBInnerDef* def, CKLBInnerDef::LAYOUT_VALUE
 	return (def->layoutInfo >> (value * 2)) & 3;
 }
 
-float CKLBInnerDef::getLayoutValue(LAYOUT_VALUE value, float parentSize) const {
+float CKLBInnerDef::getUnitPixel(LAYOUT_VALUE value, float parentSize) const {
 	u32 mode = layoutMode(this, value);
 	float result;
 	switch (value) {
@@ -1792,7 +1792,7 @@ float CKLBInnerDef::getLayoutValue(LAYOUT_VALUE value, float parentSize) const {
 	case 0:
 		return result;
 	case 1:
-		return result * s_deviceScale;
+		return result * g_ratioDP;
 	case 2:
 		return (result * parentSize) / 100.0f;
 	default:
@@ -1811,7 +1811,7 @@ float CKLBInnerDef::getLayoutValue(LAYOUT_VALUE value, float parentSize) const {
 
 
 
-float CKLBInnerDef::getLayoutValue(LAYOUT_VALUE value) const {
+float CKLBInnerDef::getUnitPixel(LAYOUT_VALUE value) const {
 	u32 mode = layoutMode(this, value);
 	float result;
 	switch (value) {
@@ -1843,7 +1843,7 @@ float CKLBInnerDef::getLayoutValue(LAYOUT_VALUE value) const {
 	case 0:
 		return result;
 	case 1:
-		return result * s_deviceScale;
+		return result * g_ratioDP;
 	case 2:
 		klb_assertAlways("Should never enter here");
 	default:
@@ -2090,7 +2090,7 @@ s32 CKLBCompositeAsset::filterDBInt(CKLBCompositeAsset::STRINGENTRY* input, s32 
 			if (index >= 0) {
 				if (m_pSource->getFieldType(index) != IDataSource::TYPE_INT)
 					klb_assertAlways("Invalid Record Field Type.");
-				result = m_pSource->getAsInt(index);
+				result = m_pSource->getInt64(index);
 			} else {
 				klb_assertAlways("DB Field Name %s not found.", input);
 			}
@@ -2113,7 +2113,7 @@ float CKLBCompositeAsset::filterDBFloat(CKLBCompositeAsset::STRINGENTRY* input, 
 			if (index >= 0) {
 				if (m_pSource->getFieldType(index) != IDataSource::TYPE_FLOAT)
 					klb_assertAlways("Invalid Record Field Type.");
-				result = m_pSource->getAsFloat(index);
+				result = m_pSource->getFloat(index);
 			} else {
 				klb_assertAlways("DB Field Name %s not found.", input);
 			}
@@ -2135,17 +2135,17 @@ const char* CKLBCompositeAsset::filterDB(const char* input, bool* filtered) {
 		s32 index = m_pSource->getFieldIndex(input);
 		switch (m_pSource->getFieldType(index)) {
 		case IDataSource::TYPE_INT:
-			return formatLL(m_pSource->getAsInt(index));
+			return formatLL(m_pSource->getInt64(index));
 		case IDataSource::TYPE_STR:
 			{
 				u32 length;
-				const char* source = m_pSource->getAsString(index, length);
+				const char* source = m_pSource->getString(index, length);
 				return addString(source, length);
 			}
 		case IDataSource::TYPE_BOOL:
-			return formatB(m_pSource->getAsBool(index));
+			return formatB(m_pSource->getBool(index));
 		case IDataSource::TYPE_FLOAT:
-			return formatF(static_cast<float>(m_pSource->getAsBool(index)));
+			return formatF(static_cast<float>(m_pSource->getBool(index)));
 		case IDataSource::TYPE_NIL:
 		case IDataSource::TYPE_BLOB:
 			return NULL;
@@ -2274,16 +2274,21 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 		}
 	}
 
-	const u32 templatePriority = templateDef->priority;
+	u32 newPrio = priorityOffset + templateDef->priority;
+
+	klb_assert(
+		   ((((s64)priorityOffset + (s64)templateDef->priority)>>32) != 0)
+		|| ((((s64)priorityOffset + (s64)templateDef->priority)>>32) != -1), "Overflow or underflow");
+
 	resetTmpBuff();
 
-	SCompositeLayoutRecord& layout = g_layoutRecords[m_slotCurrent];
+	SCompositeLayoutRecord& layout = g_formatRect[m_slotCurrent];
 	const u16 layoutClassID = templateDef->classID;
 	if (layoutClassID == FORMAT_RECT_CLASSID) {
-		const float marginLeft   = templateDef->getLayoutValue(CKLBInnerDef::LAYOUT_CLIP_X, layout.width);
-		const float marginTop    = templateDef->getLayoutValue(CKLBInnerDef::LAYOUT_CLIP_Y, layout.height);
-		const float marginRight  = templateDef->getLayoutValue(CKLBInnerDef::LAYOUT_CLIP_WIDTH, layout.width);
-		const float marginBottom = templateDef->getLayoutValue(CKLBInnerDef::LAYOUT_CLIP_HEIGHT, layout.height);
+		const float marginLeft   = templateDef->getUnitPixel(CKLBInnerDef::LAYOUT_CLIP_X, layout.width);
+		const float marginTop    = templateDef->getUnitPixel(CKLBInnerDef::LAYOUT_CLIP_Y, layout.height);
+		const float marginRight  = templateDef->getUnitPixel(CKLBInnerDef::LAYOUT_CLIP_WIDTH, layout.width);
+		const float marginBottom = templateDef->getUnitPixel(CKLBInnerDef::LAYOUT_CLIP_HEIGHT, layout.height);
 
 		layout.width  -= marginLeft + marginRight;
 		layout.x      += marginLeft;
@@ -2315,7 +2320,7 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 
 	while (child) {
 		const bool isRect = child->classID == FORMAT_RECT_CLASSID;
-		SCompositeLayoutRecord& childLayout = g_layoutRecords[childSlot++];
+		SCompositeLayoutRecord& childLayout = g_formatRect[childSlot++];
 		childLayout.isRect = isRect;
 
 		float childWidth = 0.0f;
@@ -2326,42 +2331,40 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 			case DOCK_LEFT:
 			case DOCK_RIGHT:
 				if (layoutMode(child, CKLBInnerDef::LAYOUT_WIDTH) != 2) {
-					dockedWidth += child->getLayoutValue(CKLBInnerDef::LAYOUT_WIDTH);
+					dockedWidth += child->getUnitPixel(CKLBInnerDef::LAYOUT_WIDTH, 0.0f);
 				}
 				break;
 			case DOCK_TOP:
 			case DOCK_BOTTOM:
 				if (layoutMode(child, CKLBInnerDef::LAYOUT_HEIGHT) != 2) {
-					dockedHeight += child->getLayoutValue(CKLBInnerDef::LAYOUT_HEIGHT);
+					dockedHeight += child->getUnitPixel(CKLBInnerDef::LAYOUT_HEIGHT, 0.0f);
 				}
 				break;
 			case DOCK_NONE:
-				childWidth = child->getLayoutValue(CKLBInnerDef::LAYOUT_WIDTH, layout.width);
-				childLayout.width = childWidth;
-				childHeight = child->getLayoutValue(CKLBInnerDef::LAYOUT_HEIGHT, layout.height);
-				childLayout.height = childHeight;
+				childLayout.width = child->getUnitPixel(CKLBInnerDef::LAYOUT_WIDTH, layout.width);
+				childLayout.height = child->getUnitPixel(CKLBInnerDef::LAYOUT_HEIGHT, layout.height);
 
-				float childX = child->getLayoutValue(CKLBInnerDef::LAYOUT_X);
-				float childY = child->getLayoutValue(CKLBInnerDef::LAYOUT_Y);
+				float childX = child->getUnitPixel(CKLBInnerDef::LAYOUT_X);
+				float childY = child->getUnitPixel(CKLBInnerDef::LAYOUT_Y);
 				const float childBaseX = layout.x;
 				if (child->anchor & 1) {
-					childX = layout.width - (childX + childWidth);
+					childX = layout.width - (childX + childLayout.width);
 				}
 				childLayout.x = childBaseX + childX;
 				const float childBaseY = layout.y;
 				if (child->anchor & 2) {
-					childY = layout.height - (childY + childHeight);
+					childY = layout.height - (childY + childLayout.height);
 				}
 				childLayout.y = childBaseY + childY;
 				flowItemCount++;
-				contentWidth += childWidth;
-				contentHeight += childHeight;
+				contentWidth += childLayout.width;
+				contentHeight += childLayout.height;
 				break;
 			}
 		} else {
-			childWidth = child->getLayoutValue(CKLBInnerDef::LAYOUT_WIDTH, layout.width);
+			childWidth = child->getUnitPixel(CKLBInnerDef::LAYOUT_WIDTH, layout.width);
 			childLayout.width = childWidth;
-			childHeight = child->getLayoutValue(CKLBInnerDef::LAYOUT_HEIGHT, layout.height);
+			childHeight = child->getUnitPixel(CKLBInnerDef::LAYOUT_HEIGHT, layout.height);
 			childLayout.height = childHeight;
 			flowItemCount++;
 			contentWidth += childWidth;
@@ -2369,9 +2372,6 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 		}
 		child = child->next;
 	}
-
-
-
 
 
 
@@ -2410,8 +2410,8 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 	const float inverseFlowCount = flowItemCount ? (1.0f / flowItemCount) : 0.0f;
 	const float horizontalGap = (layout.width - contentWidth) * inverseFlowCount;
 	const float verticalGap = (layout.height - contentHeight) * inverseFlowCount;
-	float flowY = flowAlignment * verticalGap;
 	float flowX = flowAlignment * horizontalGap;
+	float flowY = flowAlignment * verticalGap;
 
 
 
@@ -2442,181 +2442,178 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 
 
 	childSlot = childSlotBase;
-	if (child) {
-		SCompositeLayoutRecord* fillLayout = NULL;
 
-		while (child) {
-			const bool isRect = child->classID == FORMAT_RECT_CLASSID;
-			SCompositeLayoutRecord& childLayout = g_layoutRecords[childSlot++];
-			bool docked = false;
+	SCompositeLayoutRecord* fillLayout = NULL;
 
-			if (isRect) {
-				docked = true;
-				switch (child->flag[2]) {
-				case DOCK_LEFT:
-				case DOCK_RIGHT:
-					childLayout.width = child->getLayoutValue(CKLBInnerDef::LAYOUT_WIDTH, availableWidth);
-					childLayout.height = runBottom - runTop;
-					childLayout.y = runTop;
-					if (child->flag[2] == DOCK_LEFT) {
-						childLayout.x = runLeft;
-						runLeft += childLayout.width;
-					} else {
-						runRight -= childLayout.width;
-						childLayout.x = runRight;
-					}
-					break;
+	while (child) {
+		const bool isRect = child->classID == FORMAT_RECT_CLASSID;
+		SCompositeLayoutRecord& childLayout = g_formatRect[childSlot++];
+		bool docked = false;
 
-				case DOCK_TOP:
-				case DOCK_BOTTOM:
-					childLayout.width = runRight - runLeft;
-					childLayout.height = child->getLayoutValue(CKLBInnerDef::LAYOUT_HEIGHT, availableHeight);
+		if (isRect) {
+			docked = true;
+			switch (child->flag[2]) {
+			case DOCK_LEFT:
+			case DOCK_RIGHT:
+				childLayout.width = child->getUnitPixel(CKLBInnerDef::LAYOUT_WIDTH, availableWidth);
+				childLayout.height = runBottom - runTop;
+				childLayout.y = runTop;
+				if (child->flag[2] == DOCK_LEFT) {
 					childLayout.x = runLeft;
-					if (child->flag[2] == DOCK_TOP) {
-						childLayout.y = runTop;
-						runTop += childLayout.height;
-					} else {
-						runBottom -= childLayout.height;
-						childLayout.y = runBottom;
-					}
-					break;
-
-				case DOCK_FILL:
-					if (fillLayout) {
-						klb_assertAlways("Multiple rect with FILL, should be only one");
-					}
-					fillLayout = &childLayout;
-					break;
-
-				case DOCK_NONE:
-					docked = false;
-					break;
-				}
-			}
-
-			if (!docked) {
-				float baseX = layout.isRect ? layout.x : 0.0f;
-				float baseY = layout.isRect ? layout.y : 0.0f;
-
-				if (child->classID == ANIMNODE_CLASSID) {
-					childLayout.x = baseX + child->getLayoutValue(CKLBInnerDef::LAYOUT_X);
-					childLayout.y = baseY + child->getLayoutValue(CKLBInnerDef::LAYOUT_Y);
-					childLayout.width = layout.width;
-					childLayout.height = layout.height;
-				} else if (child->anchor == 4) {
-					childLayout.x = layout.x;
-					childLayout.y = layout.y;
-					childLayout.width = layout.width;
-					childLayout.height = layout.height;
+					runLeft += childLayout.width;
 				} else {
-					float childX = child->getLayoutValue(CKLBInnerDef::LAYOUT_X);
-					float childY = child->getLayoutValue(CKLBInnerDef::LAYOUT_Y);
+					runRight -= childLayout.width;
+					childLayout.x = runRight;
+				}
+				break;
 
-					float lowInsetX = 0.0f;
-					float highInsetX = 0.0f;
-					if (child->anchor & 8) {
-						lowInsetX = borderX;
-						highInsetX = borderX;
-					}
-					if (child->anchor & 0x20) {
-						lowInsetX = draw.unsafeArea(0) + borderX;
-						highInsetX = draw.unsafeArea(1) + borderX;
+			case DOCK_TOP:
+			case DOCK_BOTTOM:
+				childLayout.width = runRight - runLeft;
+				childLayout.height = child->getUnitPixel(CKLBInnerDef::LAYOUT_HEIGHT, availableHeight);
+				childLayout.x = runLeft;
+				if (child->flag[2] == DOCK_TOP) {
+					childLayout.y = runTop;
+					runTop += childLayout.height;
+				} else {
+					runBottom -= childLayout.height;
+					childLayout.y = runBottom;
+				}
+				break;
+
+			case DOCK_FILL:
+				if (fillLayout) {
+					klb_assertAlways("Multiple rect with FILL, should be only one");
+				}
+				fillLayout = &childLayout;
+				break;
+
+			case DOCK_NONE:
+				docked = false;
+				break;
+			}
+		}
+
+		if (!docked) {
+			float baseX = layout.isRect ? layout.x : 0.0f;
+			float baseY = layout.isRect ? layout.y : 0.0f;
+
+			if (child->classID == ANIMNODE_CLASSID) {
+				childLayout.x = baseX + child->getUnitPixel(CKLBInnerDef::LAYOUT_X);
+				childLayout.y = baseY + child->getUnitPixel(CKLBInnerDef::LAYOUT_Y);
+				childLayout.width = layout.width;
+				childLayout.height = layout.height;
+			} else if (child->anchor == 4) {
+				childLayout.x = layout.x;
+				childLayout.y = layout.y;
+				childLayout.width = layout.width;
+				childLayout.height = layout.height;
+			} else {
+				float childX = child->getUnitPixel(CKLBInnerDef::LAYOUT_X);
+				float childY = child->getUnitPixel(CKLBInnerDef::LAYOUT_Y);
+
+				float lowInsetX = 0.0f;
+				float highInsetX = 0.0f;
+				if (child->anchor & 8) {
+					lowInsetX = borderX;
+					highInsetX = borderX;
+				}
+				if (child->anchor & 0x20) {
+					lowInsetX = draw.unsafeArea(0) + borderX;
+					highInsetX = draw.unsafeArea(1) + borderX;
+				}
+
+				float lowInsetY = 0.0f;
+				float highInsetY = 0.0f;
+				if (child->anchor & 0x10) {
+					lowInsetY = borderY;
+					highInsetY = borderY;
+				}
+				if (child->anchor & 0x40) {
+					lowInsetY = draw.unsafeArea(2) + borderY;
+					highInsetY = draw.unsafeArea(3) + borderY;
+				}
+
+				childLayout.x = (child->anchor & 1)
+					? highInsetX + (layout.width - (childX + childLayout.width))
+					: childX - lowInsetX;
+				childLayout.y = (child->anchor & 2)
+					? highInsetY + (layout.height - (childY + childLayout.height))
+					: childY - lowInsetY;
+				childLayout.x += baseX;
+				childLayout.y += baseY;
+
+				if ((layoutClassID == FORMAT_RECT_CLASSID) && templateDef->layoutDir) {
+					bool horizontalFlow = true;
+					switch (templateDef->layoutDir) {
+					case 1:
+						childLayout.x = baseX + flowX;
+						flowX += childLayout.width;
+						break;
+					case 2:
+					case 5:
+					case 6:
+						childLayout.x = baseX + flowX;
+						flowX += childLayout.width + horizontalGap;
+						break;
+					case 3:
+						childLayout.y = baseY + flowY;
+						flowY += childLayout.height;
+						horizontalFlow = false;
+						break;
+					case 4:
+					case 7:
+					case 8:
+						childLayout.y = baseY + flowY;
+						flowY += childLayout.height + verticalGap;
+						horizontalFlow = false;
+						break;
 					}
 
-					float lowInsetY = 0.0f;
-					float highInsetY = 0.0f;
-					if (child->anchor & 0x10) {
-						lowInsetY = borderY;
-						highInsetY = borderY;
-					}
-					if (child->anchor & 0x40) {
-						lowInsetY = draw.unsafeArea(2) + borderY;
-						highInsetY = draw.unsafeArea(3) + borderY;
-					}
-
-					childLayout.x = (child->anchor & 1)
-						? highInsetX + (layout.width - (childX + childLayout.width))
-						: childX - lowInsetX;
-					if (child->anchor & 2) {
-						childY = highInsetY + (layout.height - (childY + childLayout.height));
-					} else {
-						childY -= lowInsetY;
-					}
-					childLayout.x += baseX;
-					childLayout.y = baseY + childY;
-
-					if ((layoutClassID == FORMAT_RECT_CLASSID) && templateDef->layoutDir) {
-						bool horizontalFlow = true;
-						switch (templateDef->layoutDir) {
-						case 1:
-							childLayout.x = baseX + flowX;
-							flowX += childLayout.width;
-							break;
-						case 2:
-						case 5:
-						case 6:
-							childLayout.x = baseX + flowX;
-							flowX += childLayout.width + horizontalGap;
-							break;
-						case 3:
-							childLayout.y = baseY + flowY;
-							flowY += childLayout.height;
-							horizontalFlow = false;
-							break;
-						case 4:
-						case 7:
-						case 8:
-							childLayout.y = baseY + flowY;
-							flowY += childLayout.height + verticalGap;
-							horizontalFlow = false;
-							break;
+					switch (templateDef->flag[0]) {
+					case 1:
+						if (horizontalFlow) {
+							childLayout.y = layout.y + layout.height - childLayout.height;
+						} else {
+							childLayout.x = layout.x;
 						}
-
-						switch (templateDef->flag[0]) {
-						case 1:
-							if (horizontalFlow) {
-								childLayout.y = layout.y + layout.height - childLayout.height;
-							} else {
-								childLayout.x = layout.x;
-							}
-							break;
-						case 2:
-							if (horizontalFlow) {
-								childLayout.y = layout.y;
-							} else {
-								childLayout.x = layout.x + layout.width - childLayout.width;
-							}
-							break;
-						case 3:
-							if (horizontalFlow) {
-								childLayout.y = layout.y + (layout.height - childLayout.height) * 0.5f;
-							} else {
-								childLayout.x = layout.x + (layout.width - childLayout.width) * 0.5f;
-							}
-							break;
-						case 4:
-							if (horizontalFlow) {
-								childLayout.y = layout.y;
-								childLayout.height = layout.height;
-							} else {
-								childLayout.x = layout.x;
-								childLayout.width = layout.width;
-							}
-							break;
+						break;
+					case 2:
+						if (horizontalFlow) {
+							childLayout.y = layout.y;
+						} else {
+							childLayout.x = layout.x + layout.width - childLayout.width;
 						}
+						break;
+					case 3:
+						if (horizontalFlow) {
+							childLayout.y = layout.y + (layout.height - childLayout.height) * 0.5f;
+						} else {
+							childLayout.x = layout.x + (layout.width - childLayout.width) * 0.5f;
+						}
+						break;
+					case 4:
+						if (horizontalFlow) {
+							childLayout.y = layout.y;
+							childLayout.height = layout.height;
+						} else {
+							childLayout.x = layout.x;
+							childLayout.width = layout.width;
+						}
+						break;
 					}
 				}
 			}
-
-			child = child->next;
 		}
 
-		if (fillLayout) {
-			fillLayout->width = runRight - runLeft;
-			fillLayout->height = runBottom - runTop;
-			fillLayout->x = runLeft;
-			fillLayout->y = runTop;
-		}
+		child = child->next;
+	}
+
+	if (fillLayout) {
+		fillLayout->width = runRight - runLeft;
+		fillLayout->height = runBottom - runTop;
+		fillLayout->x = runLeft;
+		fillLayout->y = runTop;
 	}
 
 
@@ -2632,10 +2629,17 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 
 
 
-	const u32 newPrio = templatePriority + priorityOffset;
-	klb_assert(
-		   ((((s64)priorityOffset + (s64)templateDef->priority)>>32) != 0)
-		|| ((((s64)priorityOffset + (s64)templateDef->priority)>>32) != -1), "Overflow or underflow");
+
+
+
+
+
+
+
+
+
+
+
 
 	bool execNodeSetup = true;
 	const u16 classID = templateDef->classID;
@@ -2760,18 +2764,14 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 					CKLBImageAsset* dotImage =
 						(CKLBImageAsset*)templateDef->assets[DOT_ASSET]->assetCache;
 					SKLBRect* dotSize = dotImage->getSize();
-					s32 dotRight = dotSize->m_iRight;
-					s32 dotLeft = dotSize->m_iLeft;
-					s32 dotBottom = dotSize->m_iBottom;
-					s32 dotTop = dotSize->m_iTop;
+					s32 dotWidth = dotSize->getWidth();
+					s32 dotHeight = dotSize->getHeight();
 					const s16 dotAxis = templateDef->sx;
-					const char* dotAsset =
-						addAssetPrefix(templateDef->assets[DOT_ASSET]->string);
 
 					if (dotAxis) {
-						tsk->setDot(dotAsset, dotRight - dotLeft, 0);
+						tsk->setDot(addAssetPrefix(templateDef->assets[DOT_ASSET]->string), dotWidth, 0);
 					} else {
-						tsk->setDot(dotAsset, 0, dotBottom - dotTop);
+						tsk->setDot(addAssetPrefix(templateDef->assets[DOT_ASSET]->string), 0, dotHeight);
 					}
 				}
 
@@ -3147,12 +3147,12 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 					templateDef->flag[1]
 				);
 
+				setupTask(templateDef, tsk);
+
 				if (tsk) {
-					setupTask(templateDef, tsk);
 					pNode = tsk->getNode();
-				} else {
-					res = false;
 				}
+				res = (tsk != NULL);
 			}
 			break;
 		case BUTTON_CLASSID:
@@ -3201,7 +3201,7 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 					if (classID == BUTTON_SCALE9_CLASSID) {
 						CKLBUIScale9Btn* scale9Button =
 							static_cast<CKLBUIScale9Btn*>(pElement);
-						scale9Button->setTextAlign(templateDef->flag[0]);
+						scale9Button->setAlign(templateDef->flag[0]);
 						scale9Button->setClickLeft(0);
 						scale9Button->setClickTop(0);
 						scale9Button->setClickWidth((u32)layout.width);
@@ -3222,7 +3222,7 @@ bool CKLBCompositeAsset::createSubTreeRecursive(u16 groupID, CKLBUITask* pParent
 							? filterDB(templateDef->text->string)
 							: NULL;
 						scale9Button->setText(text);
-						scale9Button->setTextShadow(
+						scale9Button->setFX(
 							templateDef->shadowColor,
 							(s8)templateDef->shadowDX,
 							(s8)templateDef->shadowDY,

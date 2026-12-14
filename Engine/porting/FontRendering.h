@@ -47,7 +47,7 @@ struct FontObject {
 	friend struct CharCache;
 public:
 	static bool	registerFont(const char* logicalName, const char* physicalFont, bool asDefault, bool useHinting = true);
-	static bool	registerFont(const char* logicalName, const char* fallbackName);
+	static bool	bindFont(const char* logicalName, const char* fallbackName);
 	static void disableHinting();
 	static FontObject* createFont(const char* fontName, u32 size);
 	static void destroyFont(FontObject* pFont, bool force = false);
@@ -95,12 +95,12 @@ private:
 
 	static FONTALIAS	g_fonts[5];
 	static u32			g_fontInstalled;
-	static u32*			s_textCodepoints;
+	static u32*			g_fontUnicodeArrayTmp;
 	static u32*			s_textFormatting;
-	static u32			s_textCapacity;
+	static u32			g_fontUnicodeArrayTmpSize;
 	static bool			s_useHinting;
 
-	static bool ensureTextCapacity(u32 required);
+	static bool reallocUnicodeBuffer(u32 required);
 	static const char* getFileFromFontName(const char* fontName, char* tmpBuffer, FONTALIAS** fallbackFont, bool* useHinting);
 };
 

@@ -75,7 +75,7 @@ private:
 	GROUP * searchGroup(const char * group_name);
 	GROUP * createGroup(const char * group_name);
 	void    checkGroup(GROUP * pGrp);
-	void    releaseGroup(GROUP * pGrp);
+	void    deleteGroup(GROUP * pGrp);
 
 	GROUP		*	m_begin;
 };

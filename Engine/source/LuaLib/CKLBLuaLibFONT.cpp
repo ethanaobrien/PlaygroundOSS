@@ -229,7 +229,7 @@ int CKLBLuaLibFONT::luaFontBind(lua_State * L)
 		const char* fontFile = lua.getString(2);
 		CPFInterface& pfif = CPFInterface::getInstance();
 		
-		res = pfif.platform().registerFont(fontName,fontFile);
+		res = pfif.platform().bindFont(fontName,fontFile);
 	}
 
 	lua.retBool(res);
@@ -244,8 +244,13 @@ int CKLBLuaLibFONT::luaFontLoad(lua_State * L)
 	if(argc >= 2) {
 		const char* fontName = lua.getString(1);
 		const char* fontFile = lua.getString(2);
-		bool defaultFont = (argc == 3) ? lua.getBool(3) : true;
-		bool useHinting = (argc == 4) ? lua.getBool(4) : true;
+		bool defaultFont = true;
+		bool useHinting = true;
+		if(argc == 3) {
+			defaultFont = lua.getBool(3);
+		} else if(argc == 4) {
+			useHinting = lua.getBool(4);
+		}
 		IPlatformRequest& platform = CPFInterface::getInstance().platform();
 		result = platform.registerFont(fontName, fontFile, defaultFont, useHinting);
 	}

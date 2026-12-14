@@ -408,13 +408,13 @@ CKLBUIRubberBand::execute(u32 deltaT)
 	if(fabs(adx) < 1.0f && fabs(ady) < 1.0f) {
 		theta = 0.0f;
 	} else {
-		theta = (adx > ady) ? atan((double)(ady/adx)) : (M_PI / 2 - atan((double)(adx/ady)));
+		theta = (adx > ady) ? atan(ady/adx) : (M_PI / 2 - atan(adx/ady));
 	}
 	if(dx < 0) { theta = M_PI - theta; }
     if(dy < 0) { theta = -theta;       }
 
-	float sin_h = sin((double)theta);
-	float cos_h = cos((double)theta);
+	float sin_h = sin(theta);
+	float cos_h = cos(theta);
 
 	float mat[4];
 	mat[0] = cos_h;

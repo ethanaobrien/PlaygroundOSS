@@ -19,7 +19,7 @@
 
 #include "CPFInterface.h"
 
-#include "CiOSPlatform.h"
+#import "KLBPlaygroundExtension.h"
 
 extern "C" {
 void assertFunction(int line, const char* file, const char* msg,...) {
@@ -32,20 +32,9 @@ void assertFunction(int line, const char* file, const char* msg,...) {
 
     char alertBuf[4096];
     sprintf(alertBuf, "Assert l.%i in %s : %s", line, file, pszBuf);
-    NSString * alert_msg = [NSString stringWithCString:alertBuf encoding:NSUTF8StringEncoding];
+    [[KLBPlaygroundExtension sharedInstance] beforeAssertLogFunction:alertBuf];
 
 	NSLog(@"%s", alertBuf); 
-    
-    CiOSPlatform * pPlatform = CiOSPlatform::getInstance();
-    
-    UIAlertView * alert = [[UIAlertView alloc] initWithTitle:@"Assertion"
-                                                     message:alert_msg
-                                                    delegate:pPlatform->m_pViewController
-                                           cancelButtonTitle:@"abort"
-                                           otherButtonTitles: nil];
-    [alert show];
-    [alert release];
-    
 }
     
 void msgBox(char * log) {

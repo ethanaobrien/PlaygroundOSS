@@ -47,7 +47,7 @@ CKLBLuaPropTask::getClassID()
     return CLS_KLBLUAPROPTASK;
 }
 bool
-CKLBLuaPropTask::setupPropertyList(const char * name[], u32 length)
+CKLBLuaPropTask::setupPropertyList(const char * name[], size_t length)
 {
 	if (m_newScriptModel) {
 		m_arrPropV2		= (PROP_V2*)name;

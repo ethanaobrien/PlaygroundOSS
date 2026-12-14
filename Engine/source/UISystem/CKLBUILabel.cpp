@@ -227,7 +227,7 @@ CKLBUILabel::setup_node()
 		m_pLabel->setHeight(m_height);
 	}
 	m_pLabel->setMarquee(m_marqueeActive, 0, 0, 0, 0);
-	m_pLabel->setShadow(m_shadowColor, m_shadowOffsetX, m_shadowOffsetY, m_shadowBlur, m_shadowEnabled);
+	m_pLabel->setFX(m_shadowColor, m_shadowOffsetX, m_shadowOffsetY, m_shadowBlur, m_shadowEnabled);
 
 	m_pLabel->setFont   (m_size,m_font);
 	m_pLabel->setAlign  (m_align);
@@ -411,7 +411,7 @@ CKLBUILabel::commandUI(CLuaState& lua, int argc, int cmd)
 			float speed = (float)lua.getInt(5) / 1000.0f;
 			u8 mode = (u8)lua.getInt(6);
 			if(m_pLabel) {
-				m_pLabel->setMarquee(startDelay, endDelay, mode, speed);
+				m_pLabel->setMarqueeAnimParameter(startDelay, endDelay, mode, speed);
 			}
 			return 1;
 		}
@@ -470,7 +470,7 @@ CKLBUILabel::commandUI(CLuaState& lua, int argc, int cmd)
 			}
 
 			if(m_pLabel) {
-				m_pLabel->setShadow(m_shadowColor, m_shadowOffsetX, m_shadowOffsetY, m_shadowBlur, m_shadowEnabled);
+				m_pLabel->setFX(m_shadowColor, m_shadowOffsetX, m_shadowOffsetY, m_shadowBlur, m_shadowEnabled);
 			}
 			lua.retBoolean(true);
 			ret = 1;
@@ -508,7 +508,7 @@ CKLBUILabel::execute(u32 deltaT)
 	if(CHANGE_B) {
 		if(m_pLabel) {
 			m_pLabel->updateMarquee(deltaT);
-			if(m_pLabel->isMarqueeStopped()) {
+			if(m_pLabel->updateEnded()) {
 				RESET_B;
 			}
 		}

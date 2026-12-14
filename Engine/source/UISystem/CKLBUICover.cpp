@@ -53,13 +53,6 @@ CKLBLuaPropTask::PROP_V2 CKLBUICover::ms_propItems[] = {
 CKLBUICover::CKLBUICover()
 : CKLBUITask(P_MENU)
 {
-	for(s32 i = 0; i < COVER_COUNT; ++i) {
-		m_covers[i].left = 0;
-		m_covers[i].top = 0;
-		m_covers[i].right = 0;
-		m_covers[i].bottom = 0;
-		m_covers[i].available = true;
-	}
 	m_coverCount = 0;
 	m_dynSprite = NULL;
 	m_imageAsset = NULL;
@@ -72,6 +65,13 @@ CKLBUICover::CKLBUICover()
 	setNotAlwaysActive();
 	m_newScriptModel = true;
 }
+
+
+
+
+
+
+
 
 CKLBUICover::~CKLBUICover()
 {
@@ -177,10 +177,6 @@ CKLBUICover::commandUI(CLuaState& lua, int argc, int cmd)
 		}
 		{
 			s32 index = lua.getInt(3);
-			if(index < 0) {
-				lua.retBool(true);
-				return 1;
-			}
 			removeCover(index);
 		}
 		break;
@@ -270,39 +266,17 @@ CKLBUICover::clearCovers()
 	}
 }
 
-void
-CKLBUICover::setup(const char * asset, bool repeatX, bool repeatY,
-				   float scaleX, float scaleY)
-{
-	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-	s32 left = (s32)draw.toLogical((float)-draw.screenBorderX());
-	s32 top = (s32)draw.toLogical((float)-draw.screenBorderY());
-	s32 right = (s32)draw.toLogical((float)(draw.phisicalWidth() - draw.screenBorderX()));
-	s32 bottom = (s32)draw.toLogical((float)(draw.phisicalHeight() - draw.screenBorderY()));
-	m_screenLeft = left - 1;
-	m_screenTop = top - 1;
-	m_screenRight = right + 1;
-	m_screenBottom = bottom + 1;
-	m_repeatX = repeatX;
-	m_repeatY = repeatY;
-	m_scaleX = scaleX;
-	m_scaleY = scaleY;
 
-	CKLBDataHandler::releaseHandle((u16)m_assetHandle);
-	m_imageAsset = (CKLBImageAsset *)CKLBUtility::loadAsset(asset, &m_assetHandle);
-	if(!m_imageAsset) { return; }
-	m_imageLoaded = true;
-	m_imageWidth = m_imageAsset->getTexture()->m_width;
-	m_imageHeight = m_imageAsset->getTexture()->m_height;
-	m_dynSprite->setTexture(m_imageAsset->getTexture()->m_pTextureUsage);
-	m_imageAsset->getTexture()->m_pTextureUsage->setWrapping(
-		CTextureUsage::REPEAT, CTextureUsage::REPEAT);
-	if(m_order == 0) {
-		m_dynSprite->setRenderState(CKLBRenderingManager::getInstance().getNoAlphaState());
-	}
-	rebuildGeometry();
-	CKLBDrawResource::getInstance().registerSafeAreaListener(true, this);
-}
+
+
+
+
+
+
+
+
+
+
 
 s32
 CKLBUICover::findAvailableCover() const
@@ -405,18 +379,44 @@ CKLBUICover::rebuildGeometry()
 }
 
 void
+CKLBUICover::setup(const char * asset, bool repeatX, bool repeatY,
+				   float scaleX, float scaleY)
+{
+	updateScreenSize();
+	m_repeatX = repeatX;
+	m_repeatY = repeatY;
+	m_scaleX = scaleX;
+	m_scaleY = scaleY;
+
+	CKLBDataHandler::releaseHandle((u16)m_assetHandle);
+	m_imageAsset = (CKLBImageAsset *)CKLBUtility::loadAsset(asset, &m_assetHandle);
+	if(!m_imageAsset) { return; }
+	m_imageLoaded = true;
+	m_imageWidth = m_imageAsset->getTexture()->m_width;
+	m_imageHeight = m_imageAsset->getTexture()->m_height;
+	m_dynSprite->setTexture(m_imageAsset->getTexture()->m_pTextureUsage);
+	m_imageAsset->getTexture()->m_pTextureUsage->setWrapping(
+		CTextureUsage::REPEAT, CTextureUsage::REPEAT);
+	if(m_order == 0) {
+		m_dynSprite->setRenderState(CKLBRenderingManager::getInstance().getNoAlphaState());
+	}
+	rebuildGeometry();
+	CKLBDrawResource::getInstance().registerSafeAreaListener(true, this);
+}
+
+void
 CKLBUICover::updateScreenSize()
 {
 	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-	s32 left = (s32)draw.toLogical((float)-draw.screenBorderX());
-	s32 top = (s32)draw.toLogical((float)-draw.screenBorderY());
-	s32 right = (s32)draw.toLogical((float)(draw.phisicalWidth() - draw.screenBorderX()));
-	s32 bottom = (s32)draw.toLogical((float)(draw.phisicalHeight() - draw.screenBorderY()));
-	m_screenLeft = left - 1;
-	m_screenTop = top - 1;
-	m_screenRight = right + 1;
-	m_screenBottom = bottom + 1;
+	draw.convPointing(0, 0, m_screenLeft, m_screenTop);
+	draw.convPointing(draw.phisicalWidth(), draw.phisicalHeight(), m_screenRight, m_screenBottom);
+	m_screenLeft--;
+	m_screenTop--;
+	m_screenRight++;
+	m_screenBottom++;
 }
+
+
 
 void
 CKLBUICover::buildBand(s32 top, s32 bottom, s32 activeCount)
@@ -466,14 +466,14 @@ CKLBUICover::buildBand(s32 top, s32 bottom, s32 activeCount)
 	for(s32 i = 1; i < segmentCount; ++i) {
 		s32 insertLeft = left[i];
 		s32 insertRight = right[i];
-		s32 position = i;
-		while(position > 0 && left[position - 1] > insertLeft) {
-			left[position] = left[position - 1];
-			right[position] = right[position - 1];
-			--position;
+		s32 j = i - 1;
+		while(j >= 0 && left[j] > insertLeft) {
+			left[j + 1] = left[j];
+			right[j + 1] = right[j];
+			--j;
 		}
-		left[position] = insertLeft;
-		right[position] = insertRight;
+		left[j + 1] = insertLeft;
+		right[j + 1] = insertRight;
 	}
 
 	for(s32 i = 0; i < segmentCount; ++i) {
@@ -486,9 +486,9 @@ CKLBUICover::buildBand(s32 top, s32 bottom, s32 activeCount)
 void
 CKLBUICover::emitQuad(s32 left, s32 top, s32 right, s32 bottom)
 {
-	u16 * indices = m_dynSprite->getSrcIndexBuffer();
 	float * uv = m_dynSprite->getSrcUVBuffer();
 	float * xy = m_dynSprite->getSrcXYBuffer();
+	u16 * indices = m_dynSprite->getSrcIndexBuffer();
 	indices += m_usedIndexCount;
 	uv += m_usedVertexCount * 2;
 	xy += m_usedVertexCount * 2;
@@ -638,25 +638,17 @@ CKLBUICover::emitQuad(s32 left, s32 top, s32 right, s32 bottom)
 
 
 
-
-
-
 void
 CKLBUICover::execute(u32)
 {
-	klb_assert(m_imageLoaded && CKLBDrawResource::getInstance().isInSafeAreaCallback(),
-			   "SHOULD NEVER EXECUTE");
-	CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-	s32 left = (s32)draw.toLogical((float)-draw.screenBorderX());
-	s32 top = (s32)draw.toLogical((float)-draw.screenBorderY());
-	s32 right = (s32)draw.toLogical((float)(draw.phisicalWidth() - draw.screenBorderX()));
-	s32 bottom = (s32)draw.toLogical((float)(draw.phisicalHeight() - draw.screenBorderY()));
-	m_screenLeft = left - 1;
-	m_screenTop = top - 1;
-	m_screenRight = right + 1;
-	m_screenBottom = bottom + 1;
-	rebuildGeometry();
+	if(m_imageLoaded && CKLBDrawResource::getInstance().isInSafeAreaCallback()) {
+		updateScreenSize();
+		rebuildGeometry();
+	} else {
+		klb_assertAlways("SHOULD NEVER EXECUTE");
+	}
 }
+
 
 void
 CKLBUICover::dieUI()

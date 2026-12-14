@@ -1,4 +1,4 @@
-﻿/* 
+﻿/*
    Copyright 2013 KLab Inc.
 
    Licensed under the Apache License, Version 2.0 (the "License");
@@ -32,6 +32,8 @@
 #include <sys/time.h>
 #include "CiOSSysResource.h"
 #include "CKLBTouchEventUI.h"
+#include "assert_klb.h"
+#import "KLBPlaygroundExtension.h"
 
 // A class extension to declare private methods
 @interface EAGLView ()
@@ -78,8 +80,10 @@ static float _mainScreenScale = -1.0f;
 
 //The GL view is stored in the nib file. When it's unarchived it's sent -initWithCoder:
 - (id)initWithCoder:(NSCoder*)coder {
-    
+
     if ((self = [super initWithCoder:coder])) {
+        _isActive = NO;
+
         // Get the layer
         CAEAGLLayer *eaglLayer = (CAEAGLLayer *)self.layer;
 
@@ -103,24 +107,40 @@ static float _mainScreenScale = -1.0f;
             [self release];
             return nil;
         }
-        
-        self.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.0];
+
+        self.contentMode = UIViewContentModeCenter;
         self.multipleTouchEnabled = YES;
         self.userInteractionEnabled = YES;
         [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
-        [[NSNotificationCenter defaultCenter] addObserver:self
-                                                 selector:@selector(onRotation:)
-                                                     name:UIDeviceOrientationDidChangeNotification
-                                                   object:nil];    
 
         [[NSNotificationCenter defaultCenter] addObserver:self
-                                                 selector:@selector(keyboardDidShow:)
+                                                 selector:@selector(keyboardWillShow:)
                                                      name:UIKeyboardWillShowNotification
                                                    object:nil];
 
         [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(keyboardDidShow:)
+                                                     name:UIKeyboardDidShowNotification
+                                                   object:nil];
+
+        [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(keyboardDidHide:)
-                                                     name:UIKeyboardWillHideNotification 
+                                                     name:UIKeyboardDidHideNotification
+                                                   object:nil];
+
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(appWillResignActive)
+                                                     name:UIApplicationWillResignActiveNotification
+                                                   object:nil];
+
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(appDidEnterBackground)
+                                                     name:UIApplicationDidEnterBackgroundNotification
+                                                   object:nil];
+
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(appDidBecomeActive)
+                                                     name:UIApplicationDidBecomeActiveNotification
                                                    object:nil];
         self.animationInterval = 1.0 / 60.0;
         isInitiated = false;
@@ -132,95 +152,105 @@ static float _mainScreenScale = -1.0f;
         for(int i = 0; i < CKLBTouchEventUIMgr::MAX_TOUCH_POINT; i++) {
             pTouch[i] = 0;
         }
-#if ( DEBUG == 1 )
-        for(int i = 0; i < FPS_AVERAGE; i++) {
-            fpsArray[i] = timePrev;
-        }
-        fpsCnt = 0;
-#endif
 		touch_alloc_cursor = 0;
     }
     return self;
 }
 
-- (void)onRotation:(NSNotification *)notification {
-    UIDeviceOrientation orientation = [[notification object] orientation];
-    if (orientation == UIDeviceOrientationLandscapeLeft) {
-        
-    }
-    else if (orientation == UIDeviceOrientationLandscapeRight) {
-        
-    }
-    else if (orientation == UIDeviceOrientationPortrait) {
-        
-    }
-    orientation = UIDeviceOrientationLandscapeLeft;
+
+
+
+
+- (void)inputModeDidChanged {
 }
 
-- (void)drawView {    
+
+
+
+
+- (void)drawView {
+    if(!_isActive) return;
+
     [EAGLContext setCurrentContext:context];
     glBindFramebuffer(GL_FRAMEBUFFER, viewFramebuffer);
 
-//    if(bContinue) {
-        // frame の更新を呼び出す
-        {
-            struct timeval tv;
-            gettimeofday(&tv, NULL);
-            timeInt = tv.tv_sec * 1000 + tv.tv_usec / 1000;
-        }
-        int deltaT = (timePrev) ? (timeInt - timePrev) : 1 ;   // 前回フレームからの経過時間
-        timePrev = timeInt;
-
-        // glViewport(0, 0, self.frame.size.width, self.frame.size.height);
-        // プラットフォームインタフェースのreferenceを取得
-        bContinue = (Boolean)CPFInterface::getInstance().client().frameFlip(deltaT);
-    
-        // サウンドの毎フレーム処理
-        CiOSAudioManager::GetInstance().Exec();
- //   }
-    
-#if ( DEBUG == 1 )
-    fpsArray[fpsCnt] = 1000.0 / deltaT;
-    fpsCnt++;
-    if( fpsCnt >= FPS_AVERAGE )
+    // frame の更新を呼び出す
     {
-        NSTimeInterval sum = 0.0;
-        for(int i = 0; i < FPS_AVERAGE; i++) {
-            sum += fpsArray[i];
-        }
-        sum = sum / FPS_AVERAGE;
-//        NSLog(@"FPS:(%f)", sum);
-        fpsCnt = 0;
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+        timeInt = tv.tv_sec * 1000 + tv.tv_usec / 1000;
     }
-#endif
-    
+    int deltaT = (timePrev) ? (timeInt - timePrev) : 1 ;   // 前回フレームからの経過時間
+    timePrev = timeInt;
+
+    // glViewport(0, 0, self.frame.size.width, self.frame.size.height);
+    // プラットフォームインタフェースのreferenceを取得
+    bContinue = (Boolean)CPFInterface::getInstance().client().frameFlip(deltaT);
+
     glBindRenderbuffer(GL_RENDERBUFFER, viewRenderbuffer);
     [context presentRenderbuffer:GL_RENDERBUFFER];
 }
 
 
+
+
+
+// アプリ内課金が制限されている場合はその旨を表示する
+- (BOOL)alertIfPaymentRestricted {
+    BOOL canMakePayments = [SKPaymentQueue canMakePayments];
+    if(!canMakePayments) {
+        IClientRequest& client = CPFInterface::getInstance().client();
+        u32 charCount = 0;
+        char title[1000];
+        char message[1000];
+        char ok[50];
+        NSString * nsTitle = client.getString(title, sizeof(title), "ENG_IOS_PAYMENT_TITLE", &charCount, "課金制限")
+            ? [NSString stringWithString:[NSString stringWithCString:title encoding:NSUTF8StringEncoding]] : nil;
+        NSString * nsMessage = client.getString(message, sizeof(message), "ENG_IOS_PAYMENT_MSG", &charCount, "設定によりアプリ内課金が制限されています。")
+            ? [NSString stringWithString:[NSString stringWithCString:message encoding:NSUTF8StringEncoding]] : nil;
+        NSString * nsOk = client.getString(ok, sizeof(ok), "ENG_IOS_OK", &charCount, "OK")
+            ? [NSString stringWithString:[NSString stringWithCString:ok encoding:NSUTF8StringEncoding]] : nil;
+
+        UIAlertView * alert = [[UIAlertView alloc] initWithTitle:nsTitle
+                                                         message:nsMessage
+                                                        delegate:nil
+                                               cancelButtonTitle:nil
+                                               otherButtonTitles:nsOk, nil];
+        [alert show];
+        [alert release];
+    }
+    return canMakePayments;
+}
+
+
+
+
+
 - (void)layoutSubviews {
     [EAGLContext setCurrentContext:context];
-    [self destroyFramebuffer];
-    [self createFramebuffer];
-//    [self Init];    // iOS ではフレームバッファ等を作った後でなければシェーダの作成に失敗するらしい。
-    
+
     NSBundle* mainBundle;
     mainBundle = [NSBundle mainBundle];
-    
+
     if(!isInitiated) {
+        [self destroyFramebuffer];
+        [self createFramebuffer];
+//        [self Init];    // iOS ではフレームバッファ等を作った後でなければシェーダの作成に失敗するらしい。
+
         CiOSSysResource& sysRes = CiOSSysResource::getInstance();
         sysRes.requestDevID();
-        
+
         // ゲーム初期化シーケンス
         // 起動関数を呼ぶ前に、インタフェースにStrategyを登録する必要がある。
         CiOSPlatform * pPlatform = new CiOSPlatform(viewCtrl, self, [EAGLView getScaleFactor]);
         CPFInterface& pfif = CPFInterface::getInstance();
         pfif.setPlatformRequest(pPlatform);
-        
-        // サウンド関係の初期化
-        CiOSAudioManager::GetInstance().Initialize();
-    
+        pPlatform->init();
+
+        char devID[256];
+        pPlatform->getDevID(devID, sizeof(devID));
+        pPlatform->addExtMsg("DID", devID, false);
+
         // 起動関数を呼ぶ
         GameSetup();    // ゲーム起動関数。この中で CPFStrategy インスタンスの生成と登録を行う。
         pfif.client().setScreenInfo(false, backingWidth, backingHeight);
@@ -230,36 +260,44 @@ static float _mainScreenScale = -1.0f;
         // FPS設定
 //        NSTimeInterval fps = pfif.client().getFrameTime() / 1000.0f;
 //        [self setAnimationInterval:fps];
-        
+
+        [self alertIfPaymentRestricted];
+
         isInitiated = true;
         bContinue = TRUE;
+
+        [[KLBPlaygroundExtension sharedInstance] afterInitialize];
     }
     [self drawView];
 }
 
 
+
+
+
 - (BOOL)createFramebuffer {
-    
+
     glGenFramebuffers(1, &viewFramebuffer);
     glGenRenderbuffers(1, &viewRenderbuffer);
-    
+
     glBindFramebuffer(GL_FRAMEBUFFER, viewFramebuffer);
     glBindRenderbuffer(GL_RENDERBUFFER, viewRenderbuffer);
     [context renderbufferStorage:GL_RENDERBUFFER fromDrawable:(CAEAGLLayer*)self.layer];
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, viewRenderbuffer);
-    
+
     glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &backingWidth);
     glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &backingHeight);
-    
+
     if (USE_DEPTH_BUFFER) {
         glGenRenderbuffers(1, &depthRenderbuffer);
         glBindRenderbuffer(GL_RENDERBUFFER, depthRenderbuffer);
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, backingWidth, backingHeight);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthRenderbuffer);
     }
-    
+
     if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         NSLog(@"failed to make complete framebuffer object %x", glCheckFramebufferStatus(GL_FRAMEBUFFER));
+        klb_assertAlways("Failed to createFrameBuffer");
         return NO;
     }
 
@@ -268,12 +306,12 @@ static float _mainScreenScale = -1.0f;
 
 
 - (void)destroyFramebuffer {
-    
+
     glDeleteFramebuffers(1, &viewFramebuffer);
     viewFramebuffer = 0;
     glDeleteRenderbuffers(1, &viewRenderbuffer);
     viewRenderbuffer = 0;
-    
+
     if(depthRenderbuffer) {
         glDeleteRenderbuffers(1, &depthRenderbuffer);
         depthRenderbuffer = 0;
@@ -344,16 +382,18 @@ static float _mainScreenScale = -1.0f;
 		return;
 	}
 
-	UITouch * touch = pTouch[id];
+	@synchronized(self) {
+		UITouch * touch = pTouch[id];
 
-	if(!touch) return;
+		if(!touch) return;
 
-	CGPoint location = [touch locationInView:self];
+		CGPoint location = [touch locationInView:self];
 
-	CPFInterface::getInstance().client().inputPoint(id, IClientRequest::I_RELEASE,
-													location.x * [EAGLView getScaleFactor],
-													location.y * [EAGLView getScaleFactor]);
-	pTouch[id] = 0;
+		CPFInterface::getInstance().client().inputPoint(id, IClientRequest::I_RELEASE,
+														location.x * [EAGLView getScaleFactor],
+														location.y * [EAGLView getScaleFactor]);
+		pTouch[id] = 0;
+	}
 }
 
 - (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
@@ -384,7 +424,7 @@ static float _mainScreenScale = -1.0f;
 }
 
 - (void)startAnimation {
-    
+
     self.animationTimer = [NSTimer scheduledTimerWithTimeInterval:animationInterval target:self selector:@selector(drawView) userInfo:nil repeats:YES];
 }
 
@@ -401,7 +441,7 @@ static float _mainScreenScale = -1.0f;
 
 
 - (void)setAnimationInterval:(NSTimeInterval)interval {
-    
+
     animationInterval = interval;
     if (animationTimer) {
         [self stopAnimation];
@@ -411,95 +451,17 @@ static float _mainScreenScale = -1.0f;
 
 
 - (void)dealloc {
-    
+
     [self stopAnimation];
-    
-    CPFInterface::getInstance().client().finishGame(true);
-    
-    // サウンド関係の終了
-    CiOSAudioManager::GetInstance().Termination();
-    
+
+    CPFInterface::getInstance().client().finishGame(false);
+
     if ([EAGLContext currentContext] == context) {
         [EAGLContext setCurrentContext:nil];
     }
-    
-    [context release];  
+
+    [context release];
     [super dealloc];
-}
-
-// WebViewによるロードが失敗した
-- (void)webView:(UIWebView *)webView didFailLoadWithError:(NSError *)error {
-    
-    CPFInterface::getInstance().platform().logging(">>>>>>>>> [web view] didFailLoadWithError %@", error);
-    
-    // URL更新がキャンセルされた際にもエラーとなる...なのでキャンセルはエラーとせずスルーするように変更 2013.3.8
-    if( [error code] == NSURLErrorCancelled ) return;
-    
-    // 対象となるWidgetを検索する
-    CiOSWebWidget * pWidget = CiOSWebWidget::searchWidget(webView);
-    // native call の処理を記述。
-    CPFInterface::getInstance().client().controlEvent(IClientRequest::E_FAILEDLOADWEB, pWidget, 0, 0, 0, 0);
-}
-
-// WebViewによるロードが開始された
-- (void)webViewDidStartLoad:(UIWebView*)webView {
-    // 対象となるWidgetを検索する
-    CiOSWebWidget * pWidget = CiOSWebWidget::searchWidget(webView);
-    // native call の処理を記述。
-    CPFInterface::getInstance().client().controlEvent(IClientRequest::E_DIDSTARTLOADWEB, pWidget, 0, 0, 0, 0);
-    CPFInterface::getInstance().platform().logging(">>>>>>>>> [web view] webViewDidStartLoad");
-}
-
-// WebViewによるロードが終わった
-- (void)webViewDidFinishLoad:(UIWebView*)webView {
-    // 対象となるWidgetを検索する
-    CiOSWebWidget * pWidget = CiOSWebWidget::searchWidget(webView);
-    // native call の処理を記述。
-    CPFInterface::getInstance().client().controlEvent(IClientRequest::E_DIDLOADENDWEB, pWidget, 0, 0, 0, 0);
-    CPFInterface::getInstance().platform().logging(">>>>>>>>> [web view] webViewDidFinishLoad");
-}
-
-- (BOOL)webView:(UIWebView *)webView
-        shouldStartLoadWithRequest:(NSURLRequest *)request
-        navigationType:(UIWebViewNavigationType)navigationType {
-    // ページ内遷移でカスタムヘッダが削られる事があるので、
-    // 無い場合は付け足して投げ直す
-    // 出展: http://www.nomadplanet.fr/2010/09/custom-http-headers-for-every-request-made-in-uiwebviews/
-    if ([webView respondsToSelector:@selector(hasCustomHeaders:)] &&
-        ![webView hasCustomHeaders:request]) {
-        
-        [webView loadRequest:request];
-        return NO;
-    }
-
-    // 対象となるWidgetを検索する
-    CiOSWebWidget * pWidget = CiOSWebWidget::searchWidget(webView);
-    NSString * requestString = [[request URL] absoluteString];
-
-    if([requestString rangeOfString:@"native://"].location == NSNotFound) {
-        // 通常の遷移の場合
-        bool ret = (pWidget->getJump()) ? YES : NO;
-        //pWidget->setFirst(); // 初回シグナルとジャンプフラグを見てるけど初回シグナルそもそも見る必要ない？
-        if( ret==YES )
-        {
-            // linkへ飛ぶ時にloadRequestをしてやる必要がある
-            if(navigationType == UIWebViewNavigationTypeLinkClicked)
-            {
-                [webView loadRequest:request];
-            }
-        }
-        return ret;
-    }
-
-    // 要求された request String を、Widget の TmpString として記録する
-    const char * keyString = [requestString UTF8String];
-    pWidget->setTmpString(keyString + strlen("native://"));
-    
-    // native call の処理を記述。
-    CPFInterface::getInstance().client().controlEvent(IClientRequest::E_URLJUMP, pWidget, 0, 0, 0, 0);
-
-    // native call の時は遷移先が無いので NO を返す
-    return NO;
 }
 
 - (void)setTimePrev:(CFTimeInterval)value
@@ -507,7 +469,7 @@ static float _mainScreenScale = -1.0f;
     timePrev = value;
 }
 
-- (void)setViewController:(UIViewController<UIAlertViewDelegate,SKProductsRequestDelegate,SKPaymentTransactionObserver> *)viewController {
+- (void)setViewController:(UIViewController<UIAlertViewDelegate,SKProductsRequestDelegate,SKPaymentTransactionObserver,MFMailComposeViewControllerDelegate,SFSafariViewControllerDelegate> *)viewController {
     viewCtrl = viewController;
 }
 
@@ -515,7 +477,7 @@ static float _mainScreenScale = -1.0f;
     UITextField *theField = (UITextField *)sender;
     CiOSTextWidget * pWidget = CiOSTextWidget::searchWidgetField(theField);
     if(pWidget) pWidget->setTouch(true);    // TouchDown
-    
+
     UITextView *theView = (UITextView *)sender;
     pWidget = CiOSTextWidget::searchWidgetView(theView);
     if(pWidget) pWidget->setTouch(true);    // TouchDown
@@ -525,7 +487,7 @@ static float _mainScreenScale = -1.0f;
     UITextField *theField = (UITextField *)sender;
     CiOSTextWidget * pWidget = CiOSTextWidget::searchWidgetField(theField);
     if(pWidget) pWidget->setTouch(false);    // TouchUp
-    
+
     UITextView *theView = (UITextView *)sender;
     pWidget = CiOSTextWidget::searchWidgetView(theView);
     if(pWidget) pWidget->setTouch(false);    // TouchUp
@@ -561,7 +523,7 @@ static float _mainScreenScale = -1.0f;
             if(*ptr & 0x80) return NO;
         }
     }
-   
+
     return (!maxlen) || ([text length] <= maxlen);
 }
 
@@ -573,12 +535,14 @@ static float _mainScreenScale = -1.0f;
 
 // 編集終了時に呼ばれる
 - (void)textViewDidEndEditing: (UITextView*) textView {
+    [textView setNeedsDisplay];
     // pause解除
     CPFInterface::getInstance().client().pauseGame(false);
 }
 
 // テキストビューを編集する直後に呼ばれれる
 -(BOOL)textViewShouldBeginEditing:(UITextView*)textView {
+    [textView setNeedsDisplay];
     targetTextView = textView;
     return YES;
 }
@@ -619,7 +583,7 @@ static float _mainScreenScale = -1.0f;
     NSMutableString * string = [[ textView.text mutableCopy] autorelease];
     [string replaceCharactersInRange:range withString:text];
     const char * utf8string = [text UTF8String];
-    
+
     // 基本的に7bitASCIIは常に許可するが、IWidget::TXCH_UTF8が0の場合は最上位bitが1の文字が含まれていないことをチェックする
     int chartype = pWidget->getCharType();
     if(!(chartype & IWidget::TXCH_UTF8)) {
@@ -627,13 +591,13 @@ static float _mainScreenScale = -1.0f;
             if(*ptr & 0x80) return NO;
         }
     }
-    
+
     // textviewで改行コードが入力された場合はキーボードを終了
     if ([text isEqualToString:@"\n"]) {
         [textView resignFirstResponder];
         return NO;
     }
-    
+
     return (!maxlen) || ([string length] <= maxlen);
 }
 
@@ -644,9 +608,10 @@ static float _mainScreenScale = -1.0f;
     CPFInterface::getInstance().client().pauseGame(false);
 }
 
-- (void)keyboardDidShow:(NSNotification*)note {
-    // pause開始
-    CPFInterface::getInstance().client().pauseGame(true);
+- (void)keyboardWillShow:(NSNotification*)note {
+    [self clearUITouches];
+    if(!_isActive) return;
+
     keyboardFrameEnd = [[note.userInfo objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
     if(targetTextField)
     {
@@ -669,22 +634,59 @@ static float _mainScreenScale = -1.0f;
     else if(targetTextView)
     {
         // テキストビューの場合
-        CiOSTextWidget * pWidget = CiOSTextWidget::searchWidgetView(targetTextView);
         CiOSTextWidget::setAllVisible(false);
         targetTextView.hidden = NO;
-        
+
         float scale = [EAGLView getScaleFactor];
-        const char * c_fontname = pWidget->getFontName();
-        NSString * fontname = (c_fontname) ? [[NSString alloc] initWithUTF8String:c_fontname] : nil;
-        targetTextView.font = (fontname) ? [UIFont fontWithName:fontname size:32] : [UIFont systemFontOfSize:32];
-        // 本来なら回転をみるべきだが・・・キーボードって画面の半部以上占領しないはず(あくまではず)なのでちっちゃい方を画面サイズから引く
-        CGFloat min = (keyboardFrameEnd.size.width > keyboardFrameEnd.size.height) ? keyboardFrameEnd.size.height : keyboardFrameEnd.size.width;
-        targetTextView.frame = CGRectMake(0,
-                                          0,
-                                          (backingWidth / scale),
-                                          (backingHeight / scale) - min);
+        // キーボードの上にテキストビューを載せる
+        CGFloat visibleHeight = (backingHeight / scale) - MIN(keyboardFrameEnd.size.width, keyboardFrameEnd.size.height);
+        float y = visibleHeight - targetTextView.frame.size.height;
+        y = MAX(y, 0.0f);
+        float width = backingWidth;
+        CGFloat x = 0;
+        if(CPFInterface::getInstance().platform().isSafeAreaScreen()) {
+            // セーフエリアのある端末では 16:9 の範囲に収める
+            float safeWidth = backingHeight * 16.0f / 9.0f;
+            if(safeWidth < width) {
+                x = (backingWidth - safeWidth) / (scale * 2);
+                width = safeWidth;
+            }
+        }
+        targetTextView.frame = CGRectMake(x,
+                                          y,
+                                          (width / scale) - 1.0f,
+                                          targetTextView.frame.size.height);
     }
 }
 
+- (void)keyboardDidShow:(NSNotification*)note {
+    if(!_isActive) return;
+
+    if(targetTextView)
+    {
+        targetTextView.hidden = NO;
+        NSUInteger length = [targetTextView.text length];
+        [targetTextView setSelectedRange:NSMakeRange(length, 0)];
+        // pause開始
+        CPFInterface::getInstance().client().pauseGame(true);
+    }
+}
+
+- (void)appWillResignActive {
+    _isActive = NO;
+    glFinish();
+}
+
+- (void)appDidEnterBackground {
+    glFinish();
+}
+
+- (void)appDidBecomeActive {
+    _isActive = YES;
+}
+
+- (UIViewController<UIAlertViewDelegate,SKProductsRequestDelegate,SKPaymentTransactionObserver,MFMailComposeViewControllerDelegate,SFSafariViewControllerDelegate> *)getViewController {
+    return viewCtrl;
+}
 
 @end

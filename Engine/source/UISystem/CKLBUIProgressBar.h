@@ -127,7 +127,7 @@ public:
 				start = 0.0f;
 			} else if (start > 1.0f) {
 				start = 1.0f;
-			} else if (__isnanf(start)) {
+			} else if (isnan(start)) {
 				start = 0.0f;
 			}
 			m_fStart = start;
@@ -143,7 +143,7 @@ public:
 				end = 0.0f;
 			} else if (end > 1.0f) {
 				end = 1.0f;
-			} else if (__isnanf(end)) {
+			} else if (isnan(end)) {
 				end = 0.0f;
 			}
 			m_fEnd = end;
@@ -171,7 +171,7 @@ public:
 				value = 0.0f;
 			} else if (value > 1.0f) {
 				value = 1.0f;
-			} else if (__isnanf(value)) {
+			} else if (isnan(value)) {
 				value = 0.0f;
 			}
 			m_fValue = value;

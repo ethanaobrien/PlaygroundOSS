@@ -270,7 +270,7 @@ CKLBUIVirtualDoc::execute(u32 deltaT)
 	const u32 marqueeActiveFlag = 0x20;
 	if(getStatusFlag(marqueeActiveFlag) && m_pDocNode) {
 		m_pDocNode->updateMarquee(deltaT);
-		if(m_pDocNode->isMarqueeStopped()) {
+		if(m_pDocNode->updateEnded()) {
 			resetStatusFlag(marqueeActiveFlag);
 		}
 	}
@@ -384,7 +384,7 @@ CKLBUIVirtualDoc::commandUI(CLuaState& lua, int argc, int cmd)
 			int endDelay = lua.getInt(4);
 			float speed = (float)lua.getInt(5) / 1000.0f;
 			int mode = lua.getInt(6);
-			m_pDocNode->setMarquee((s16)startDelay, (s16)endDelay, (u8)mode,
+			m_pDocNode->setMarqueeAnimParameter((s16)startDelay, (s16)endDelay, (u8)mode,
 								   speed);
 		}
 		break;
@@ -399,12 +399,12 @@ CKLBUIVirtualDoc::commandUI(CLuaState& lua, int argc, int cmd)
 			int width = lua.getInt(4);
 			bool loop = lua.getBool(5);
 			int position = lua.getInt(6);
-			float marqueePosition = m_pDocNode->getMarqueeWidth();
+			float marqueePosition = m_pDocNode->getFirstLineWidth();
 			if(position != -1) {
 				marqueePosition = (float)position;
 			}
-			m_pDocNode->setMarqueeActive(active, width, loop);
-			m_pDocNode->setMarqueePos((s16)marqueePosition);
+			m_pDocNode->setWorkAsMarquee(active, width, loop);
+			m_pDocNode->setMarqueeScrollLength((s16)marqueePosition);
 			if(active) {
 				setStatusFlag(0x20);
 			} else {

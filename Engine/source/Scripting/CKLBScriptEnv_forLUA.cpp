@@ -95,7 +95,7 @@ void CKLBScriptEnv::call_onDie					(const char* funcName, CKLBObject* obj)
 	lua.callback(funcName,"W",obj);
 }
 
-void CKLBScriptEnv::call_gridTextureDie(const char* funcName, CKLBObject* object)
+void CKLBScriptEnv::call_gridOnDie(const char* funcName, CKLBObject* object)
 {
 	if (!funcName) { return; }
 	CLuaState& lua = CKLBLuaEnv::getInstance().getState();
@@ -404,7 +404,7 @@ void CKLBScriptEnv::call_eventUpdateError(const char* funcName, CKLBObjectScript
 	lua.callback(funcName, "WIII", obj, type, status, index);
 }
 
-void CKLBScriptEnv::call_eventDataTask(const char* funcName, CKLBObjectScriptable* obj, s32 eventType, s32 index)
+void CKLBScriptEnv::call_dataUpdate(const char* funcName, CKLBObjectScriptable* obj, s32 eventType, s32 index)
 {
 	if (!funcName) { return; }
 	CLuaState& lua = CKLBLuaEnv::getInstance().getState();
@@ -448,7 +448,7 @@ void CKLBScriptEnv::call_eventMdlFinish(const char* funcName, CKLBObjectScriptab
 	lua.callback(funcName, "PSSII", obj, fileName, url, (s32)success, statusCode);
 }
 
-const char* CKLBScriptEnv::call_getString(const char* funcName, const char* key)
+const char* CKLBScriptEnv::call_langString(const char* funcName, const char* key)
 {
 	const char* result = NULL;
 	if (funcName) {
@@ -486,13 +486,13 @@ void CKLBScriptEnv::call_onKLabIdResult(const char* funcName, s32 result, const 
 	// 同じストリームをJSON組み立て用に再利用する。
 	stream.str("");
 	stream.clear();
-
 	stream << "{";
-	for (size_t i = 0; i < pairs.size(); i++) {
-		size_t separator = pairs[i].find("=");
+	for (size_t i = 0, count = pairs.size(); i < count; i++) {
+		std::string& pair = pairs[i];
+		size_t separator = pair.find("=");
 		klb_assertNull(separator != std::string::npos, "Error onKLabIdResult : wrong kvp");
-		stream << "\"" << pairs[i].substr(0, separator) << "\":";
-		stream << "\"" << pairs[i].substr(separator + 1) << ((i == pairs.size() - 1) ? "\"" : "\", ");
+		stream << "\"" << pair.substr(0, separator) << "\":";
+		stream << "\"" << pair.substr(separator + 1) << ((i == count - 1) ? "\"" : "\", ");
 	}
 	stream << "}";
 
@@ -566,11 +566,11 @@ void CKLBScriptEnv::call_safeAreaChanged		(const char* funcName)
 	lua.callback(funcName,"");
 }
 
-void CKLBScriptEnv::call_eventSpineAnim(const char* funcName, s32 trackID, const char* eventName, float value)
+void CKLBScriptEnv::call_eventSpineAnim(const char* funcName, s32 trackID, float value, const char* eventName)
 {
 	if (!funcName) { return; }
 	CLuaState& lua = CKLBLuaEnv::getInstance().getState();
-	lua.callback(funcName, "INS", trackID, eventName, value);
+	lua.callback(funcName, "INS", trackID, value, eventName);
 }
 
 void CKLBScriptEnv::call_shareCallback(const char* funcName, const char* result, bool success)

@@ -58,5 +58,6 @@
 #define INTEGRITY_ADB_ENABLED_KEY "hpaGofksa\0"
 #define INTEGRITY_STOCK_OPTION_KEY "Nrfk}Ss}boTzue\240\204\0"
 #define INTEGRITY_SUSPICIOUS_ELEMENT_1 "Vuxvpcny\200\177Nblaj\200e\0"
+#define INTEGRITY_OPTION_METHOD "ke|Sttisb\0"
 
 #endif

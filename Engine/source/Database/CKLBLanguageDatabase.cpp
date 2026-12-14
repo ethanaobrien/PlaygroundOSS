@@ -144,8 +144,8 @@ const char*	CKLBLanguageDatabase::getString(const char* id) {
 	return id;
 }
 
-extern void KLBRegisterObjectName(void* object, const char* className, int flags);
-extern void KLBUnregisterObjectName(void* object, const char* className);
+extern void KLBRegisterObjectName(void* object, const char* className, long flags);
+extern void OnGlobalShutdown(void* object, const char* className);
 
 CKLBLanguageDatabase::CKLBLanguageDatabase()
 : m_db          (NULL)
@@ -170,7 +170,7 @@ bool CKLBLanguageDatabase::init() {
 }
 
 CKLBLanguageDatabase::~CKLBLanguageDatabase() {
-	KLBUnregisterObjectName(this, "CKLBLanguageDatabase");
+	OnGlobalShutdown(this, "CKLBLanguageDatabase");
 }
 
 void CKLBLanguageDatabase::callbackDictionnary(const void* /*this_*/, const void* ptrToDelete) {

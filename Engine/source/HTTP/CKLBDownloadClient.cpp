@@ -91,13 +91,9 @@ CKLBDownloadClient::initScript(CLuaState& lua)
 void
 CKLBDownloadClient::die()
 {
-	KLBDELETEA(m_callbacks[0]);
-	KLBDELETEA(m_callbacks[1]);
-	KLBDELETEA(m_callbacks[2]);
-	KLBDELETEA(m_callbacks[3]);
-	KLBDELETEA(m_callbacks[4]);
-	KLBDELETEA(m_callbacks[5]);
-	KLBDELETEA(m_callbacks[6]);
+	for (s32 i = 0; i < 7; ++i) {
+		KLBDELETEA(m_callbacks[i]);
+	}
 }
 
 void

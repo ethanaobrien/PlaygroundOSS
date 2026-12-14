@@ -40,7 +40,7 @@ private:
 public:
     // delete はできる。
     virtual ~CSockReadStream();
-    bool isUserEncrypted() { return false; }
+    bool setUserOnly() { return false; }
 
     // 指定されたIPアドレスまたはFQDNとPORTで CSockReadStream インスタンスを作り、そのポインタを返す。
     // このクラスメソッドはプラットフォーム側のために用意され、ゲーム側では IReadStream のポインタとして

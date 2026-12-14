@@ -127,8 +127,8 @@ public:
 
 	virtual void	incrementRefCount		();
 	virtual bool	decrementRefCount		();
-	virtual void	onFirstReference		() { }
-	virtual void	onLastReference			() { }
+	virtual void	onIncrementRefStart		() { }
+	virtual void	onDecrementRefEnd			() { }
 	virtual void	setDefaultImageName		(const char* /*name*/) { }
 
 	inline
@@ -443,7 +443,7 @@ private:
 	CKLBAssetManager();
 	~CKLBAssetManager();
 	void _release();
-	u8* getLoadBuffer(u32 size);
+	u8* GetManagerBuffer(u32 size);
 };
 
 #endif

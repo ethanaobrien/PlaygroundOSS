@@ -210,9 +210,9 @@ int CKLBLuaLibENG::luaQuitGame(lua_State * L)
 int CKLBLuaLibENG::luaGetGyroPolar(lua_State * L)
 {
 	CLuaState lua(L);
-	float azimuth;
-	float elevation;
-	CPFInterface::getInstance().platform().getGyroPolar(&azimuth, &elevation);
+	IPlatformRequest& pfif = CPFInterface::getInstance().platform();
+	float azimuth, elevation;
+	pfif.getGyroPolar(&azimuth, &elevation);
 	lua.retFloat(azimuth);
 	lua.retFloat(elevation);
 	return 2;

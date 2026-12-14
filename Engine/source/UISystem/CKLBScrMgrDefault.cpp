@@ -16,7 +16,7 @@
 #include "CKLBScrMgrDefault.h"
 #include "CKLBScrMgrSlide.h"
 
-static CKLBScrMgrSurfFactory factorySurf("slide");
+static CKLBScrMgrSurfFactory factory2("slide");
 static CKLBScrMgrDefaultFactory factory("default");
 
 CKLBScrMgrSurfFactory::CKLBScrMgrSurfFactory(const char * name)
@@ -97,22 +97,9 @@ CKLBScrMgrSurf::setScrollPhysicsTarget(int position)
 	m_previousDragPosition = currentPosition;
 
 	m_accumulatedPosition -= m_dragDelta;
-	m_accumulatedPosition += m_velocity;
-	m_velocity *= m_brake;
-
-	float displayPosition = m_accumulatedPosition;
-	if(m_lenLoop > 0) {
-		displayPosition = loopRound(displayPosition);
-	} else if(displayPosition < 0.0f) {
-		m_velocity = 0.0f;
-		displayPosition = 0.0f;
-	} else if(displayPosition > (float)m_maxPos) {
-		m_velocity = 0.0f;
-		displayPosition = (float)m_maxPos;
-	}
-	m_position = displayPosition;
-	m_targetPosition = displayPosition;
-	m_accumulatedPosition = displayPosition;
+	updatePosition();
+	m_targetPosition = m_position;
+	m_accumulatedPosition = m_position;
 	m_callbackPending = true;
 }
 
@@ -124,15 +111,17 @@ CKLBScrMgrSurf::updatePosition()
 
 	float position = m_accumulatedPosition;
 	if(m_lenLoop > 0) {
-		position = loopRound(position);
-	} else if(position < 0.0f) {
-		m_velocity = 0.0f;
-		position = 0.0f;
-	} else if(position > (float)m_maxPos) {
-		m_velocity = 0.0f;
-		position = (float)m_maxPos;
+		m_position = loopRound(position);
+	} else {
+		if(position < 0.0f) {
+			m_velocity = 0.0f;
+			position = 0.0f;
+		} else if(position > (float)m_maxPos) {
+			m_velocity = 0.0f;
+			position = (float)m_maxPos;
+		}
+		m_position = position;
 	}
-	m_position = position;
 }
 
 void
@@ -199,22 +188,7 @@ CKLBScrMgrSurf::execute(u32 /* deltaT */)
 		return;
 	}
 
-	m_accumulatedPosition += m_velocity;
-	m_velocity             *= m_brake;
-
-	float position = m_accumulatedPosition;
-	if(m_lenLoop > 0) {
-		position = loopRound(position);
-	} else {
-		if(position < 0.0f) {
-			m_velocity = 0.0f;
-			position = 0.0f;
-		} else if(position > (float)m_maxPos) {
-			m_velocity = 0.0f;
-			position = (float)m_maxPos;
-		}
-	}
-	m_position = position;
+	updatePosition();
 }
 
 bool
@@ -309,7 +283,7 @@ CKLBScrMgrDefault::execute(u32 /* deltaT */)
 	if(m_lenLoop) {
 		int distance = (int)fabs(m_posNow - target);
 		if(distance >= abs(m_lenLoop - distance)) {
-			if(target < m_posNow) {
+			if(m_posNow > target) {
 				target += m_lenLoop;
 			} else {
 				target -= m_lenLoop;

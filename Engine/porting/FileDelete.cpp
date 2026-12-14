@@ -14,6 +14,9 @@
    limitations under the License.
 */
 #include "FileDelete.h"
+#include <string.h>
+#include <sys/stat.h>
+#include "CUnZip.h"
 
 #define MAX_SIZE_BUFFER_QUEUE_PATH	(200000)
 #define MAX_SIZE_ENTRY_COUNT		(1000)
@@ -147,4 +150,47 @@ bool deleteFiles(const char* path) {
 	delete[] ctx.m_deleteQueue;
 	delete[] ctx.m_deleteQueueIndex;
 	return res;
+}
+
+bool
+CUnZip::IsFileExist(const char * strFilename)
+{
+	struct stat st;
+	int ret = stat(strFilename, &st);
+	return (!ret) ? true : false;
+}
+
+bool
+CUnZip::make_directory(const char * dir_name)
+{
+	// 平成24年11月27日(火)
+	// ディレクトリ下にファイル等を作成する権限がなかったため、適切な権限を付与するよう変更
+	bool ret = (!mkdir(dir_name, 0755)) ? true : false;
+	if (ret == true) {
+		CPFInterface::getInstance().platform().excludePathFromBackup(dir_name);
+	}
+	return ret;
+}
+
+bool
+KLBCreateDirectories(const char * path)
+{
+	struct stat st;
+	char * subPath = new char [ strlen(path) + 1 ];
+	for (const char * p = path; *p; p++) {
+		if (*p == '/') {
+			size_t len = p - path;
+			strncpy(subPath, path, len + 1);
+			subPath[len + 1] = 0;
+
+			if (stat(subPath, &st) != 0) {
+				if (!CUnZip::make_directory(subPath)) {
+					delete [] subPath;
+					return false;
+				}
+			}
+		}
+	}
+	delete [] subPath;
+	return true;
 }

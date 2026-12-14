@@ -94,9 +94,9 @@ private:
 	float           m_pinchMapX;
 	float           m_pinchMapY;
 	bool            m_locked;
-	const char*     m_clickCallback;
-	const char*     m_limitCallback;
-	const char*     m_focusCallback;
+	enum { CALLBACK_CLICK, CALLBACK_LIMIT, CALLBACK_FOCUS, CALLBACK_COUNT };
+	const char*     m_callbacks[CALLBACK_COUNT];
+
 	TouchPoint      m_touches[2];
 	CKLBModalStack  m_modal;
 	ClickZone       m_clickZones[100];

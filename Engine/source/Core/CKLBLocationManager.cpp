@@ -139,8 +139,8 @@ CKLBLocationManager::initScript(CLuaState& lua)
 {
 	klb_assertNull(lua.numArgs() == 3, "Invalid Arguments");
 
-	for(u32 index = 0; index < 3; ++index) {
-		m_callbacks[index] = CKLBUtility::copyString(lua.getString(index + 1));
+	for(u32 index = 0, arg = 1; index < 3; ++index, ++arg) {
+		m_callbacks[index] = CKLBUtility::copyString(lua.getString(arg));
 	}
 	return regist(NULL, P_NORMAL);
 }

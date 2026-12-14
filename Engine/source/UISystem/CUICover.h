@@ -54,6 +54,13 @@ public:
 
 private:
 	struct CoverRect {
+		CoverRect() {
+			left = 0;
+			top = 0;
+			right = 0;
+			bottom = 0;
+			available = true;
+		}
 		s32 left;
 		s32 top;
 		s32 right;

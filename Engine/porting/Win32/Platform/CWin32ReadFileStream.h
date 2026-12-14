@@ -39,7 +39,7 @@ private:
     }
 public:
     virtual ~CWin32ReadFileStream();
-	bool isUserEncrypted() { return m_decrypter.m_useNew; }
+	bool setUserOnly() { return m_decrypter.m_useNew; }
 	inline void decryptSetup(const u8* ptr) {
 		u8 hdr[4];
 		hdr[0] = 0;

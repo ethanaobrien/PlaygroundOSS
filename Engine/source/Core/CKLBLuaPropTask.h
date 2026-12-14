@@ -147,7 +147,7 @@ public:
 	// 保持すべきプロパティ領域を登録する。
 	// 内部で生成された配列領域のインデックスは、
 	// names 配列で与えられた順番と一致することが保証される。
-	bool setupPropertyList(const char * names[], u32 length = 0);
+	bool setupPropertyList(const char * names[], size_t length = 0);
 
 	// 設定済みのプロパティリストを破棄せず、
 	// 与えられたプロパティリストを追加する。

@@ -158,8 +158,8 @@ CShader*	CKLBOGLWrapper::createShader		(const char* source, SHADER_TYPE type, co
 					return pNewShader;
 				}
 			} else {
-				GLsizei length;
 				GLchar log[1000];
+				GLsizei length;
 				dglGetShaderInfoLog(shaderID, sizeof(log), &length, log);
 				klb_assert(false, "Shader Compile Error : %s.", log);
 			}
@@ -246,8 +246,8 @@ CShaderSet*	CKLBOGLWrapper::createShaderSet	(CShader* pVertexShader, CShader* pP
 
 					return pNewShaderSet;
 				} else {
-					GLsizei length;
 					GLchar log[1000];
+					GLsizei length;
 					dglGetProgramInfoLog(progID, sizeof(log), &length, log);
 					log[(sizeof(log) / sizeof(log[0])) - 1] = 0;
 					klb_assert(false, "Shader Linker Error : %s", log);

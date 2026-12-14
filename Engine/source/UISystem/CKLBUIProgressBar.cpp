@@ -484,7 +484,7 @@ CKLBUIProgressBar::execute(u32 deltaT)
 		m_animTime += deltaT;
 		while(m_animTime > m_animfreq) { m_animTime -= m_animfreq; }
 		float theta = 2.0f * M_PI * m_animTime / (float)m_animfreq;
-		float value = (sin((double)theta) + 1.0) / 2.0;
+		float value = (sin(theta) + 1.0f) / 2.0f;
 
 		u32 col = 0;
 		int shift = 0;
@@ -842,7 +842,7 @@ CKLBUIProgressBar::setImg(bool isEmpty, const char* imageName)
 				0
 			};
 			for(int j = 0; scheme[j]; j++) {
-				int len = strlen(scheme[j]);
+				size_t len = strlen(scheme[j]);
 				if(!strncmp(imgname, scheme[j], len)) {
 					imgname += len;
 					break;
@@ -925,7 +925,7 @@ CKLBUIProgressBar::setFilterVisible(bool visible)
 	if(!visible && m_pTex[m_idx_c]) {
 		float* verticesXY = m_pDynSprite->getSrcXYBuffer();
 		int filterVertex = (m_vertices - 4) * 2;
-		for(int i = 0; i < 8; i++) verticesXY[filterVertex + i] = 0.0f;
+		memset(&verticesXY[filterVertex], 0, sizeof(float) * 8);
 	}
 }
 

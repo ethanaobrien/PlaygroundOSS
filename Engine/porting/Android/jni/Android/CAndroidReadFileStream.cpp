@@ -101,9 +101,9 @@ CAndroidReadFileStream::openAssets(const char * path, const char * home, u32 all
 }
 
 bool
-CAndroidReadFileStream::isUserEncrypted()
+CAndroidReadFileStream::setUserOnly()
 {
-	return m_decrypter.isUserEncrypted();
+	return m_decrypter.isUserEncrypt();
 }
 
 

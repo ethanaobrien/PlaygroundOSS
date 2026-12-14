@@ -27,10 +27,11 @@ struct OggVorbis_File;
 /**
  * File/decryption state shared by a sound asset and its streaming decoder.
  */
-class AudioCodecSource : public CDecryptBaseClass {
+class AudioCodecSource {
 public:
 	AudioCodecSource();
 
+	CDecryptBaseClass	decryptor;
 	FILE*	sourceFile;
 	s64		sourceSize;
 	s16*		pcmSamples;
@@ -49,21 +50,21 @@ class IAudioCodecInstance {
 public:
 	virtual ~IAudioCodecInstance();
 
-	virtual bool open(AudioCodecSource* source, s32 bufferingMode) = 0;
-	virtual void close(AudioCodecSource* source) = 0;
-	virtual bool decode(s32 sampleCount, s64 sampleOffset, s16* output) = 0;
+	virtual bool initInstance(AudioCodecSource* source, s32 bufferingMode) = 0;
+	virtual void shutDownInstance(AudioCodecSource* source) = 0;
+	virtual bool readSamples(s32 sampleCount, s64 sampleOffset, s16* output) = 0;
 };
 
 class IAudioCodec {
 public:
-	static u32 getCodecCount();
-	static IAudioCodec* createCodec(u32 index);
+	static u32 getPlatformCodecCount();
+	static IAudioCodec* getPlatformCodec(u32 index);
 
 	virtual ~IAudioCodec();
 
-	virtual bool initialize() = 0;
-	virtual void shutdown() = 0;
-	virtual IAudioCodecInstance* createInstance() const = 0;
+	virtual bool init() = 0;
+	virtual void shutDown() = 0;
+	virtual IAudioCodecInstance* getInstance() const = 0;
 	virtual const char* getExtension() const = 0;
 };
 
@@ -72,16 +73,16 @@ public:
 	OGGVorbisCodecInstance();
 	virtual ~OGGVorbisCodecInstance();
 
-	virtual bool open(AudioCodecSource* source, s32 bufferingMode);
-	virtual void close(AudioCodecSource* source);
-	virtual bool decode(s32 sampleCount, s64 sampleOffset, s16* output);
+	virtual bool initInstance(AudioCodecSource* source, s32 bufferingMode);
+	virtual void shutDownInstance(AudioCodecSource* source);
+	virtual bool readSamples(s32 sampleCount, s64 sampleOffset, s16* output);
 
 private:
-	static size_t readCallback(void* buffer, size_t size, size_t count,
+	static size_t read_func(void* buffer, size_t size, size_t count,
 						   void* dataSource);
-	static int seekCallback(void* dataSource, s64 offset, int origin);
-	static int closeCallback(void* dataSource);
-	static long tellCallback(void* dataSource);
+	static int seek_func(void* dataSource, s64 offset, int origin);
+	static int close_func(void* dataSource);
+	static long tell_func(void* dataSource);
 
 	OggVorbis_File*	m_file;
 	size_t			m_position;
@@ -92,10 +93,73 @@ class OGGVorbisCodec : IAudioCodec {
 public:
 	virtual ~OGGVorbisCodec();
 
-	virtual bool initialize();
-	virtual void shutdown();
-	virtual IAudioCodecInstance* createInstance() const;
+	virtual bool init();
+	virtual void shutDown();
+	virtual IAudioCodecInstance* getInstance() const;
 	virtual const char* getExtension() const;
 };
+
+#if defined(__APPLE__)
+#include <AudioToolbox/AudioToolbox.h>
+
+/**
+ * MP3 through Extended Audio File Services: the whole (decrypted) file is
+ * kept in memory and read by the AudioFile callbacks.
+ */
+class MP3IOSCodecInstance : IAudioCodecInstance {
+public:
+	MP3IOSCodecInstance();
+	virtual ~MP3IOSCodecInstance();
+
+	virtual bool initInstance(AudioCodecSource* source, s32 bufferingMode);
+	virtual void shutDownInstance(AudioCodecSource* source);
+	virtual bool readSamples(s32 sampleCount, s64 sampleOffset, s16* output);
+
+private:
+	void release() {
+		if (m_source->sourceFile) {
+			fclose(m_source->sourceFile);
+			m_source->sourceFile = NULL;
+		}
+		if (m_data) {
+			delete[] m_data;
+			m_data = NULL;
+		}
+		if (m_audioFileOpened) {
+			AudioFileClose(m_audioFile);
+			m_audioFileOpened = false;
+		}
+		if (m_extAudioFileOpened) {
+			ExtAudioFileDispose(m_extAudioFile);
+			m_extAudioFileOpened = false;
+		}
+	}
+
+	static OSStatus readProc(void* clientData, SInt64 position, UInt32 requestCount,
+							 void* buffer, UInt32* actualCount);
+	static SInt64 getSizeProc(void* clientData);
+
+	AudioCodecSource*			m_source;
+	AudioFileID					m_audioFile;
+	ExtAudioFileRef				m_extAudioFile;
+	volatile s32				m_decodeCountdown;
+	bool						m_audioFileOpened;
+	bool						m_extAudioFileOpened;
+	u8*							m_data;
+	u32							m_dataSize;
+	AudioStreamBasicDescription	m_fileFormat;
+	AudioStreamBasicDescription	m_clientFormat;
+};
+
+class MP3IOSCodec : IAudioCodec {
+public:
+	virtual ~MP3IOSCodec();
+
+	virtual bool init();
+	virtual void shutDown();
+	virtual IAudioCodecInstance* getInstance() const;
+	virtual const char* getExtension() const;
+};
+#endif
 
 #endif

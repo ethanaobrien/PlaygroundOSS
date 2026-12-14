@@ -19,8 +19,8 @@
 #include "CKLBUtility.h"
 #include "CKLBLuaEnv.h"
 
-extern void KLBUnregisterObjectName(void* object, const char* className);
-extern void KLBRegisterObjectName(void* object, const char* className, int flags);
+extern void OnGlobalShutdown(void* object, const char* className);
+extern void KLBRegisterObjectName(void* object, const char* className, long flags);
 
 #define CAPTION_X	32
 #define VALUE_X		300
@@ -303,7 +303,7 @@ CKLBDebugResource::CKLBDebugResource() : m_begin(NULL), m_end(NULL), m_pNode(NUL
 
 CKLBDebugResource::~CKLBDebugResource()
 {
-	KLBUnregisterObjectName(this, "CKLBDebugResource");
+	OnGlobalShutdown(this, "CKLBDebugResource");
 	release();
 }
 

@@ -57,12 +57,12 @@ public:
 	inline void setRecordID(s64 recordID) {
 		m_recordID = recordID;
 	}
-	void setFormSize(u32 width, u32 height);
+	void forceSize(u32 width, u32 height);
 	inline void setDirectComposite(bool directComposite) {
 		m_bDirectComposite = directComposite;
 	}
-	u32 getDesignRectCount() const;
-	void getDesignRect(u32 index, const char*& name, CKLBNode*& node,
+	u32 getRegisteredRectCount() const;
+	void getRect(u32 index, const char*& name, CKLBNode*& node,
 		float& x, float& y, float& width, float& height) const;
 
 	void* parserCtx;
@@ -366,8 +366,8 @@ public:
 	static void  operator delete	(void *p);
 
 	CKLBAnimInfo*	findAnimation(const char* animName);
-	float			getLayoutValue(LAYOUT_VALUE value, float parentSize) const;
-	float			getLayoutValue(LAYOUT_VALUE value) const;
+	float			getUnitPixel(LAYOUT_VALUE value, float parentSize) const;
+	float			getUnitPixel(LAYOUT_VALUE value) const;
 
 	struct Position2D {
 		float coordinate[2];

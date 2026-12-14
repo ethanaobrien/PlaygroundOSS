@@ -59,10 +59,10 @@ private:
 public:
 	static CKLBUIForm* create(CKLBUITask* parent, CKLBNode* pNode, u32 order, float x, float y, bool bAssetFile, const char* asset, bool bExclusive, bool modal, bool urgent,
 		u32 formWidth = (u32)-1, u32 formHeight = (u32)-1, CKLBDataTask* dataTask = NULL);
-	static void setDataTask(CKLBDataTask* dataTask);
-	static CKLBDataTask* getDataTask();
+	static void SetGlobalDataFormLink(CKLBDataTask* dataTask);
+	static CKLBDataTask* GetGlobalDataFormLink();
 	bool initUI  (CLuaState& lua);
-	bool initUISecondary(CLuaState& lua);
+	bool initUI2(CLuaState& lua);
 	int commandUI(CLuaState& lua, int argc, int cmd);
 
 	void execute(u32 deltaT);
@@ -125,11 +125,11 @@ protected:
 	u32			m_order;
 	const char* m_asset;
 	BaseRealDataProducer* m_dataSource;
-	DataSourceSubscription m_dataSourceSubscription;
+	IDataConsumer m_dataSourceSubscription;
 	bool		m_bAssetFile;
 	bool		m_bExclusive;
 private:
-	bool         initUI             (CLuaState& lua, int argumentOffset);
+	bool         initUI_internal    (CLuaState& lua, int argumentOffset);
 	void         setGlobalVolume_r  (CKLBNode* pNode, float volume);
 	bool         setFormEnable      (bool bEnable);
 	virtual void setVisible         (bool visible);

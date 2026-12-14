@@ -51,7 +51,7 @@ protected:
 	virtual ~CKLBUITask();
 public:
 	bool initScript		(CLuaState& lua);
-	bool initScriptSecondary(CLuaState& lua);
+	bool initScript2(CLuaState& lua);
 	void die			();
 	int  commandScript	(CLuaState& lua);
 	virtual TASKTYPE getTaskType();
@@ -170,7 +170,7 @@ protected:
 	}
 	inline void  set_phase	(TASK_PHASE phase = P_NORMAL) { m_phase = phase; }
 	virtual bool initUI		(CLuaState& lua) = 0;
-	virtual bool initUISecondary(CLuaState& /*lua*/) { return true; }
+	virtual bool initUI2(CLuaState& /*lua*/) { return true; }
 	virtual int  commandUI	(CLuaState& lua, int argc, int cmd);
 	virtual void execute	(u32 deltaT) = 0;
 	virtual void dieUI		() = 0;

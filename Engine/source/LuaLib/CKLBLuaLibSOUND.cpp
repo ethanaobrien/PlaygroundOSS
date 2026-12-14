@@ -203,10 +203,7 @@ CKLBLuaLibSOUND::luaGetLength(lua_State * L)
 	}
 	IPlatformRequest& pForm = CPFInterface::getInstance().platform();
     
-	SOUND * pSnd = NULL;
-	if(!lua.isNil(1)) {
-		pSnd = (SOUND *)lua.getPointer(1);
-	}
+	SOUND * pSnd = lua.isNil(1) ? NULL : (SOUND *)lua.getPointer(1);
 
 	s32 length = -1;
 	if(checkSoundExist(pSnd)) {
@@ -271,10 +268,7 @@ CKLBLuaLibSOUND::luaSoundClose(lua_State * L)
 	if(argc < 1) return 0;
 
 	for(int i = 1; i <= argc; i++) {
-		SOUND * pSnd = NULL;
-		if(!lua.isNil(i)) {
-			pSnd = (SOUND *)lua.getPointer(i);
-		}
+		SOUND * pSnd = lua.isNil(i) ? NULL : (SOUND *)lua.getPointer(i);
 		removeSound(pSnd);
 		lua.retNil();
 	}
@@ -562,10 +556,7 @@ CKLBLuaLibSOUND::luaSoundTell(lua_State * L)
         return 1;
     }
     IPlatformRequest& pForm = CPFInterface::getInstance().platform();
-    SOUND * pSnd = NULL;
-    if(!lua.isNil(1)) {
-        pSnd = (SOUND *)lua.getPointer(1);
-    }
+    SOUND * pSnd = lua.isNil(1) ? NULL : (SOUND *)lua.getPointer(1);
     s32 millisec = 0;
     if(checkSoundExist(pSnd)) millisec = pForm.tellAudio(pSnd->hSND);
 	lua.retInt(millisec);
@@ -587,10 +578,7 @@ CKLBLuaLibSOUND::luaSoundState(lua_State * L)
         return 1;
     }
     IPlatformRequest& pForm = CPFInterface::getInstance().platform();
-    SOUND * pSnd = NULL;
-    if(!lua.isNil(1)) {
-        pSnd = (SOUND *)lua.getPointer(1);
-    }
+    SOUND * pSnd = lua.isNil(1) ? NULL : (SOUND *)lua.getPointer(1);
     s32 state = 0;
     if( checkSoundExist(pSnd) ) {
         // ハンドルが見つかったのでステータスを返す
@@ -717,7 +705,7 @@ CKLBLuaLibSOUND::luaSoundKeepSessions(lua_State * L)
 	}
 	s32 sessionCount = (argc > 1) ? lua.getInt(2) : 1;
 	if(checkSoundExist(pSnd)) {
-		pForm.keepAudioSessions(pSnd->hSND, sessionCount);
+		pForm.setKeepSessions(pSnd->hSND, sessionCount);
 	}
 	lua.retBoolean(true);
 	return 1;

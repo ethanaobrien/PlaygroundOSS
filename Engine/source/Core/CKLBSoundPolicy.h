@@ -52,9 +52,9 @@ private:
 	bool init(CKLBTask* pParentTask, const char* policyPath);
 	bool loadPolicy(const char* policyPath);
 	void releasePolicyText();
-	void sortPolicyOffsets();
-	void sortPolicyOffsets(s32 first, s32 last);
-	s32 searchPolicy(const char* key, size_t length, s32 first, s32 last) const;
+	void sortRecords();
+	void sortRecords(s32 first, s32 last);
+	s32 findPolicy(const char* key, size_t length, s32 first, s32 last) const;
 	s32 findPolicy(const char* soundPath) const;
 	static s32 parsePolicyField(const char* policy, s32 field);
 

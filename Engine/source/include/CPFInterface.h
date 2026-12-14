@@ -41,7 +41,7 @@
 #include "OSWidget.h"
 #include "ITmpFile.h"
 #include "KLBAudioSystem.h"
-#include <list>
+
 
 
 struct STextInfo {
@@ -49,7 +49,6 @@ struct STextInfo {
 	: characterEndX26_6(NULL)
 	, characterEndByteOffsets(NULL)
 	, characterCount(0)
-	, parseInlineFormatting(false)
 	{}
 
 	s32*  characterEndX26_6;       // cumulative pen X after each character
@@ -319,7 +318,7 @@ public:
 class IPlatformRequest
 {
 public:
-	typedef std::list<const char*> ExtensionEventArgs;
+
 	IPlatformRequest();
 	virtual ~IPlatformRequest();
 
@@ -413,7 +412,7 @@ public:
 	virtual bool getSMode() = 0;
 	virtual void getDateTimeNow(char* buffer, int bufferSize) = 0;
 	virtual double getUNIXTimeNow() = 0;
-	virtual void requestExtensionEvent(const char* eventName, ExtensionEventArgs* arguments) = 0;
+	virtual void requestExtensionEvent(const char* eventName, void* arguments) = 0;
 	virtual void savePng2Album(const char* path) = 0;
 	virtual void setIdleTimerActivity(bool active) = 0;
 
@@ -569,7 +568,7 @@ public:
 	    virtual void * getFontSystem() = 0;
 	    
 	    //! フォントオブジェクト破棄
-	    virtual void deleteFontSystem(void * pFont);
+	    virtual void deleteFontSystem(void * /*pFont*/) {}
 	    virtual void * getFont(int size, const char * fontName = 0) = 0;
 	    virtual void deleteFont(void * pFont) = 0;
 
@@ -590,10 +589,15 @@ public:
 	//! eglGetProcAddress() 相当の処理を行う
 	virtual void * getGLExtension(const char * ext) = 0;
 	virtual const char* getShaderExtension(int shaderType) = 0;
-	virtual bool isSafeAreaScreen();
-	virtual bool setFrameRate(int frameRate);
-	virtual int getMaxFrameRate();
-	virtual void getSafeAreaInset(float* insets);
+	virtual bool isSafeAreaScreen() { return false; }
+	virtual bool setFrameRate(int /*frameRate*/) { return false; }
+	virtual int getMaxFrameRate() { return 60; }
+	virtual void getSafeAreaInset(float* insets) {
+		insets[0] = 0.0f;
+		insets[1] = 0.0f;
+		insets[2] = 0.0f;
+		insets[3] = 0.0f;
+	}
 
 	//! OS機能によるコントロール配置
 	/*!
@@ -667,7 +671,7 @@ public:
 
 	virtual int		genUserID		(char * retBuf, int maxlen) = 0;
 	virtual int		genUserPW		(const char * salt, char * retBuf, int maxlen) = 0;
-	virtual void registerScriptSource(const char* source, int sourceSize, const char* sourceName);
+	virtual void registerScriptSource(const char* /*source*/, int /*sourceSize*/, const char* /*sourceName*/) {}
 
 	//! ストア機能
 	//! トランザクション監視開始
@@ -684,31 +688,31 @@ public:
 	                             unsigned char* signature, int signatureLength) = 0;
 	virtual int publicKeyEncrypt(unsigned char* input, int inputLength,
 	                             unsigned char* output, int outputLength) = 0;
-	virtual bool randomBytes(unsigned char* output, int length) = 0;
+	virtual bool getRandomBytes(unsigned char* output, int length) = 0;
 	virtual int encryptAES128CBC(unsigned char* output, int outputLength,
 	                            const char* input, int inputLength,
 	                            const char* key, int keyLength) = 0;
 	virtual int decryptAES128CBC(unsigned char* output, int outputLength,
 	                            const char* input, int inputLength,
 	                            const char* key, int keyLength) = 0;
-	virtual bool initNetwork() = 0;
-	virtual void shutdownNetwork() = 0;
-	virtual CurlObjectInternal* createNetworkOperation() = 0;
-	virtual void resetNetworkOperation(CurlObjectInternal* operation) = 0;
-	virtual void cleanupNetworkOperation(CurlObjectInternal* operation) = 0;
-	virtual int performNetworkOperation(CurlObjectInternal* operation) = 0;
+	virtual bool globalInitHttpObject() = 0;
+	virtual void globalCleanupHttpObject() = 0;
+	virtual CurlObjectInternal* initHttpObject() = 0;
+	virtual void resetHttpObject(CurlObjectInternal* operation) = 0;
+	virtual void cleanupHttpObject(CurlObjectInternal* operation) = 0;
+	virtual int performHttpObject(CurlObjectInternal* operation) = 0;
 	virtual void freeNetworkFormHeaders(CurlObjectInternal* operation) = 0;
 	virtual void destroyNetworkOperation(CurlObjectInternal* operation) = 0;
-	virtual void appendNetworkHeader(CurlObjectInternal* operation, const char* header) = 0;
-	virtual void setNetworkPostFields(CurlObjectInternal* operation) = 0;
-	virtual void setNetworkPostData(CurlObjectInternal* operation, long contentLength, const void* data) = 0;
-	virtual void addNetworkFormData(CurlObjectInternal* operation, const char* name,
+	virtual void addHeaderHttpObject(CurlObjectInternal* operation, const char* header) = 0;
+	virtual void setMethodPostHttpObject(CurlObjectInternal* operation) = 0;
+	virtual void setPostFieldsHttpObject(CurlObjectInternal* operation, long contentLength, const void* data) = 0;
+	virtual void formaddHttpObject(CurlObjectInternal* operation, const char* name,
 	                                long contentLength, const void* data) = 0;
-	virtual void setupNetworkConnection(CurlObjectInternal* operation, const char* url,
+	virtual void setParamHttpObject(CurlObjectInternal* operation, const char* url,
 	                                    const char* proxy, void* callbackContext,
 	                                    void* progressCallback, void* headerCallback,
 	                                    void* writeCallback) = 0;
-	virtual long getNetworkHttpCode(CurlObjectInternal* operation) = 0;
+	virtual long getStatusHttpObject(CurlObjectInternal* operation) = 0;
 	virtual IMovieInterface* createMoviePlayer(const char* url, int width, int height) = 0;
 	virtual void destroyMoviePlayer(IMovieInterface* player) = 0;
 	virtual void startAlertDialog(const char* title, const char* message) = 0;
@@ -748,10 +752,10 @@ public:
 	void setAudioMultiProcessType(s32 processType);
 	void setPauseOnInterruption(bool pauseOnInterruption);
 	void setAudioLoop(void* handle, s32 start, s32 end);
-	void keepAudioSessions(void* handle, s32 count);
+	void setKeepSessions(void* handle, s32 count);
 	KLBAudioCommand* popAudioCommand();
 
-	bool registerFont(const char* logicalName, const char* fallbackName);
+	bool bindFont(const char* logicalName, const char* fallbackName);
 	bool registerFont(const char* logicalName, const char* physFile,
 					  bool defaultFont, bool useHinting = true);
 	bool renderText(const char* utf8String, void* font, u32 color,

@@ -117,7 +117,7 @@ CKLBScrMgrPage::getBarPosition()
 void
 CKLBScrMgrPage::execute(u32 /* deltaT */)
 {
-	if((int)(abs(m_posTarget)) == (int)((double)abs(m_posNow) + 0.05f)) {
+	if((int)(fabs(m_posTarget)) == (int)(fabs(m_posNow) + 0.05f)) {
 		m_posNow = m_posTarget;
 		m_mvDir  = 0;
 		m_speed  = 0.0f;
@@ -126,8 +126,7 @@ CKLBScrMgrPage::execute(u32 /* deltaT */)
 		return;
 	}
 	float target = m_posTarget;
-	const int mvDir = m_mvDir;
-	if(target > m_posNow && mvDir < 0) { target -= m_lenLoop; }
+    if(m_mvDir < 0 && target > m_posNow) { target -= m_lenLoop; }
 	if(m_mvDir > 0 && target < m_posNow) { target += m_lenLoop; }
 	float left = target - m_posNow;
 

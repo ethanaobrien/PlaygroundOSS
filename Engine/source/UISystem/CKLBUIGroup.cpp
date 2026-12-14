@@ -188,8 +188,9 @@ CKLBUIGroup::commandUI(CLuaState& lua, int argc, int cmd)
 	case UI_GROUP_IS_ANIM:
 		{
 			bool result = false;
-			if(argc >= 3 && (argc == 2 || argc == 3) && !lua.isNil(3)) {
-				const char * name = lua.getString(3);
+			if(argc >= 2 && argc <= 3) {
+				const char * name = NULL;
+				if(argc >= 3 && !lua.isNil(3)) name = lua.getString(3);
 				result = isAnim(name);
 			}
 			lua.retBoolean(result);

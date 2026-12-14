@@ -143,12 +143,12 @@ int CKLBLuaLibGL::luaGLGetCoordinate(lua_State * L)
 	}
 
 	if(name) {
-		CKLBNode* node = CKLBDrawResource::getInstance().getRoot()->search(name);
+		CKLBNode* root = CKLBDrawResource::getInstance().getRoot();
+		CKLBNode* node = root->search(name);
 		if(node) {
-			node->getWorldPosition(x, y, &worldX, &worldY);
+			node->getAbsolutePosition(x, y, &worldX, &worldY);
 		}
 	}
-
 	lua.retFloat(worldX);
 	lua.retFloat(worldY);
 	return 2;
@@ -402,10 +402,9 @@ CKLBLuaLibGL::luaGLCreateShader(lua_State * L)
 		return 1;
 	}
 
-	const char* name = lua.getString(1);
-	const char* vertexShaderCode = lua.isNil(2) ? NULL : lua.getString(2);
-	const char* pixelShaderCode = lua.isNil(3) ? NULL : lua.getString(3);
-	u16 shader = createShader(name, vertexShaderCode, pixelShaderCode);
+	u16 shader = createShader(lua.getString(1),
+							  lua.isNil(2) ? NULL : lua.getString(2),
+							  lua.isNil(3) ? NULL : lua.getString(3));
 	lua.retBoolean(shader != 0xFFFF);
 	return 1;
 }
@@ -444,7 +443,8 @@ CKLBLuaLibGL::luaGLRegisterSafeAreaChangeCallback(lua_State * L)
 	bool result = false;
 	if(lua.numArgs() > 0) {
 		const char* callback = lua.isString(1) ? lua.getString(1) : NULL;
-		CKLBDrawResource::getInstance().registerSafeAreaChangeCallback(callback);
+		CKLBDrawResource& res = CKLBDrawResource::getInstance();
+		res.registerSafeAreaChangeCallback(callback);
 		result = true;
 	}
 	lua.retBoolean(result);
@@ -459,7 +459,8 @@ CKLBLuaLibGL::luaGLGetUnsafeAreaSize(lua_State * L)
 		int edge = lua.getInt(1);
 		if((u32)edge < 4) {
 			CKLBDrawResource& draw = CKLBDrawResource::getInstance();
-			lua.retFloat(draw.unsafeArea(edge));
+			float size = draw.unsafeArea(edge);
+			lua.retFloat(size);
 			return 1;
 		}
 	}
@@ -481,8 +482,8 @@ CKLBLuaLibGL::luaGLBGBorder(lua_State * L)
 		return 1;
 	}
 
-	u32 order = lua.getInt(2);
-	CKLBUICover* cover = CKLBUICover::create(parent, NULL, order, 0xFFFFFFFF);
+
+	CKLBUICover* cover = CKLBUICover::create(parent, NULL, lua.getInt(2), 0xFFFFFFFF);
 	if(!cover) {
 		lua.retBoolean(false);
 		return 1;
@@ -516,9 +517,9 @@ CKLBLuaLibGL::luaGLSetState(lua_State * L)
 		lua.retBoolean(false);
 		return 1;
 	}
-
 	CKLBRenderingManager& rendering = CKLBRenderingManager::getInstance();
-	rendering.selectDefaultSpriteState(lua.getInt(1));
+	int state = lua.getInt(1);
+	rendering.selectDefaultSpriteState(state);
 	lua.retBoolean(true);
 	return 1;
 }
@@ -533,8 +534,7 @@ CKLBLuaLibGL::luaGLSetFrameRate(lua_State * L)
 	}
 
 	int frameRate = lua.getInt(1);
-	bool result = CPFInterface::getInstance().platform().setFrameRate(frameRate);
-	lua.retBoolean(result);
+	lua.retBoolean(CPFInterface::getInstance().platform().setFrameRate(frameRate));
 	return 1;
 }
 
@@ -601,12 +601,8 @@ CKLBLuaLibGL::GLFreeScreenAsset(const char* name)
  *
  * Custom pixel code is required by the Lua wrapper. Vertex code is optional:
  * omitting it selects the engine's standard colored-texture vertex program.
- * The default is resolved here so native and Lua callers share one rule.
- * The default source is kept as a literal here rather than shared with the
- * renderer, so the custom path does not depend on its built-in tables.
- *
- * Built-in definitions follow the same lifetime and handle rules as custom
- * definitions even though their source programs are owned by the renderer.
+ * The default is resolved here, as a literal rather than the renderer's
+ * built-in tables, so native and Lua callers share one rule.
  */
 u16
 CKLBLuaLibGL::createShader(const char* name, const char* vertexShaderCode, const char* pixelShaderCode)
@@ -624,46 +620,47 @@ CKLBLuaLibGL::createShader(const char* name, const char* vertexShaderCode, const
 	else if(!strcmp("grading", name))		{ shaderType = 0x8005; }
 	else									{ shaderType = 0; }
 
-	switch(shaderType) {
-	case 0x8003:
-		rendering.stackParameter("power", VEC1F, LOWP, true);
-		break;
-	case 0x8006:
-		rendering.stackParameter("power", VEC1F, MEDP, true);
-		rendering.stackParameter("power", VEC1F, MEDP, false);
-		break;
-	case 0x8002:
-		rendering.stackParameter("power", VEC1F, LOWP, true);
-		rendering.stackParameter("colorize", VEC3, LOWP, true);
-		break;
-	case 0x8001:
-		rendering.stackParameter("colorize", VEC4, LOWP, true);
-		break;
-	case 0x8005:
-		rendering.stackParameter("table", TEX2D, LOWP, true);
-		break;
-	default:
-		if(!vertexShaderCode) {
-			vertexShaderCode =
-				"uniform mat4 Projection;\n"
-				"attribute highp vec2 pos_attr;\n"
-				"attribute mediump vec2 uv_attr;\n"
-				"attribute lowp vec4 col_attr;\n"
-				"varying lowp vec4 col_var;\n"
-				"varying mediump vec2 uv_var;\n"
-				"void main()\n"
-				"{\n"
-				"    gl_Position = Projection * vec4(pos_attr, 0.0, 1.0);\n"
-				"    col_var = col_attr;\n"
-				"	 uv_var  = uv_attr;\n"
-				"}";
+	if(shaderType) {
+		switch(shaderType) {
+		case 0x8003:
+			rendering.stackParameter("power", VEC1F, LOWP, true);
+			break;
+		case 0x8006:
+			rendering.stackParameter("power", VEC1F, MEDP, true);
+			rendering.stackParameter("power", VEC1F, MEDP, false);
+			break;
+		case 0x8002:
+			rendering.stackParameter("power", VEC1F, LOWP, true);
+			rendering.stackParameter("colorize", VEC3, LOWP, true);
+			break;
+		case 0x8001:
+			rendering.stackParameter("colorize", VEC4, LOWP, true);
+			break;
+		case 0x8005:
+			rendering.stackParameter("table", TEX2D, LOWP, true);
+			break;
 		}
-		u16 shader = rendering.getShaderDefinition(name);
-		klb_assert(shader == 0xFFFF, "A shader definition with name %s is already defined", name);
-		return rendering.createShaderDefinition(name, pixelShaderCode, vertexShaderCode, 0xFFFF);
+		return rendering.createShaderDefinition(name, shaderType);
 	}
 
-	return rendering.createShaderDefinition(name, shaderType);
+	if(!vertexShaderCode) {
+		vertexShaderCode =
+			"uniform mat4 Projection;\n"
+			"attribute highp vec2 pos_attr;\n"
+			"attribute mediump vec2 uv_attr;\n"
+			"attribute lowp vec4 col_attr;\n"
+			"varying lowp vec4 col_var;\n"
+			"varying mediump vec2 uv_var;\n"
+			"void main()\n"
+			"{\n"
+			"    gl_Position = Projection * vec4(pos_attr, 0.0, 1.0);\n"
+			"    col_var = col_attr;\n"
+			"	 uv_var  = uv_attr;\n"
+			"}";
+	}
+	u16 shader = rendering.getShaderDefinition(name);
+	klb_assert(shader == 0xFFFF, "A shader definition with name %s is already defined", name);
+	return rendering.createShaderDefinition(name, pixelShaderCode, vertexShaderCode, 0xFFFF);
 }
 
 

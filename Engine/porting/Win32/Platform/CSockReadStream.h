@@ -37,7 +37,7 @@ private:
 
 public:
     virtual ~CSockReadStream();
-    bool isUserEncrypted() { return false; }
+    bool setUserOnly() { return false; }
 
     static CSockReadStream * openStream(const char * path);
     

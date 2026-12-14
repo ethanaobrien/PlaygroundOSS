@@ -146,14 +146,14 @@ public:
 			if(m_slider_size >= size && m_bShortHide) visible = false;
 			m_pNode->setVisible(visible);
 		} else {
-			reset();
+			releaseTouch();
 		}
 	}
 
 	inline void setEnable       (bool enable) {
 		m_enable = enable;
 		if(!enable) {
-			reset();
+			releaseTouch();
 		}
 	}
 
@@ -219,7 +219,7 @@ public:
 	void execute(u32 deltaT);
 
 private:
-	void reset          ();
+	void releaseTouch          ();
 	void procUserCtrl   ();
 	void updateDisplay  ();
 	void recompute      ();

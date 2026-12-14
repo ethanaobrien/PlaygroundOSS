@@ -25,12 +25,9 @@
 #include "FileSystem.h"
 #include "encryptFile.h"
 
-class CiOSWriteFileStream;
-
 // ファイルアクセスクラス実装
 class CiOSReadFileStream : public IReadStream
 {
-    friend class CiOSWriteFileStream;
 private:
     typedef struct {
         const char * top;
@@ -40,7 +37,7 @@ private:
     static const LOCLIST m_toplevel[];
     
     // ファクトリとなるクラスメソッド以外で勝手に new はできない
-    CiOSReadFileStream();
+    CiOSReadFileStream(u32 allowedFormats = 0);
     
 	inline void decrypt(void* ptr, u32 length) {
         m_decrypter.decryptBlck(ptr, length);
@@ -48,32 +45,33 @@ private:
 public:
     // delete はできる。
     virtual ~CiOSReadFileStream();
-	bool isUserEncrypted() { return m_decrypter.m_useNew; }
-	inline u32 decryptSetup(const u8* ptr) {
-        u8 hdr[4];
-        hdr[0] = 0;
-        hdr[1] = 0;
-        hdr[2] = 0;
-        hdr[3] = 0;
+	bool setUserOnly();
+	inline void decryptSetup(const u8* ptr) {
+		u8 header[4] = { 0, 0, 0, 0 };
+		u8 extendedHeader[128];
 
 		if (m_fp) {
-			fread(hdr, 1, 4, m_fp); 
+			fread(header, 1, 4, m_fp);
 		}
 
-        u32 res = m_decrypter.decryptSetup(ptr, hdr);
-        if (res == 0) {
-			if (m_fp) {
-				fseek(m_fp, 0, SEEK_SET);
+		u32 headerSize = 0;
+		m_decrypter.decryptSetup(ptr, header, &headerSize);
+		if (m_fp) {
+			if (headerSize > 4) {
+				const u32 extendedHeaderSize = headerSize - 4;
+				fread(extendedHeader, 1, extendedHeaderSize, m_fp);
+				m_decrypter.finishSetup(extendedHeader,
+					reinterpret_cast<const char*>(ptr));
 			}
-        }
-        return res;
-    }
+			fseek(m_fp, headerSize, SEEK_SET);
+		}
+	}
     
     // 指定されたパスで CiOSReadStream インスタンスを作り、そのポインタを返す。
-    static CiOSReadFileStream * openStream(const char * path, const char * home);
+    static CiOSReadFileStream * openStream(const char * path, const char * home, u32 allowedFormats = 0);
     
     // 指定されたパス名称を EXTERN -> INSTALL の順に検索し、先に見つかった方でCiOSReadStreamインスタンスを作る。
-    static CiOSReadFileStream * openAssets(const char * path, const char * home);
+    static CiOSReadFileStream * openAssets(const char * path, const char * home, u32 allowedFormats = 0);
     
     s32     getSize();
     s32     getPosition();
@@ -96,8 +94,7 @@ private:
     ESTATUS     m_eStat;
     FILE      * m_fp;
     int         m_fd;
-    bool        m_bReadOnly;    // true のときは read only なので、CiOSWriteStreamを返さない。
-    CiOSWriteFileStream * m_writeStream;
+    bool        m_bReadOnly;    // true のときは read only なので、WriteStreamを返さない。
     
 #ifdef DEBUG_MEMORY
     CiOSReadFileStream  *   m_pPrev;

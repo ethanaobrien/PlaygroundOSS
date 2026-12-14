@@ -49,7 +49,7 @@ static void parseBuffer(char* command, char** args, int* argc) {
 	*argc = argRes;
 }
 
-void CKLBGameApplication::dumpScene(CKLBNode* node) {
+void CKLBGameApplication::dumpPriority(CKLBNode* node) {
 	m_sceneDumpDepth++;
 	CKLBUITask* task = node->getUITask();
 	if (task) {
@@ -71,7 +71,7 @@ void CKLBGameApplication::dumpScene(CKLBNode* node) {
 
 	CKLBNode* child = node->getChild();
 	while (child) {
-		dumpScene(child);
+		dumpPriority(child);
 		child = child->getBrother();
 	}
 	--m_sceneDumpDepth;
@@ -174,7 +174,7 @@ bool CKLBGameApplication::executeCommand(const char* command) {
 		if (strcmp("PRIORITY", commArgs[0]) == 0) {
 			m_sceneDumpDepth = 0;
 			CKLBDrawResource& res = CKLBDrawResource::getInstance();
-			dumpScene(res.getRoot());
+			dumpPriority(res.getRoot());
 			result = true;
 		} else
 		if (strcmp("PLAY", commArgs[0]) == 0) {

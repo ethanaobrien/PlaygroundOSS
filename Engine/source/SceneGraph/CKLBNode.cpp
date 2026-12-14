@@ -399,7 +399,7 @@ CKLBNode* CKLBNode::search(const char* name) {
 	*/
 }
 
-void CKLBNode::getWorldPosition(float x, float y, float* worldX, float* worldY) {
+void CKLBNode::getAbsolutePosition(float x, float y, float* worldX, float* worldY) {
 	x += m_matrix.m_matrix[MAT_TX];
 	y += m_matrix.m_matrix[MAT_TY];
 

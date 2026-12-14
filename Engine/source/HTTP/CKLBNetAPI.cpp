@@ -65,7 +65,7 @@ CKLBNetAPI::decryptFromBase64(const char* input, u8** output)
 	char* decoded = NULL;
 	if(!decodeBase64(input, strlen(input), &decoded)) return false;
 
-	for(size_t index = 0; index < keyChain.m_macKeyLength; index++) {
+	for(int index = 0; index < keyChain.m_macKeyLength; index++) {
 		(*output)[index] = keyChain.m_payloadCipherKey[index] ^ decoded[index];
 	}
 	KLBDELETEA(decoded);
@@ -213,7 +213,7 @@ CKLBNetAPI::buildLoginRequest(const char* loginKey,
 		return false;
 	}
 
-	char requestBuffer[1000];
+	char requestBuffer[512];
 	sprintf(requestBuffer, "%s, %s, %s, %s, %s",
 			m_connection.url, m_connection.applicationID,
 			m_connection.consumerKey, m_bundleVersion, m_region);
@@ -263,7 +263,7 @@ CKLBNetAPI::buildLoginRequest(const char* loginKey,
 
 
 bool
-CKLBNetAPI::enqueueLogin(const char* loginKey, const char* loginPassword,
+CKLBNetAPI::login(const char* loginKey, const char* loginPassword,
 						 int timeout, int* requestID, Session::State state)
 {
 	KLBDELETEA(m_loginKey);
@@ -271,10 +271,10 @@ CKLBNetAPI::enqueueLogin(const char* loginKey, const char* loginPassword,
 	m_loginKey = CKLBUtility::copyString(loginKey);
 	m_loginPassword = CKLBUtility::copyString(loginPassword);
 
-	Session* request = newSession(state, timeout);
+	Session* request = createSession(state, timeout);
+	if(!request) { return false; }
 	request->checkVersion = true;
 	request->connection->reuse();
-
 	const char* form[2];
 	char url[1024];
 	char* requestBody = NULL;
@@ -290,7 +290,7 @@ CKLBNetAPI::enqueueLogin(const char* loginKey, const char* loginPassword,
 
 	prepareAuthorizationHeader(0, NULL);
 
-	installRequestHeaders(request->connection);
+	set_header(request->connection);
 	request->started = request->connection->httpPOST(
 		url, false, NULL, false);
 	*requestID = request->requestID;
@@ -300,7 +300,7 @@ CKLBNetAPI::enqueueLogin(const char* loginKey, const char* loginPassword,
 // Allocates the next identified request session and queues it for the
 // following execute() pass.
 CKLBNetAPI::Session*
-CKLBNetAPI::newSession(Session::State state, int timeout)
+CKLBNetAPI::createSession(Session::State state, int timeout)
 {
 	int nextRequestID = ++m_requestSerial;
 	Session* request = KLBNEWC(Session, (nextRequestID, state, timeout));
@@ -309,7 +309,7 @@ CKLBNetAPI::newSession(Session::State state, int timeout)
 }
 
 bool
-CKLBNetAPI::installRequestHeaders(CKLBHTTPInterface* connection)
+CKLBNetAPI::set_header(CKLBHTTPInterface* connection)
 {
 	const char* headers[17];
 	int count = 0;
@@ -337,15 +337,15 @@ CKLBNetAPI::installRequestHeaders(CKLBHTTPInterface* connection)
 bool
 CKLBNetAPI::cancel(int requestID)
 {
-	std::list<Session*>::iterator request;
-	for(request = m_activeRequests.begin();
+	for(std::list<Session*>::iterator request = m_activeRequests.begin();
 		request != m_activeRequests.end(); ++request) {
 		if((*request)->requestID == requestID) {
 			(*request)->canceled = true;
 			return true;
 		}
 	}
-	for(request = m_pendingRequests.begin();
+
+	for(std::list<Session*>::iterator request = m_pendingRequests.begin();
 		request != m_pendingRequests.end(); ++request) {
 		if((*request)->requestID == requestID) {
 			(*request)->canceled = true;
@@ -356,7 +356,7 @@ CKLBNetAPI::cancel(int requestID)
 }
 
 void
-CKLBNetAPI::cancelRequests()
+CKLBNetAPI::cancelAll()
 {
 	std::list<Session*>::iterator request;
 	for(request = m_activeRequests.begin(); request != m_activeRequests.end(); ++request) {
@@ -368,7 +368,7 @@ CKLBNetAPI::cancelRequests()
 }
 
 bool
-CKLBNetAPI::matchesClientVersion(const char* serverVersion,
+CKLBNetAPI::header_value_cmp(const char* serverVersion,
 								 const char* clientVersion,
 								 size_t comparisonLength)
 {
@@ -389,7 +389,7 @@ CKLBNetAPI::matchesClientVersion(const char* serverVersion,
 }
 
 char*
-CKLBNetAPI::copyServerVersion(const char* serverVersion)
+CKLBNetAPI::header_value_copy(const char* serverVersion)
 {
 	int length = 0;
 	while(serverVersion[length] && serverVersion[length] != '\n'
@@ -440,14 +440,14 @@ CKLBNetAPI::execute(u32 deltaT)
 
 	request = m_activeRequests.begin();
 	while(request != m_activeRequests.end()) {
-		if((*request)->canceled) {
-			lua_callback((*request)->requestID, NETAPIMSG_CONNECTION_CANCELED,
-						 -1, NULL, 0);
+		if(isCanceled(*request)) {
+			++request;
+		} else {
 			KLBDELETE(*request);
 			request = m_activeRequests.erase(request);
-		} else {
-			++request;
 		}
+
+
 	}
 }
 
@@ -475,12 +475,12 @@ CKLBNetAPI::processRequest(Session* request, u32 deltaT)
 	}
 
 	if(request->connection->m_update) {
-		cancelRequests();
+		cancelAll();
 		CKLBLuaEnv::getInstance().intoMaintenance();
 		return false;
 	}
 	if(request->connection->m_maintenance) {
-		cancelRequests();
+		cancelAll();
 		CKLBLuaEnv::getInstance().intoUpdate();
 		return false;
 	}
@@ -504,21 +504,21 @@ CKLBNetAPI::processRequest(Session* request, u32 deltaT)
 			size_t comparisonLength = 0;
 			if(request->checkVersion) {
 				size_t serverVersionLength = strlen(serverVersion);
-				size_t index = 0;
-				for(;;) {
-					comparisonLength = 0;
-					if(index >= serverVersionLength) break;
-					char character = serverVersion[index++];
-					comparisonLength = index;
-					if(character == '.') break;
+				for(size_t index = 0; index < serverVersionLength; index++) {
+					if(serverVersion[index] == '.') {
+						comparisonLength = index + 1;
+						break;
+					}
 				}
+
+
 			}
 
-			if(!matchesClientVersion(serverVersion,
+			if(!header_value_cmp(serverVersion,
 									 m_connection.clientVersion,
 									 comparisonLength)) {
-				char* version = copyServerVersion(serverVersion);
-				cancelRequests();
+				char* version = header_value_copy(serverVersion);
+				cancelAll();
 				CKLBScriptEnv::getInstance().call_netAPI_versionUp(
 					m_connection.versionUpdateCallback, this,
 					m_connection.clientVersion, version);
@@ -528,12 +528,10 @@ CKLBNetAPI::processRequest(Session* request, u32 deltaT)
 	}
 	if(body) dataSize = (int)request->connection->getSize();
 
-	bool keepRequest = true;
-	CKLBJsonItem* root = NULL;
 	switch(request->state) {
 	case Session::STATE_API_REQUEST:
 		{
-			root = getJsonTree((const char*)body, dataSize);
+			CKLBJsonItem* root = getJsonTree((const char*)body, dataSize);
 			int httpStatus = request->connection->getHttpStatus();
 			bool hasRoot = (root != NULL);
 			int result = (httpStatus == 200) ? NETAPIMSG_REQUEST_SUCCESS
@@ -547,24 +545,24 @@ CKLBNetAPI::processRequest(Session* request, u32 deltaT)
 
 	case Session::STATE_INITIAL_HANDSHAKE:
 		{
-			root = getJsonTree((const char*)body, dataSize);
-			if(root && get_token(root)) {
+			CKLBJsonItem* root = getJsonTree((const char*)body, dataSize);
+			bool ok = root && get_token(root);
+			if(!ok) {
+				lua_callback(request->requestID, NETAPIMSG_SERVER_ERROR,
+							 request->connection->getHttpStatus(), root, 0);
 				KLBDELETE(root);
-				root = NULL;
+			} else {
+				KLBDELETE(root);
 				startRequest(request, "login/startUp", 0);
 				request->elapsed = 0;
 				request->state = Session::STATE_STARTUP;
-				break;
 			}
-			lua_callback(request->requestID, NETAPIMSG_SERVER_ERROR,
-						 request->connection->getHttpStatus(), root, 0);
-			keepRequest = false;
-			break;
+			return ok;
 		}
 
 	case Session::STATE_STARTUP:
 		{
-			root = getJsonTree((const char*)body, dataSize);
+			CKLBJsonItem* root = getJsonTree((const char*)body, dataSize);
 			int httpStatus = request->connection->getHttpStatus();
 			if(root && httpStatus == 200) {
 				lua_callback(request->requestID, NETAPIMSG_STARTUP_SUCCESS, 200, root, 0);
@@ -573,24 +571,24 @@ CKLBNetAPI::processRequest(Session* request, u32 deltaT)
 						 root ? NETAPIMSG_STARTUP_FAILED : NETAPIMSG_SERVER_ERROR,
 						 httpStatus, root, 0);
 			}
-			keepRequest = false;
-			break;
+			KLBDELETE(root);
+			return false;
 		}
 
 	case Session::STATE_LOGIN_HANDSHAKE:
 		{
-			root = getJsonTree((const char*)body, dataSize);
-			if(root && get_token(root)) {
+			CKLBJsonItem* root = getJsonTree((const char*)body, dataSize);
+			bool ok = root && get_token(root);
+			if(!ok) {
+				lua_callback(request->requestID, NETAPIMSG_SERVER_ERROR,
+							 request->connection->getHttpStatus(), root, 0);
 				KLBDELETE(root);
-				root = NULL;
+			} else {
+				KLBDELETE(root);
 				request->state = Session::STATE_LOGIN_REQUEST;
 				request->elapsed = 0;
-				break;
 			}
-			lua_callback(request->requestID, NETAPIMSG_SERVER_ERROR,
-						 request->connection->getHttpStatus(), root, 0);
-			keepRequest = false;
-			break;
+			return ok;
 		}
 
 	case Session::STATE_LOGIN_REQUEST:
@@ -604,29 +602,30 @@ CKLBNetAPI::processRequest(Session* request, u32 deltaT)
 		startRequest(request, "login/login", 0);
 		request->state = Session::STATE_LOGIN_RESPONSE;
 		request->elapsed = 0;
-		break;
+		return true;
 
 	case Session::STATE_LOGIN_RESPONSE:
 		{
-			root = getJsonTree((const char*)body, dataSize);
+			CKLBJsonItem* root = getJsonTree((const char*)body, dataSize);
 			int result = NETAPIMSG_SERVER_ERROR;
+			bool ok = false;
 			if(root) {
 				result = NETAPIMSG_LOGIN_FAILED;
-				if(get_token(root) && request->connection->getHttpStatus() == 200) {
-					installUserIDHeader();
-					result = NETAPIMSG_LOGIN_SUCCESS;
-				}
+				ok = get_token(root) && request->connection->getHttpStatus() == 200;
+			}
+			if(ok) {
+				set_user_id();
+				result = NETAPIMSG_LOGIN_SUCCESS;
 			}
 			lua_callback(request->requestID, result,
 						 request->connection->getHttpStatus(), root, 0);
-			keepRequest = false;
-			break;
+			KLBDELETE(root);
+			return false;
 		}
 
 	}
 
-	if(root) KLBDELETE(root);
-	return keepRequest;
+	return true;
 }
 
 CKLBJsonItem *
@@ -670,8 +669,8 @@ CKLBNetAPI::die()
 	// The first two header entries are static strings and the authorization
 	// entry aliases m_authorizeHeader. The remaining populated entries own the
 	// formatted strings assembled for the connection.
-	for(u32 index = 2; index < 14; index++) {
-		if(index != 11) KLBDELETEA(m_headerContext[index]);
+	for(u32 index = 0; index < 14; index++) {
+		if(index != 0 && index != 1 && index != 11) KLBDELETEA(m_headerContext[index]);
 	}
 	KLBDELETEA(m_headerContext);
 }
@@ -813,7 +812,7 @@ CKLBNetAPI::initScript(CLuaState& lua)
 }
 
 bool
-CKLBNetAPI::installUserIDHeader()
+CKLBNetAPI::set_user_id()
 {
 	char userIDHeader[128];
 	sprintf(userIDHeader, "User-ID: %s", m_userID);
@@ -831,12 +830,12 @@ bool
 CKLBNetAPI::prepareAuthorizationHeader(int command, const char* token)
 {
 	(void)command;
+	const char* authorization[6];
 	time_t requestTime;
 	time(&requestTime);
 	m_nonce++;
 
 	const char* version = "version=1.1";
-	const char* authorization[6];
 	char consumerKey[128];
 	char timeStamp[128];
 	char nonce[128];
@@ -901,7 +900,7 @@ CKLBNetAPI::get_token(CKLBJsonItem* root)
 			m_userID = CKLBUtility::copyString(userID->getString());
 		} else if(userID->getType() == CKLBJsonItem::J_INT) {
 			char value[64];
-			CKLBUtility::numStringS64(value, userID->getInt64());
+			CKLBUtility::Int64ToString(value, userID->getInt64());
 			m_userID = CKLBUtility::copyString(value);
 		}
 	}
@@ -947,7 +946,7 @@ CKLBNetAPI::startRequest(Session* request, const char* path, u8 command)
 	request->connection->reuse();
 	request->connection->setForm(form);
 	prepareAuthorizationHeader(command, m_authorizeToken);
-	installRequestHeaders(request->connection);
+	set_header(request->connection);
 
 	sprintf(requestBody, "%s/%s", m_connection.url, path);
 	request->started = request->connection->httpPOST(requestBody, false);
@@ -973,14 +972,14 @@ CKLBNetAPI::Session::~Session()
 }
 
 bool
-CKLBNetAPI::enqueueSend(const char* endPoint, const char* json, int timeout,
+CKLBNetAPI::sendHTTP(const char* endPoint, const char* json, int timeout,
 						bool checkVersion, int* requestID, bool absolute,
 						const char* specialKey, bool hasSessionMACKey)
 {
-	Session* request = newSession(Session::STATE_API_REQUEST, timeout);
+	Session* request = createSession(Session::STATE_API_REQUEST, timeout);
+	if(!request) { return false; }
 	request->checkVersion = checkVersion;
 	request->connection->reuse();
-
 	size_t jsonLength = strlen(json);
 	char* body = KLBNEWA(char, jsonLength + 14);
 	sprintf(body, "%s%s", "request_data=", json);
@@ -991,13 +990,13 @@ CKLBNetAPI::enqueueSend(const char* endPoint, const char* json, int timeout,
 	KLBDELETEA(body);
 
 	char url[1024];
-	if(absolute) {
-		memcpy(url, endPoint, strlen(endPoint) + 1);
-	} else {
+	if(!absolute) {
 		sprintf(url, "%s%s", m_connection.url, endPoint);
+	} else {
+		memcpy(url, endPoint, strlen(endPoint) + 1);
 	}
 	prepareAuthorizationHeader(NETAPI_SEND, m_authorizeToken);
-	installRequestHeaders(request->connection);
+	set_header(request->connection);
 	request->started = request->connection->httpPOST(
 		url, false, specialKey, hasSessionMACKey);
 	*requestID = request->requestID;
@@ -1015,6 +1014,10 @@ CKLBNetAPI::commandScript(CLuaState& lua)
 
 	int cmd = lua.getInt(2);
 	switch(cmd) {
+	default:
+		lua.retBoolean(false);
+		break;
+
 	case NETAPI_STARTUP:
 		{
 			if((u32)(argc - 4) >= 5) {
@@ -1044,11 +1047,11 @@ CKLBNetAPI::commandScript(CLuaState& lua)
 			}
 
 			int requestID;
-			if(enqueueLogin(loginKey, loginPassword, timeout, &requestID,
-							Session::STATE_INITIAL_HANDSHAKE)) {
-				lua.retInt(requestID);
-			} else {
+			if(!login(loginKey, loginPassword, timeout, &requestID,
+							 Session::STATE_INITIAL_HANDSHAKE)) {
 				lua.retBoolean(false);
+			} else {
+				lua.retInt(requestID);
 			}
 		}
 		break;
@@ -1082,11 +1085,11 @@ CKLBNetAPI::commandScript(CLuaState& lua)
 			}
 
 			int requestID;
-			if(enqueueLogin(loginKey, loginPassword, timeout, &requestID,
-							Session::STATE_LOGIN_HANDSHAKE)) {
-				lua.retInt(requestID);
-			} else {
+			if(!login(loginKey, loginPassword, timeout, &requestID,
+							 Session::STATE_LOGIN_HANDSHAKE)) {
 				lua.retBoolean(false);
+			} else {
+				lua.retInt(requestID);
 			}
 		}
 		break;
@@ -1102,27 +1105,75 @@ CKLBNetAPI::commandScript(CLuaState& lua)
 				break;
 			}
 			int requestID = lua.getInt(3);
-			bool found = false;
-			std::list<Session*>::iterator request;
-			for(request = m_activeRequests.begin();
-				request != m_activeRequests.end(); ++request) {
-				if((*request)->requestID == requestID) {
-					(*request)->canceled = true;
-					found = true;
-					break;
-				}
+			lua.retBoolean(cancel(requestID));
+		}
+		break;
+
+	case NETAPI_SEND:
+		{
+			if((u32)(argc - 3) >= 8) {
+				lua.retBoolean(false);
+				break;
 			}
-			if(!found) {
-				for(request = m_pendingRequests.begin();
-					request != m_pendingRequests.end(); ++request) {
-					if((*request)->requestID == requestID) {
-						(*request)->canceled = true;
-						found = true;
-						break;
+
+			const char* endPoint = "/api";
+			if(argc >= 4 && lua.getType(4) != LUA_TNIL) {
+				endPoint = lua.getString(4);
+			}
+			int timeout = 0;
+			if(argc >= 5) {
+				timeout = lua.getInt(5);
+			}
+			CKLBUtility::JSON_REPLACE replacements[2];
+			char timeStamp[64];
+			bool checkVersion = false;
+			if(argc >= 6 && lua.getType(6) != LUA_TNIL) {
+				checkVersion = lua.getBool(6);
+			}
+			bool absolute = false;
+			if(argc >= 7 && lua.getType(7) != LUA_TNIL) {
+				absolute = lua.getBool(7);
+			}
+			const char* specialKey = NULL;
+			if(argc >= 8 && lua.getType(8) != LUA_TNIL) {
+				specialKey = lua.getString(8);
+			}
+			bool hasSessionMACKey = false;
+			if(argc >= 9 && lua.getType(9) != LUA_TNIL) {
+				size_t keyLength;
+				const u8* key = (const u8*)lua.getString(9, &keyLength);
+				CKLBNetAPIKeyChain& keyChain =
+					CKLBNetAPIKeyChain::getInstance();
+				if(key && keyLength == keyChain.m_macKeyLength) {
+					hasSessionMACKey = true;
+					if((size_t)(int)keyLength == keyLength) {
+						memcpy(keyChain.m_sessionMACKey, key, keyLength);
 					}
 				}
 			}
-			lua.retBoolean(found);
+
+			time_t requestTime;
+			time(&requestTime);
+			sprintf(timeStamp, "%ld", (long)requestTime);
+			replacements[0].key = "timeStamp";
+			replacements[0].value = timeStamp;
+			replacements[1].key = NULL;
+			replacements[1].value = NULL;
+			size_t jsonLength;
+			lua.retValue(3);
+			const char* json = CKLBUtility::lua2json(lua, jsonLength, replacements);
+			lua.pop(1);
+
+			int requestID;
+			bool result = sendHTTP(endPoint, json, timeout, checkVersion,
+									  &requestID, absolute, specialKey,
+									  hasSessionMACKey);
+			if(result) {
+				lua.retInt(requestID);
+			} else {
+				lua.retBoolean(false);
+			}
+			KLBDELETEA(json);
 		}
 		break;
 
@@ -1143,86 +1194,6 @@ CKLBNetAPI::commandScript(CLuaState& lua)
 			}
 			lua.retBoolean(true);
 		}
-		break;
-
-	case NETAPI_SEND:
-		{
-			if((u32)(argc - 3) >= 8) {
-				lua.retBoolean(false);
-				break;
-			}
-
-			CKLBUtility::JSON_REPLACE replacements[2];
-			char timeStamp[64];
-			const char* endPoint = "/api";
-			int timeout = 0;
-			const char* specialKey = NULL;
-			bool checkVersion = false;
-			bool absolute = false;
-			bool hasSessionMACKey = false;
-			if(argc >= 4) {
-				if(lua.getType(4) != LUA_TNIL) {
-					endPoint = lua.getString(4);
-				}
-				if(argc >= 5) {
-					timeout = lua.getInt(5);
-					if(argc >= 6) {
-						if(lua.getType(6) != LUA_TNIL) {
-							checkVersion = lua.getBool(6);
-						}
-						if(argc >= 7) {
-							if(lua.getType(7) != LUA_TNIL) {
-								absolute = lua.getBool(7);
-							}
-							if(argc >= 8) {
-								if(lua.getType(8) != LUA_TNIL) {
-									specialKey = lua.getString(8);
-								}
-								if(argc >= 9 && lua.getType(9) != LUA_TNIL) {
-									size_t keyLength;
-									const u8* key = (const u8*)lua.getString(9, &keyLength);
-									CKLBNetAPIKeyChain& keyChain =
-										CKLBNetAPIKeyChain::getInstance();
-									if(key && keyLength == keyChain.m_macKeyLength) {
-										hasSessionMACKey = true;
-										if((size_t)(int)keyLength == keyLength) {
-											memcpy(keyChain.m_sessionMACKey, key, keyLength);
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-
-			time_t requestTime;
-			time(&requestTime);
-			sprintf(timeStamp, "%ld", (long)requestTime);
-			replacements[0].key = "timeStamp";
-			replacements[0].value = timeStamp;
-			replacements[1].key = NULL;
-			replacements[1].value = NULL;
-			size_t jsonLength;
-			lua.retValue(3);
-			const char* json = CKLBUtility::lua2json(lua, jsonLength, replacements);
-			lua.pop(1);
-
-			int requestID;
-			bool result = enqueueSend(endPoint, json, timeout, checkVersion,
-									  &requestID, absolute, specialKey,
-									  hasSessionMACKey);
-			if(result) {
-				lua.retInt(requestID);
-			} else {
-				lua.retBoolean(false);
-			}
-			KLBDELETEA(json);
-		}
-		break;
-
-	default:
-		lua.retBoolean(false);
 		break;
 	}
 	return 1;

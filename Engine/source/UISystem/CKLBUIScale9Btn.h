@@ -36,14 +36,14 @@ public:
 	virtual bool init(u32 priority);
 
 protected:
-	virtual CKLBNode* createSubTree(CKLBAsset* asset, u32 priority);
+	virtual CKLBNode* wrapCreateTree(CKLBAsset* asset, u32 priority);
 
 private:
 	void setText(const char* text);
-	void setTextAlign(u16 align);
+	void setAlign(u16 align);
 	void setFont(const char* fontName, u16 fontSize, u32 color);
-	void setTextColor(u32 color);
-	void setTextShadow(u32 color, s32 offsetX, s32 offsetY, float blur, u32 shadowEnabled);
+	void setColor(u32 color);
+	void setFX(u32 color, s32 offsetX, s32 offsetY, float blur, u32 shadowEnabled);
 	bool rebuildText();
 	bool rebuildTextInternal();
 

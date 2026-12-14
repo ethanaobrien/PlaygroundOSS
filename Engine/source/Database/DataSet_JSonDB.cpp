@@ -35,10 +35,10 @@ BaseRealDataProducer::BaseRealDataProducer()
 
 BaseRealDataProducer::~BaseRealDataProducer()
 {
-	clear();
+	releaseData();
 }
 
-void BaseRealDataProducer::clear()
+void BaseRealDataProducer::releaseData()
 {
 	Record* record = m_records;
 	if (record) {
@@ -57,7 +57,7 @@ void BaseRealDataProducer::clear()
 	m_fieldCount = 0;
 }
 
-void* BaseRealDataProducer::allocateStorage(size_t size)
+void* BaseRealDataProducer::localMalloc(size_t size)
 {
 	StorageBlock* block = m_lastStorage;
 	if (!block) {
@@ -70,7 +70,7 @@ allocateBlock:
 	}
 
 	size_t cursor = block->used;
-	if ((sizeof(StorageBlock) - sizeof(StorageBlock*) - cursor) < size) {
+	if ((0x3FF8 - cursor) < size) {
 		goto allocateBlock;
 	}
 
@@ -90,9 +90,11 @@ allocateBlock:
 const char* BaseRealDataProducer::copyString(const char* source, u32 length)
 {
 	if (!source) return NULL;
-	char* result = static_cast<char*>(allocateStorage(length + 1));
-	memcpy(result, source, length);
-	result[length] = 0;
+	char* result = static_cast<char*>(localMalloc(length + 1));
+	if (result) {
+		memcpy(result, source, length);
+		result[length] = 0;
+	}
 	return result;
 }
 
@@ -116,11 +118,9 @@ void BaseRealDataProducer::setFieldType(u32 index, u8 type)
 
 bool BaseRealDataProducer::reset()
 {
-	clear();
+	releaseData();
 	return true;
 }
-
-
 
 
 
@@ -266,17 +266,17 @@ s64 BaseRealDataProducer::insertRecord(u64 beforeRecordID)
 	klb_assertNull(m_fieldCount, "Field must be defined");
 	if (beforeRecordID >= static_cast<u64>(APPEND_RECORD_ID)) {
 		Record* after = NULL;
-		if (beforeRecordID == INVALID_RECORD_ID) {
-			after = getLastRecord();
-		} else if (beforeRecordID != APPEND_RECORD_ID) {
-			Record* record = m_records;
-			while (record && record->recordID != beforeRecordID) {
+		switch (beforeRecordID) {
+		case APPEND_RECORD_ID: break;
+		case INVALID_RECORD_ID: after = getLastRecord(); break;
+		default:
+			for (Record* record = m_records; record && record->recordID != beforeRecordID; record = record->next) {
 				after = record;
-				record = record->next;
 			}
 			if (!after) after = getLastRecord();
+			break;
 		}
-		return insertRecord(after);
+		return insertRecordInternal(after);
 	}
 	klb_assertAlways("INVALID : not first, not eof, not a valid record id range.");
 	return INVALID_RECORD_ID;
@@ -293,12 +293,12 @@ BaseRealDataProducer::Record* BaseRealDataProducer::getLastRecord() const
 	return NULL;
 }
 
-s64 BaseRealDataProducer::insertRecord(Record* after)
+s64 BaseRealDataProducer::insertRecordInternal(Record* after)
 {
-	Record* record = static_cast<Record*>(allocateStorage(sizeof(Record)));
-	RecordValue* fields = static_cast<RecordValue*>(
-		allocateStorage(m_fieldCount * sizeof(RecordValue))
-	);
+	Record* record = static_cast<Record*>(localMalloc(sizeof(Record)));
+	RecordValue* fields = static_cast<RecordValue*>(localMalloc(m_fieldCount * sizeof(RecordValue)));
+	if (!record || !fields) return INVALID_RECORD_ID;
+
 	if (after) {
 		record->next = after->next;
 		after->next = record;
@@ -315,7 +315,7 @@ s64 BaseRealDataProducer::insertRecord(Record* after)
 
 s64 BaseRealDataProducer::appendRecord()
 {
-	return insertRecord(m_lastRecord);
+	return insertRecordInternal(m_lastRecord);
 }
 
 BaseRealDataProducer::Record* BaseRealDataProducer::findRecord(s64 recordID) const
@@ -323,7 +323,7 @@ BaseRealDataProducer::Record* BaseRealDataProducer::findRecord(s64 recordID) con
 	return findRecordInternal(recordID);
 }
 
-s64 BaseRealDataProducer::getCurrentRecordID() const
+s64 BaseRealDataProducer::getCurrentRecord() const
 {
 	return m_currentRecord ? m_currentRecord->recordID : INVALID_RECORD_ID;
 }
@@ -346,28 +346,28 @@ s64 BaseRealDataProducer::moveToRecord(s64 recordID)
 	return INVALID_RECORD_ID;
 }
 
-void BaseRealDataProducer::setAsInt(u32 index, s64 value)
+void BaseRealDataProducer::setInt64(u32 index, s64 value)
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
 	klb_assertNull(m_fieldTypes[index] == IDataSource::TYPE_INT, "Type does not match");
 	if (m_currentFields) m_currentFields[index].integer = value;
 }
 
-void BaseRealDataProducer::setAsFloat(u32 index, float value)
+void BaseRealDataProducer::setFloat(u32 index, float value)
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
 	klb_assertNull(m_fieldTypes[index] == IDataSource::TYPE_FLOAT, "Type does not match");
 	if (m_currentFields) m_currentFields[index].real = value;
 }
 
-void BaseRealDataProducer::setAsBool(u32 index, bool value)
+void BaseRealDataProducer::setBool(u32 index, bool value)
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
 	klb_assertNull(m_fieldTypes[index] == IDataSource::TYPE_BOOL, "Type does not match");
 	if (m_currentFields) m_currentFields[index].boolean = value;
 }
 
-void BaseRealDataProducer::setAsString(u32 index, const char* value, size_t length)
+void BaseRealDataProducer::setString(u32 index, const char* value, size_t length)
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
 	klb_assertNull(m_fieldTypes[index] == IDataSource::TYPE_STR, "Type does not match");
@@ -378,11 +378,13 @@ void BaseRealDataProducer::setAsString(u32 index, const char* value, size_t leng
 		return;
 	}
 
-	StoredString* result = static_cast<StoredString*>(allocateStorage(length + 4));
-	result->lengthHigh = static_cast<u8>(length >> 16);
-	result->lengthMiddle = static_cast<u8>(length >> 8);
-	result->lengthLow = static_cast<u8>(length);
-	memcpy(result->text, value, length + 1);
+	StoredString* result = static_cast<StoredString*>(localMalloc(length + 4));
+	if (result) {
+		result->lengthHigh = static_cast<u8>(length >> 16);
+		result->lengthMiddle = static_cast<u8>(length >> 8);
+		result->lengthLow = static_cast<u8>(length);
+		memcpy(result->text, value, length + 1);
+	}
 	m_currentFields[index].string = result;
 }
 
@@ -402,8 +404,6 @@ void BaseRealDataProducer::commitRecord()
 		m_fieldCount * sizeof(RecordValue));
 	m_currentFields = m_lastRecord->fields;
 }
-
-
 
 
 
@@ -478,7 +478,7 @@ s64 BaseRealDataProducer::selectRecord(s64 recordID)
 
 
 
-s64 BaseRealDataProducer::getAsInt(u32 index) const
+s64 BaseRealDataProducer::getInt64(u32 index) const
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
 	klb_assertNull(m_fieldTypes[index] == IDataSource::TYPE_INT, "Type does not match");
@@ -489,7 +489,7 @@ s64 BaseRealDataProducer::getAsInt(u32 index) const
 
 
 
-float BaseRealDataProducer::getAsFloat(u32 index) const
+float BaseRealDataProducer::getFloat(u32 index) const
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
 	klb_assertNull(m_fieldTypes[index] == IDataSource::TYPE_FLOAT, "Type does not match");
@@ -500,7 +500,7 @@ float BaseRealDataProducer::getAsFloat(u32 index) const
 
 
 
-bool BaseRealDataProducer::getAsBool(u32 index) const
+bool BaseRealDataProducer::getBool(u32 index) const
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
 	klb_assertNull(m_fieldTypes[index] == IDataSource::TYPE_BOOL, "Type does not match");
@@ -508,12 +508,12 @@ bool BaseRealDataProducer::getAsBool(u32 index) const
 	return m_currentRecord->fields[index].boolean;
 }
 
-const char* BaseRealDataProducer::getAsString(u32 index, u32& length) const
+const char* BaseRealDataProducer::getString(u32 index, u32& length) const
 {
 	klb_assertNull(index < m_fieldCount, "Field index out of range");
 	klb_assertNull(m_fieldTypes[index] == IDataSource::TYPE_STR, "Type does not match");
 
-	const StoredString* string = m_currentRecord->fields[index].string;
+	const StoredString* string = static_cast<const StoredString*>(m_currentRecord->fields[index].string);
 	if (string) {
 		length = (string->lengthHigh << 16) |
 			(string->lengthMiddle << 8) | string->lengthLow;
@@ -543,12 +543,12 @@ u32 BaseRealDataProducer::getFieldType(u32 index) const
 	return m_fieldTypes[index];
 }
 
-s32 BaseRealDataProducer::getKeyFieldIndex() const
+s32 BaseRealDataProducer::getFieldIDIndex() const
 {
 	return m_keyFieldIndex;
 }
 
-void BaseRealDataProducer::setKeyName(const char* keyName)
+void BaseRealDataProducer::setFieldID(const char* keyName)
 {
 	if (!keyName) {
 		m_keyName = NULL;
@@ -556,8 +556,10 @@ void BaseRealDataProducer::setKeyName(const char* keyName)
 	}
 
 	size_t length = strlen(keyName) + 1;
-	char* copy = static_cast<char*>(allocateStorage(length));
-	memcpy(copy, keyName, length);
+	char* copy = static_cast<char*>(localMalloc(length));
+	if (copy) {
+		memcpy(copy, keyName, length);
+	}
 	m_keyName = copy;
 }
 
@@ -595,7 +597,7 @@ int JSonDataParser::readNull()
 	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
 		setCurrentFieldType(IDataSource::TYPE_STR);
 	}
-	m_producer->setAsString(m_fieldIndex, NULL, 0);
+	m_producer->setString(m_fieldIndex, NULL, 0);
 	return 1;
 }
 
@@ -610,7 +612,7 @@ int JSonDataParser::readBoolean(int value)
 	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
 		setCurrentFieldType(IDataSource::TYPE_BOOL);
 	}
-	m_producer->setAsBool(m_fieldIndex, value != 0);
+	m_producer->setBool(m_fieldIndex, value != 0);
 	return 1;
 }
 
@@ -625,7 +627,7 @@ int JSonDataParser::readInt(long long value)
 	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
 		setCurrentFieldType(IDataSource::TYPE_INT);
 	}
-	m_producer->setAsInt(m_fieldIndex, value);
+	m_producer->setInt64(m_fieldIndex, value);
 	return 1;
 }
 
@@ -640,15 +642,15 @@ int JSonDataParser::readStartMap(unsigned int)
 	if (m_mapDepth++ == 0) {
 		++m_recordCount;
 		if (m_schemaComplete) {
-			bool& insertByID = m_insertByID;
-			BaseRealDataProducer* producer = m_producer;
 			s64 recordID;
-			if (insertByID) {
-				insertByID = false;
-				recordID = producer->insertRecord(m_beforeRecordID);
+			if (!m_insertByID) {
+				BaseRealDataProducer* producer = m_producer;
+				recordID = producer->insertRecordInternal(producer->m_lastRecord);
 			} else {
-				recordID = producer->insertRecord(producer->m_lastRecord);
+				m_insertByID = false;
+				recordID = m_producer->insertRecord(m_beforeRecordID);
 			}
+
 			return recordID != BaseRealDataProducer::INVALID_RECORD_ID;
 		}
 		m_producer->m_currentFields = m_producer->m_pendingFields;
@@ -663,7 +665,7 @@ int JSonDataParser::readDouble(double value)
 	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
 		setCurrentFieldType(IDataSource::TYPE_FLOAT);
 	}
-	m_producer->setAsFloat(m_fieldIndex, static_cast<float>(value));
+	m_producer->setFloat(m_fieldIndex, static_cast<float>(value));
 	return 1;
 }
 
@@ -679,7 +681,7 @@ int JSonDataParser::readString(const unsigned char* value, size_t length, int)
 	if ((m_state == PARSE_RECORD) && !m_schemaComplete) {
 		setCurrentFieldType(IDataSource::TYPE_STR);
 	}
-	m_producer->setAsString(m_fieldIndex,
+	m_producer->setString(m_fieldIndex,
 		reinterpret_cast<const char*>(value), length);
 	return 1;
 }
@@ -733,23 +735,23 @@ int JSonDataParser::read_end_map(void* context)
 
 int JSonDataParser::readEndMap()
 {
-	s32 mapDepth = --m_mapDepth;
+	--m_mapDepth;
+
 	if (m_state == PARSE_RECORD) {
 		if (!m_schemaComplete) {
-			BaseRealDataProducer* producer = m_producer;
-			if (m_insertByID) {
-				m_insertByID = false;
-				producer->insertRecord(m_beforeRecordID);
+			if (!m_insertByID) {
+				BaseRealDataProducer* producer = m_producer;
+				producer->insertRecordInternal(producer->m_lastRecord);
 			} else {
-				producer->insertRecord(producer->m_lastRecord);
+				m_insertByID = false;
+				m_producer->insertRecord(m_beforeRecordID);
 			}
 			m_producer->commitRecord();
 			m_schemaComplete = true;
 		}
 		m_producer->commitRecordKey();
-		mapDepth = m_mapDepth;
 	}
-	if (((mapDepth + static_cast<s32>(m_arrayDepth)) == 1) &&
+	if (((m_arrayDepth + m_mapDepth) == 1) &&
 		(m_state == PARSE_NESTED)) {
 		m_state = PARSE_RECORD;
 	}
@@ -838,38 +840,40 @@ bool JSonDataParser::parse(const u8* source, size_t sourceLength,
 	return result;
 }
 
-DataSourceSubscription::DataSourceSubscription()
+IDataConsumer::IDataConsumer()
 : m_notifier(NULL)
 , m_callback(NULL)
 , m_context(NULL)
 {
 }
 
-DataSourceSubscription::~DataSourceSubscription()
+IDataConsumer::~IDataConsumer()
 {
 }
 
-void DataSourceSubscription::setNotifier(bool subscribe, IDataSourceUpdateNotifier* notifier)
+void IDataConsumer::onLink(bool subscribe, IDataSourceUpdateNotifier* notifier)
 {
-	if (subscribe) {
+	if (!subscribe) {
+		if (m_notifier) {
+			IDataSourceUpdateNotifier* previous = m_notifier;
+			m_notifier = NULL;
+			previous->onLink(false, NULL);
+		}
+	} else {
 		if (m_notifier == notifier) return;
 		if (m_notifier) {
 			IDataSourceUpdateNotifier* previous = m_notifier;
 			m_notifier = NULL;
-			previous->setSubscription(false, NULL);
+			previous->onLink(false, NULL);
 		}
 		m_notifier = notifier;
 		if (notifier) {
-			notifier->setSubscription(true, this);
+			notifier->onLink(true, this);
 		}
-	} else if (m_notifier) {
-		IDataSourceUpdateNotifier* previous = m_notifier;
-		m_notifier = NULL;
-		previous->setSubscription(false, NULL);
 	}
 }
 
-void DataSourceSubscription::notify(s64 afterRecordID, s64 firstRecordID,
+void IDataConsumer::notify(s64 afterRecordID, s64 firstRecordID,
 									u32 recordCount)
 {
 	dispatch(afterRecordID, firstRecordID, recordCount);
@@ -933,7 +937,7 @@ CKLBDataTask::create(const char* callback, const char* keyFieldName)
 	if(!task) {
 		return NULL;
 	}
-	if(!task->init(callback, keyFieldName)) {
+	if(!task->initCore(callback, keyFieldName)) {
 		KLBDELETE(task);
 		return NULL;
 	}
@@ -941,13 +945,13 @@ CKLBDataTask::create(const char* callback, const char* keyFieldName)
 }
 
 bool
-CKLBDataTask::init(const char* callback, const char* keyFieldName)
+CKLBDataTask::initCore(const char* callback, const char* keyFieldName)
 {
 	setStrC(m_callback, callback);
 	bool hasCallback = m_callback != NULL;
 	m_dataSource = KLBNEW(BaseRealDataProducer);
-	m_dataSource->setKeyName(keyFieldName);
-	if(hasCallback) {
+	m_dataSource->setFieldID(keyFieldName);
+	if(hasCallback && m_dataSource) {
 		return regist(NULL, P_UIPREV);
 	}
 	return false;
@@ -966,12 +970,8 @@ CKLBDataTask::initScript(CLuaState& lua)
 	if(argc == 2 && !lua.isNil(2) && lua.isString(2)) {
 		keyFieldName = lua.getString(2);
 	}
-	return init(callback, keyFieldName);
+	return initCore(callback, keyFieldName);
 }
-
-
-
-
 
 
 
@@ -1085,7 +1085,7 @@ CKLBDataTask::initScript(CLuaState& lua)
 
 
 bool
-CKLBDataTask::addData(const char* url, s64 beforeRecordID)
+CKLBDataTask::createQuery(const char* url, s64 beforeRecordID)
 {
 	// 非同期取得の完了時に execute() が使う挿入位置を覚えておく。
 	m_callbackEvent = static_cast<u32>(beforeRecordID);
@@ -1096,7 +1096,7 @@ CKLBDataTask::addData(const char* url, s64 beforeRecordID)
 			m_request = NetworkManager::createConnection();
 			if(m_request) {
 				m_request->httpGET(url, false, NULL);
-				CKLBScriptEnv::getInstance().call_eventDataTask(
+				CKLBScriptEnv::getInstance().call_dataUpdate(
 					m_callback, this, DATA_EVENT_REQUEST, 0);
 			}
 		}
@@ -1107,9 +1107,9 @@ CKLBDataTask::addData(const char* url, s64 beforeRecordID)
 			if(stream->getStatus() == IReadStream::NORMAL) {
 				u8* source = KLBNEWA(u8, stream->getSize());
 				if(stream->readBlock(source, stream->getSize())) {
-					CKLBScriptEnv::getInstance().call_eventDataTask(
+					CKLBScriptEnv::getInstance().call_dataUpdate(
 						m_callback, this, DATA_EVENT_REQUEST, 0);
-					if(addJSON(source, stream->getSize(), beforeRecordID) != -1) {
+					if(insertRecords(source, stream->getSize(), beforeRecordID) != -1) {
 						delete[] source;
 						delete stream;
 						return true;
@@ -1127,7 +1127,7 @@ CKLBDataTask::addData(const char* url, s64 beforeRecordID)
 }
 
 s32
-CKLBDataTask::addJSON(const u8* source, size_t sourceLength, s64 beforeRecordID)
+CKLBDataTask::insertRecords(const u8* source, size_t sourceLength, s64 beforeRecordID)
 {
 	JSonDataParser* parser = KLBNEW(JSonDataParser);
 	u32 parsedCount;
@@ -1135,10 +1135,10 @@ CKLBDataTask::addJSON(const u8* source, size_t sourceLength, s64 beforeRecordID)
 	if(parser->parse(source, sourceLength, m_dataSource,
 					 beforeRecordID, &parsedCount) && m_subscription) {
 		s64 firstRecordID = m_dataSource->restoreFirstRecord();
-		count = static_cast<s32>(parsedCount);
 		m_subscription->dispatch(beforeRecordID, firstRecordID, parsedCount);
+		count = static_cast<s32>(parsedCount);
 		if(count >= 0) {
-			CKLBScriptEnv::getInstance().call_eventDataTask(
+			CKLBScriptEnv::getInstance().call_dataUpdate(
 				m_callback, this, DATA_EVENT_INSERTED, count);
 		}
 	}
@@ -1187,7 +1187,7 @@ CKLBDataTask::commandScript(CLuaState& lua)
 				const char* text = lua.getString(4);
 				beforeRecordID = (*text == '-')
 					? CKLBUtility::stringNum64(text)
-					: CKLBUtility::stringNum(text);
+					: CKLBUtility::stringNumU64(text);
 			} else if(lua.isNum(4)) {
 				s32 special = lua.getInt(4);
 				if(special == BaseRealDataProducer::INVALID_RECORD_ID) {
@@ -1199,18 +1199,18 @@ CKLBDataTask::commandScript(CLuaState& lua)
 				}
 			}
 			const char* url = lua.getString(3);
-			lua.retBool(addData(url, beforeRecordID));
+			lua.retBool(createQuery(url, beforeRecordID));
 		}
 		break;
 	case DATATASK_ADDJSON:
 		{
 			const char* json = lua.getString(3);
 			size_t jsonLength = strlen(json);
-			CKLBScriptEnv::getInstance().call_eventDataTask(
+			CKLBScriptEnv::getInstance().call_dataUpdate(
 				m_callback, this, DATA_EVENT_REQUEST, 0);
 			s64 beforeRecordID = 0;
 			if(lua.isString(4)) {
-				beforeRecordID = CKLBUtility::stringNum(lua.getString(4));
+				beforeRecordID = CKLBUtility::stringNumU64(lua.getString(4));
 			} else if(lua.isNum(4)) {
 				s32 special = lua.getInt(4);
 				if(special == BaseRealDataProducer::INVALID_RECORD_ID) {
@@ -1221,7 +1221,7 @@ CKLBDataTask::commandScript(CLuaState& lua)
 					beforeRecordID = (s64)(u64)lua.getDouble(4);
 				}
 			}
-			addJSON((const u8 *)json, jsonLength, beforeRecordID);
+			insertRecords((const u8 *)json, jsonLength, beforeRecordID);
 		}
 		break;
 	case DATATASK_SETUSRVAL:
@@ -1282,7 +1282,7 @@ CKLBDataTask::commandScript(CLuaState& lua)
 		break;
 	case DATATASK_BINDNEXTFORM:
 		// 次に生成されるフォームがこのデータタスクを参照する。
-		CKLBUIForm::setDataTask(this);
+		CKLBUIForm::SetGlobalDataFormLink(this);
 		lua.retBool(true);
 		break;
 	case DATATASK_BINDUILIST:
@@ -1291,7 +1291,7 @@ CKLBDataTask::commandScript(CLuaState& lua)
 			if(argc == 3) {
 				CKLBUIList* list = (CKLBUIList *)lua.getScriptPtr(3);
 				if(list) {
-					list->bindDataTask(this);
+					list->setDataTask(this);
 					result = true;
 				}
 			}
@@ -1315,9 +1315,9 @@ CKLBDataTask::execute(u32 /* deltaT */)
 
 	if(complete) {
 		if(receivedSize > 0 && state == 0 && m_request->getHttpStatus() == 200) {
-			addJSON(m_request->getRecvResource(), receivedSize, m_callbackEvent);
+			insertRecords(m_request->getRecvResource(), receivedSize, m_callbackEvent);
 		} else {
-			CKLBScriptEnv::getInstance().call_eventDataTask(
+			CKLBScriptEnv::getInstance().call_dataUpdate(
 				m_callback, this, DATA_EVENT_FAILED, 0);
 		}
 
@@ -1329,11 +1329,11 @@ CKLBDataTask::execute(u32 /* deltaT */)
 void
 CKLBDataTask::die()
 {
-	if(CKLBUIForm::getDataTask() == this) {
-		CKLBUIForm::setDataTask(NULL);
+	if(CKLBUIForm::GetGlobalDataFormLink() == this) {
+		CKLBUIForm::SetGlobalDataFormLink(NULL);
 	}
 
-	setSubscription(false, NULL);
+	onLink(false, NULL);
 
 	if(m_request) {
 		NetworkManager::releaseConnection(m_request);
@@ -1355,33 +1355,22 @@ CKLBDataTask::die()
 }
 
 void
-CKLBDataTask::setSubscription(bool subscribe, DataSourceSubscription* subscription)
+CKLBDataTask::onLink(bool subscribe, IDataConsumer* subscription)
 {
-	if(subscribe) {
+	if(!subscribe) {
+		if(m_subscription) {
+			IDataConsumer* previous = m_subscription;
+			m_subscription = NULL;
+			previous->onLink(false, NULL);
+		}
+	} else {
 		if(m_subscription == subscription) return;
 		if(m_subscription) {
-			setSubscription(false, NULL);
+			onLink(false, NULL);
 		}
 		m_subscription = subscription;
 		if(subscription) {
-			IDataSourceUpdateNotifier* notifier = this;
-			if(subscription->m_notifier != notifier) {
-				if(subscription->m_notifier) {
-					IDataSourceUpdateNotifier* previous = subscription->m_notifier;
-					subscription->m_notifier = NULL;
-					previous->setSubscription(false, NULL);
-				}
-				subscription->m_notifier = notifier;
-				notifier->setSubscription(true, subscription);
-			}
-		}
-	} else if(m_subscription) {
-		DataSourceSubscription* previous = m_subscription;
-		m_subscription = NULL;
-		if(previous->m_notifier) {
-			IDataSourceUpdateNotifier* notifier = previous->m_notifier;
-			previous->m_notifier = NULL;
-			notifier->setSubscription(false, NULL);
+			subscription->onLink(true, this);
 		}
 	}
 }

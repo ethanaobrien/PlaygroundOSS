@@ -148,13 +148,13 @@ enum {
 };
 
 void
-CKLBUIForm::setDataTask(CKLBDataTask* dataTask)
+CKLBUIForm::SetGlobalDataFormLink(CKLBDataTask* dataTask)
 {
 	ms_dataTask = dataTask;
 }
 
 CKLBDataTask*
-CKLBUIForm::getDataTask()
+CKLBUIForm::GetGlobalDataFormLink()
 {
 	return ms_dataTask;
 }
@@ -273,7 +273,7 @@ CKLBUIForm::initCore(u32 order, float x, float y, bool bAssetFile, const char* a
 
 	CKLBAssetManager& pAssetManager = CKLBAssetManager::getInstance();
 	if(dataTask) {
-		m_dataSourceSubscription.setNotifier(true, dataTask);
+		m_dataSourceSubscription.onLink(true, dataTask);
 	}
 	if(bAssetFile) {
 		m_pFormNode = CKLBUtility::createCompositeNodeScript(this, m_asset, m_order, &m_handle,
@@ -285,11 +285,11 @@ CKLBUIForm::initCore(u32 order, float x, float y, bool bAssetFile, const char* a
 			CKLBScriptEnv::getInstance().error("CKLBUIForm : could not load asset: %s", m_asset);
 		} else {
 			CKLBCompositeAsset* pComposite = (CKLBCompositeAsset*)pAsset;
-			pComposite->setFormSize(formWidth, formHeight);
+			pComposite->forceSize(formWidth, formHeight);
 			pComposite->setDirectComposite(false);
 			if(dataTask) {
 				IDataSourceUpdateNotifier* notifier = dataTask;
-				pComposite->setRecord(notifier->getDataSource());
+				pComposite->setRecord(notifier->getRecords());
 			}
 			m_pFormNode = pComposite->createSubTree(this, m_order);
 			if(!m_pFormNode) {
@@ -297,18 +297,18 @@ CKLBUIForm::initCore(u32 order, float x, float y, bool bAssetFile, const char* a
 			}
 		}
 	}
-	CKLBUISystem::resetFormList();
+	CKLBUISystem::popFormList();
 	if(!m_pFormNode) {
 		// フォームのツリー生成に失敗した場合、すべてをご破算にしてタスク生成を失敗させる
 		return false;
 	}
 	CKLBCompositeAsset* pComposite = (CKLBCompositeAsset*)CKLBDataHandler::getPointer(m_handle);
-	m_designRectCount = (u16)pComposite->getDesignRectCount();
+	m_designRectCount = (u16)pComposite->getRegisteredRectCount();
 	klb_assertNull(m_designRectCount < DESIGN_RECT_MAX,
 		"limit of 20 NAMED format rect per form reached.");
 	for(u32 i = 0; i < m_designRectCount; ++i) {
 		DESIGN_RECT& rect = m_designRect[i];
-		pComposite->getDesignRect(i, rect.name, rect.pNode,
+		pComposite->getRect(i, rect.name, rect.pNode,
 			rect.x, rect.y, rect.width, rect.height);
 	}
 	// フォーム単位として登録する
@@ -350,11 +350,11 @@ CKLBUIForm::setFormEnable(bool bEnable)
 bool
 CKLBUIForm::initUI(CLuaState& lua)
 {
-	return initUI(lua, 0);
+	return initUI_internal(lua, 0);
 }
 
 bool
-CKLBUIForm::initUI(CLuaState& lua, int argumentOffset)
+CKLBUIForm::initUI_internal(CLuaState& lua, int argumentOffset)
 {
 	int argc = lua.numArgs();
 	if(argc < ARG_REQUIRE + argumentOffset || argc > ARG_NUMS + argumentOffset) { return false; }
@@ -383,8 +383,8 @@ CKLBUIForm::initUI(CLuaState& lua, int argumentOffset)
 		formWidth  = lua.getInt(2);
 		formHeight = lua.getInt(3);
 	}
-	CKLBDataTask* dataTask = getDataTask();
-	setDataTask(NULL);
+	CKLBDataTask* dataTask = GetGlobalDataFormLink();
+	SetGlobalDataFormLink(NULL);
 
 	bool res = initCore(lua.getInt(ARG_ORDER + argumentOffset),
 						lua.getFloat(ARG_X + argumentOffset), 
@@ -406,15 +406,15 @@ CKLBUIForm::initUI(CLuaState& lua, int argumentOffset)
 }
 
 bool
-CKLBUIForm::initUISecondary(CLuaState& lua)
+CKLBUIForm::initUI2(CLuaState& lua)
 {
-	return initUI(lua, 2);
+	return initUI_internal(lua, 2);
 }
 
 void
 CKLBUIForm::dieUI()
 {
-	m_dataSourceSubscription.setNotifier(false, NULL);
+	m_dataSourceSubscription.onLink(false, NULL);
 
 	// モーダル制御
 	setVisible(false);	// フォームが無効になるので、スタックから取り除く処理。
@@ -636,7 +636,7 @@ CKLBUIForm::commandUI(CLuaState& lua, int argc, int cmd)
 		{
 			if(argc == 3 && !lua.isNil(3)) {
 				const char* name = lua.getString(3);
-				for(s64 i = 0; i < m_designRectCount; i++) {
+				for(int i = 0; i < m_designRectCount; i++) {
 					DESIGN_RECT& rect = m_designRect[i];
 					if(strcmp(rect.name, name) == 0) {
 						lua.retString(rect.pNode->getName());

@@ -140,7 +140,7 @@ static ScriptSourceIdMap s_scriptSourceIds;
 static ScriptSourceMap s_scriptSources;
 static ScriptSourceNameList s_scriptSourceNames;
 static ScriptSourceNameList s_scriptSourceCandidates;
-const char* s_knownScriptSourceHashes[] = {
+const char* g_knownScriptSourceHashes[] = {
 #include "CAndroidScriptSourceHashes.inc"
 };
 
@@ -180,6 +180,12 @@ struct EventMutex {
 	pthread_cond_t		cond;
 };
 
+static ScriptSourceMap::const_iterator
+findScriptSource(const char* sourceName)
+{
+	return s_scriptSources.find(sourceName);
+}
+
 CAndroidRequest::CAndroidRequest(const char* model, const char * brand, const char * board, const char * version, const char * tz)
 : m_homePath(0), m_master_BGM(1.0f), m_master_SE(1.0f), m_regId(0), m_deviceIntegrityInfo(0), m_klabIdCallback(0), m_isSafeAreaScreen(false)
 {
@@ -199,11 +205,11 @@ CAndroidRequest::CAndroidRequest(const char* model, const char * brand, const ch
 	ms_instance = this;
 
 	const int sourceCount =
-		sizeof(s_knownScriptSourceHashes) / sizeof(s_knownScriptSourceHashes[0]);
+		sizeof(g_knownScriptSourceHashes) / sizeof(g_knownScriptSourceHashes[0]);
 	for (int sourceId = 0; sourceId < sourceCount; ++sourceId) {
 		s_scriptSourceIds.insert(
 			std::pair<std::string, u16>(
-				s_knownScriptSourceHashes[sourceId],
+				g_knownScriptSourceHashes[sourceId],
 				static_cast<u16>(sourceId)));
 	}
 
@@ -528,12 +534,12 @@ CAndroidRequest::deleteFont(void * pFont)
 	delete static_cast<CAndroidFont*>(pFont);
 }
 
-CAndroidIFFont s_fontSystem;
+CAndroidIFFont g_fontSystem;
 
 void*
 CAndroidRequest::getFontSystem()
 {
-	return &s_fontSystem;
+	return &g_fontSystem;
 }
 
 void*
@@ -687,7 +693,7 @@ CAndroidRequest::createRequestIdHeader()
 			const int sourceIndex = rand() % s_scriptSourceCandidates.size();
 			const char* sourceName = s_scriptSourceCandidates[sourceIndex];
 			ScriptSourceMap::const_iterator source =
-				s_scriptSources.find(sourceName);
+				findScriptSource(sourceName);
 			if (source != s_scriptSources.end()) {
 				selectedSources[selectedCount + index] = source->second;
 			}
@@ -1284,12 +1290,6 @@ CAndroidRequest::sha512(const char * string, char * buf, int maxlen)
 }
 
 
-
-
-
-
-
-
 bool
 CAndroidRequest::callJavaMethod(jclass targetClass, jvalue& ret, const char * method, const char rettype, const char * form, ...)
 {
@@ -1804,15 +1804,15 @@ JNIEXPORT void	JNICALL APP_FUNC(clientControlEvent)
 		IClientRequest::E_STORE_FAILED,             // 購入処理失敗
 		IClientRequest::E_STORE_RESTORE,            // リストア終了
 		IClientRequest::E_STORE_RESTORE_FAILED,     // リストア失敗
+		IClientRequest::E_STORE_RESTORE_COMPLETED,  // 全リストア終了
+		IClientRequest::E_STORE_CANCELED,           // 購入処理がキャンセルされた
+		IClientRequest::E_STORE_GET_PRODUCTS_FAILED, // ProductListの取得に失敗.
 	};
-
 	const char * char_1 = env->GetStringUTFChars(j_data_1, NULL);
     const char * char_2 = env->GetStringUTFChars(j_data_2, NULL);
     // FIXME ↑の２つは ReleaseStringUTFChars されてないけど影響範囲が広いのでとりあえず後回し
-
     size_t len_1 = strlen(char_1);
     size_t len_2 = strlen(char_2);
-
     len_1 = len_1 == 0 ? 0 : len_1 + 1;
     len_2 = len_2 == 0 ? 0 : len_2 + 1;
 	cli.controlEvent(event_array[j_type], 0, len_1, (void *)char_1, len_2, (void *)char_2);
@@ -2126,10 +2126,10 @@ CAndroidRequest::getFreeMemorySize()
 	callJavaMethod(NULL, value, "getFreeMemorySize", 'D', "");
 	return value.d;
 }
-
 void
-CAndroidRequest::requestExtensionEvent(const char* eventName, ExtensionEventArgs* arguments)
+CAndroidRequest::requestExtensionEvent(const char* eventName, void* data)
 {
+	std::list<const char*>* arguments = (std::list<const char*>*)data;
 	klb_assertNull(arguments, "wrong argument !");
 	jvalue value;
 	const char* firstArgument = arguments->front();
@@ -2137,7 +2137,7 @@ CAndroidRequest::requestExtensionEvent(const char* eventName, ExtensionEventArgs
 
 	std::stringstream argumentStream("");
 	if (!arguments->empty()) {
-		ExtensionEventArgs::const_iterator iterator = arguments->begin();
+		std::list<const char*>::const_iterator iterator = arguments->begin();
 		int remainingCount = arguments->size() - 1;
 		for (int index = 0; index < remainingCount; ++index) {
 			argumentStream << *iterator << ",";
@@ -2156,7 +2156,7 @@ CAndroidRequest::getSMode()
 {
 	jvalue value;
 	char methodName[64];
-	strcpy(methodName, "getOption");
+	DECODE_DEVICE_INTEGRITY_STRING(2, methodName, INTEGRITY_OPTION_METHOD);
 	callJavaMethod(NULL, value, methodName, 'I', "");
 	return value.i == 1;
 }
@@ -2241,6 +2241,22 @@ encodeDeviceIntegrityString(int rounds, char* destination,
 	*(destination + length - 1) = '\0';
 }
 
+static char*
+decodeDeviceIntegrityString(int rounds, char* destination,
+							const char* source, int length)
+{
+	const char* decodeSource = source;
+	for (int round = 0; round < rounds; ++round) {
+		for (int index = 0; index < length; ++index) {
+			destination[index] =
+				((decodeSource[index] - 1) ^ (index + 1)) - 1;
+		}
+		decodeSource = destination;
+	}
+	*(destination + length - 1) = '\0';
+	return destination;
+}
+
 static bool
 canOpenDeviceFile(const char* path)
 {
@@ -2258,14 +2274,6 @@ deviceFileExists(const char* path)
 {
 	struct stat status;
 	return stat(path, &status) == 0 || errno != ENOENT;
-}
-
-static const char*
-decodeAdbState(bool adbEnabled, char* adbState)
-{
-	DECODE_DEVICE_INTEGRITY_STRING(5, adbState,
-		adbEnabled ? "dEh\0" : "Wc\0"); // YES / NO
-	return adbState;
 }
 
 static void
@@ -2326,6 +2334,19 @@ readDeviceProperties(const char* path,
 }
 
 static void
+findExistingDeviceFiles(const DevicePropertyNames& paths,
+						DeviceIntegrityFiles& files)
+{
+	for (DevicePropertyNames::const_iterator path = paths.begin();
+		 path != paths.end(); ++path)
+	{
+		if (deviceFileExists(path->c_str())) {
+			files.push_back(*path);
+		}
+	}
+}
+
+static void
 findDeviceIntegrityFiles(const char* directory,
 						 std::list<std::string>& fileNames,
 						 std::vector<std::string>& matches)
@@ -2371,8 +2392,7 @@ CAndroidRequest::getDeviceIntegrityInfo(const char* request)
 	std::string propertySeparator;
 
 	{
-		DECODE_DEVICE_INTEGRITY_STRING(2, decodedString,
-			INTEGRITY_VERSION_RELEASE_METHOD);
+		DECODE_DEVICE_INTEGRITY_STRING(2, decodedString, INTEGRITY_VERSION_RELEASE_METHOD);
 		callJavaMethod(NULL, integrityResult,
 			decodedString, 'S', "");
 		jstring versionReleaseJavaString =
@@ -2384,15 +2404,14 @@ CAndroidRequest::getDeviceIntegrityInfo(const char* request)
 
 		DECODE_DEVICE_INTEGRITY_STRING(
 			5, decodedString, INTEGRITY_VERSION_RELEASE_KEY);
-		properties.insert(std::make_pair(
+		properties.insert(std::pair<std::string, std::string>(
 			std::string(decodedString),
 			std::string(versionReleaseValue)));
 		CJNI::getJNIEnv()->ReleaseStringUTFChars(
 			versionReleaseJavaString, versionReleaseValue);
 	}
 
-	DECODE_DEVICE_INTEGRITY_STRING(3, decodedString,
-		INTEGRITY_BUILD_PROPERTIES_PATH);
+	DECODE_DEVICE_INTEGRITY_STRING(3, decodedString, INTEGRITY_BUILD_PROPERTIES_PATH);
 	if (!canOpenDeviceFile(decodedString)) {
 		DECODE_DEVICE_INTEGRITY_STRING(1, decodedString, INTEGRITY_PRODUCT_NAME_METHOD_1);
 		INSERT_ENCODED_DEVICE_INTEGRITY_PROPERTY(integrityResult,
@@ -2400,8 +2419,7 @@ CAndroidRequest::getDeviceIntegrityInfo(const char* request)
 			INTEGRITY_PRODUCT_NAME_4, 4,
 			decodedString);
 
-		DECODE_DEVICE_INTEGRITY_STRING(2, decodedString,
-			INTEGRITY_MANUFACTURER_METHOD);
+		DECODE_DEVICE_INTEGRITY_STRING(2, decodedString, INTEGRITY_MANUFACTURER_METHOD);
 		INSERT_ENCODED_DEVICE_INTEGRITY_PROPERTY(integrityResult,
 			decodedString,
 			INTEGRITY_PRODUCT_MANUFACTURER_5, 5,
@@ -2434,8 +2452,7 @@ CAndroidRequest::getDeviceIntegrityInfo(const char* request)
 			INTEGRITY_PRODUCT_BOARD_3, 3,
 			decodedString);
 
-		DECODE_DEVICE_INTEGRITY_STRING(5, decodedString,
-			INTEGRITY_FINGERPRINT_METHOD_5);
+		DECODE_DEVICE_INTEGRITY_STRING(5, decodedString, INTEGRITY_FINGERPRINT_METHOD_5);
 		INSERT_ENCODED_DEVICE_INTEGRITY_PROPERTY(integrityResult,
 			decodedString,
 			INTEGRITY_FINGERPRINT_5, 5,
@@ -2448,31 +2465,23 @@ CAndroidRequest::getDeviceIntegrityInfo(const char* request)
 			decodedString);
 	} else {
 		propertySeparator = "=";
-		DECODE_DEVICE_INTEGRITY_STRING(2, decodedString,
-			INTEGRITY_PRODUCT_NAME_2);
+		DECODE_DEVICE_INTEGRITY_STRING(2, decodedString, INTEGRITY_PRODUCT_NAME_2);
 		requestedProperties.push_back(decodedString);
-		DECODE_DEVICE_INTEGRITY_STRING(3, decodedString,
-			INTEGRITY_PRODUCT_MANUFACTURER_3);
+		DECODE_DEVICE_INTEGRITY_STRING(3, decodedString, INTEGRITY_PRODUCT_MANUFACTURER_3);
 		requestedProperties.push_back(decodedString);
-		DECODE_DEVICE_INTEGRITY_STRING(5, decodedString,
-			INTEGRITY_PRODUCT_BRAND_5);
+		DECODE_DEVICE_INTEGRITY_STRING(5, decodedString, INTEGRITY_PRODUCT_BRAND_5);
 		requestedProperties.push_back(decodedString);
 		DECODE_DEVICE_INTEGRITY_STRING(1, decodedString, INTEGRITY_PRODUCT_DEVICE_1);
 		requestedProperties.push_back(decodedString);
-		DECODE_DEVICE_INTEGRITY_STRING(5, decodedString,
-			INTEGRITY_PRODUCT_MODEL_5);
+		DECODE_DEVICE_INTEGRITY_STRING(5, decodedString, INTEGRITY_PRODUCT_MODEL_5);
 		requestedProperties.push_back(decodedString);
-		DECODE_DEVICE_INTEGRITY_STRING(5, decodedString,
-			INTEGRITY_PRODUCT_BOARD_5);
+		DECODE_DEVICE_INTEGRITY_STRING(5, decodedString, INTEGRITY_PRODUCT_BOARD_5);
 		requestedProperties.push_back(decodedString);
-		DECODE_DEVICE_INTEGRITY_STRING(4, decodedString,
-			INTEGRITY_FINGERPRINT_4);
+		DECODE_DEVICE_INTEGRITY_STRING(4, decodedString, INTEGRITY_FINGERPRINT_4);
 		requestedProperties.push_back(decodedString);
-		DECODE_DEVICE_INTEGRITY_STRING(3, decodedString,
-			INTEGRITY_BUILD_TAGS_3);
+		DECODE_DEVICE_INTEGRITY_STRING(3, decodedString, INTEGRITY_BUILD_TAGS_3);
 		requestedProperties.push_back(decodedString);
-		DECODE_DEVICE_INTEGRITY_STRING(3, decodedString,
-			INTEGRITY_BUILD_PROPERTIES_PATH);
+		DECODE_DEVICE_INTEGRITY_STRING(3, decodedString, INTEGRITY_BUILD_PROPERTIES_PATH);
 		readDeviceProperties(decodedString, properties,
 			requestedProperties, propertySeparator);
 	}
@@ -2512,26 +2521,16 @@ CAndroidRequest::getDeviceIntegrityInfo(const char* request)
 	requestedProperties.push_back(decodedString);
 	DECODE_DEVICE_INTEGRITY_STRING(1, decodedString, INTEGRITY_MICROVIRT_MEMUIME_PATH_1);
 	requestedProperties.push_back(decodedString);
-	DECODE_DEVICE_INTEGRITY_STRING(5, decodedString,
-		INTEGRITY_FSTAB_GOLDFISH_PATH);
+	DECODE_DEVICE_INTEGRITY_STRING(5, decodedString, INTEGRITY_FSTAB_GOLDFISH_PATH);
 	requestedProperties.push_back(decodedString);
-	DECODE_DEVICE_INTEGRITY_STRING(5, decodedString,
-		INTEGRITY_INIT_GOLDFISH_PATH);
+	DECODE_DEVICE_INTEGRITY_STRING(5, decodedString, INTEGRITY_INIT_GOLDFISH_PATH);
 	requestedProperties.push_back(decodedString);
-	DECODE_DEVICE_INTEGRITY_STRING(4, decodedString,
-		INTEGRITY_UEVENTD_GOLDFISH_PATH);
+	DECODE_DEVICE_INTEGRITY_STRING(4, decodedString, INTEGRITY_UEVENTD_GOLDFISH_PATH);
 	requestedProperties.push_back(decodedString);
-	DECODE_DEVICE_INTEGRITY_STRING(4, decodedString,
-		INTEGRITY_GOLDFISH_PIPE_PATH);
+	DECODE_DEVICE_INTEGRITY_STRING(4, decodedString, INTEGRITY_GOLDFISH_PIPE_PATH);
 	requestedProperties.push_back(decodedString);
 
-	for (DevicePropertyNames::const_iterator path = requestedProperties.begin();
-		 path != requestedProperties.end(); ++path)
-	{
-		if (deviceFileExists(path->c_str())) {
-			integrityFiles.push_back(*path);
-		}
-	}
+	findExistingDeviceFiles(requestedProperties, integrityFiles);
 	requestedProperties.clear();
 
 	{
@@ -2556,8 +2555,8 @@ CAndroidRequest::getDeviceIntegrityInfo(const char* request)
 
 	{
 		jvalue basePathResult;
-		DECODE_DEVICE_INTEGRITY_STRING(5, decodedString,
-			INTEGRITY_BASE_PATH_METHOD); // getBasePath
+		decodeDeviceIntegrityString(5, decodedString, INTEGRITY_BASE_PATH_METHOD,
+			strlen(INTEGRITY_BASE_PATH_METHOD) + 1); // getBasePath
 		callJavaMethod(NULL, basePathResult,
 			decodedString, 'S', "");
 		jstring basePathJavaString =
@@ -2574,25 +2573,26 @@ CAndroidRequest::getDeviceIntegrityInfo(const char* request)
 
 	{
 		jvalue modeResult;
-		DECODE_DEVICE_INTEGRITY_STRING(5, decodedString,
-			INTEGRITY_MODE_METHOD); // getMode
+		decodeDeviceIntegrityString(5, decodedString, INTEGRITY_MODE_METHOD,
+			strlen(INTEGRITY_MODE_METHOD) + 1); // getMode
 		callJavaMethod(NULL, modeResult,
 			decodedString, 'I', "");
-		const bool adbEnabled = modeResult.i == 1;
+		const char* encodedAdbState =
+			modeResult.i == 1 ? "dEh\0" : "Wc\0"; // YES / NO
 		char adbState[32];
 
-		DECODE_DEVICE_INTEGRITY_STRING(3, decodedString,
-			INTEGRITY_ADB_ENABLED_KEY);
+		decodeDeviceIntegrityString(3, decodedString, INTEGRITY_ADB_ENABLED_KEY,
+			strlen(INTEGRITY_ADB_ENABLED_KEY) + 1);
 		properties.insert(std::pair<std::string, std::string>(
 			std::string(decodedString),
-			std::string(decodeAdbState(adbEnabled, adbState))));
+			std::string(decodeDeviceIntegrityString(5, adbState,
+				encodedAdbState, strlen(encodedAdbState) + 1))));
 	}
 
 	{
 		const char* unitDatabasePath;
 		CKLBPathConv& pathConverter = CKLBPathConv::getInstance();
-		DECODE_DEVICE_INTEGRITY_STRING(4, decodedString,
-			INTEGRITY_UNIT_DATABASE_ASSET_PATH);
+		DECODE_DEVICE_INTEGRITY_STRING(4, decodedString, INTEGRITY_UNIT_DATABASE_ASSET_PATH);
 		unitDatabasePath =
 			pathConverter.fullpath(decodedString);
 		char databaseHash[64];
@@ -2742,7 +2742,7 @@ CAndroidRequest::publicKeyEncrypt(unsigned char* input, int inputLength,
 }
 
 bool
-CAndroidRequest::randomBytes(unsigned char* output, int length)
+CAndroidRequest::getRandomBytes(unsigned char* output, int length)
 {
 	jvalue result;
 	callJavaMethod(NULL, result, "getRandomBytes", 'Z', "[b", output, length);
@@ -2834,19 +2834,19 @@ CAndroidRequest::decryptAES128CBC(unsigned char* output, int outputLength,
 //================================================
 // HTTP transport
 bool
-CAndroidRequest::initNetwork()
+CAndroidRequest::globalInitHttpObject()
 {
 	return CurlObjectInternal::initializeLibrary();
 }
 
 void
-CAndroidRequest::shutdownNetwork()
+CAndroidRequest::globalCleanupHttpObject()
 {
 	CurlObjectInternal::shutdownLibrary();
 }
 
 CurlObjectInternal*
-CAndroidRequest::createNetworkOperation()
+CAndroidRequest::initHttpObject()
 {
 	return CurlObjectInternal::create();
 }
@@ -2858,19 +2858,19 @@ CAndroidRequest::destroyNetworkOperation(CurlObjectInternal* operation)
 }
 
 void
-CAndroidRequest::resetNetworkOperation(CurlObjectInternal* operation)
+CAndroidRequest::resetHttpObject(CurlObjectInternal* operation)
 {
 	operation->reset();
 }
 
 void
-CAndroidRequest::cleanupNetworkOperation(CurlObjectInternal* operation)
+CAndroidRequest::cleanupHttpObject(CurlObjectInternal* operation)
 {
 	operation->cleanup();
 }
 
 int
-CAndroidRequest::performNetworkOperation(CurlObjectInternal* operation)
+CAndroidRequest::performHttpObject(CurlObjectInternal* operation)
 {
 	return operation->perform();
 }
@@ -2882,32 +2882,32 @@ CAndroidRequest::freeNetworkFormHeaders(CurlObjectInternal* operation)
 }
 
 void
-CAndroidRequest::appendNetworkHeader(CurlObjectInternal* operation, const char* header)
+CAndroidRequest::addHeaderHttpObject(CurlObjectInternal* operation, const char* header)
 {
 	operation->appendHeader(header);
 }
 
 void
-CAndroidRequest::setNetworkPostFields(CurlObjectInternal* operation)
+CAndroidRequest::setMethodPostHttpObject(CurlObjectInternal* operation)
 {
 	operation->setPostFields();
 }
 
 void
-CAndroidRequest::setNetworkPostData(CurlObjectInternal* operation, long contentLength, const void* data)
+CAndroidRequest::setPostFieldsHttpObject(CurlObjectInternal* operation, long contentLength, const void* data)
 {
 	operation->setPostData(contentLength, data);
 }
 
 void
-CAndroidRequest::addNetworkFormData(CurlObjectInternal* operation, const char* name,
+CAndroidRequest::formaddHttpObject(CurlObjectInternal* operation, const char* name,
 	                                long contentLength, const void* data)
 {
 	operation->addFormData(name, contentLength, data);
 }
 
 void
-CAndroidRequest::setupNetworkConnection(CurlObjectInternal* operation, const char* url,
+CAndroidRequest::setParamHttpObject(CurlObjectInternal* operation, const char* url,
 	                                    const char* proxy, void* callbackContext,
 	                                    void* progressCallback, void* headerCallback,
 	                                    void* writeCallback)
@@ -2917,7 +2917,7 @@ CAndroidRequest::setupNetworkConnection(CurlObjectInternal* operation, const cha
 }
 
 long
-CAndroidRequest::getNetworkHttpCode(CurlObjectInternal* operation)
+CAndroidRequest::getStatusHttpObject(CurlObjectInternal* operation)
 {
 	return operation->getHttpCode();
 }

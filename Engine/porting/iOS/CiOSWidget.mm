@@ -24,7 +24,7 @@
 #include "CiOSPlatform.h"
 #import <UIKit/UIKit.h>
 #import "CiOSWebView.h"
-#include "CiOSPathConv.h"
+#include "CAndroidPathConv.h"
 #import <CoreMedia/CoreMedia.h>
 
 CiOSWidget::CiOSWidget(CiOSPlatform * pParent)
@@ -116,10 +116,12 @@ CiOSTextWidget::~CiOSTextWidget()
         ms_end = m_prev;
     }
     if(m_pTextBox) {
+        [m_pTextBox setDelegate:nil];
         [m_pTextBox resignFirstResponder];
         [m_pTextBox removeFromSuperview];
     }
     if(m_pTextView) {
+        [m_pTextView setDelegate:nil];
         [m_pTextView resignFirstResponder];
         [m_pTextView removeFromSuperview];
     }
@@ -164,7 +166,9 @@ CiOSTextWidget::setAllVisible(bool visible)
 UIFont *
 CiOSTextWidget::getFont()
 {
-    return (!m_pFont) ? [UIFont systemFontOfSize:16] : m_pFont->getFontScaled();
+    if(!m_pFont) return [UIFont systemFontOfSize:16];
+    float size = m_pFont->getFontSize();
+    return [UIFont systemFontOfSize:size];
 }
 const char *
 CiOSTextWidget::getFontName()
@@ -218,7 +222,7 @@ CiOSTextWidget::getText(char * pBuf, int maxlen)
             pstr = [m_pTextBox.text UTF8String];
             break;
     }
-    int len = strlen(pstr);
+    size_t len = strlen(pstr);
     if(len >= maxlen) len = maxlen - 1;
     strncpy(pBuf, pstr, len);
     pBuf[len] = 0;
@@ -249,6 +253,7 @@ CiOSTextWidget::visible(bool bVisible)
     {
         case E_CONSOLE_TYPE_UITEXTVIEW:
             m_pTextView.hidden = (bVisible) ? NO : YES;
+            if(bVisible) [m_pTextView setNeedsDisplay];
             break;
         case E_CONSOLE_TYPE_UITEXTFIELD:
             m_pTextBox.hidden = (bVisible) ? NO : YES;
@@ -383,6 +388,7 @@ CiOSTextWidget::set_move(int x, int y, int width, int height)
                                            y / scale,
                                            width /scale,
                                            height / scale);
+            m_pTextView.textContainerInset = UIEdgeInsetsMake((height > 64) ? 2 : (height / 2 - 16) / 2, 0, 0, 0);
             break;
             
         case E_CONSOLE_TYPE_UITEXTFIELD:
@@ -545,11 +551,11 @@ CiOSWebWidget::~CiOSWebWidget()
 }
 
 CiOSWebWidget *
-CiOSWebWidget::searchWidget(UIWebView *pWebView)
+CiOSWebWidget::searchWidget(WKWebView *pWebView)
 {
     CiOSWebWidget * pWidget = ms_begin;
     while(pWidget) {
-        if(pWidget->m_pWebView == pWebView) break;
+        if([pWidget->m_pWebView isWebViewEqual:pWebView]) break;
         pWidget = pWidget->m_next;
     }
     return pWidget;
@@ -560,10 +566,12 @@ CiOSWebWidget::create(CONTROL type, int id,
                       const char *caption, int x, int y, int width, int height,
                       const char * token,
                       const char * region,
-                      const char * client,
+                      const char * bundleVersion,
+                      const char * clientVersion,
                       const char * consumerKey,
                       const char * applicationId,
-                      const char * userID)
+                      const char * userID,
+                      const char * lang)
 {
     EAGLView * pView = getPlatform().getView();
     switch(type)
@@ -583,17 +591,10 @@ CiOSWebWidget::create(CONTROL type, int id,
     
     const char * pform = CPFInterface::getInstance().platform().getPlatform();
     
-    [m_pWebView setCustomHeaders:token:region:client:consumerKey:applicationId:userID:pform];
+    [m_pWebView setCustomHeaders:token:region:bundleVersion:clientVersion:consumerKey:applicationId:userID:lang:pform];
     
 //    setText(caption);	// 2012.12.11  下でもやっているんのでコメントアウト
     set_bgcolor();
-    m_pWebView.delegate = pView;
-    m_pWebView.scalesPageToFit = YES;
-    m_pWebView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    
-    m_pWebView.opaque = NO;             // 不透明をNO状態にすることで透過が可能
-    
-    ((UIScrollView *)[[m_pWebView subviews] objectAtIndex:0]).bounces = NO;
     [pView addSubview:m_pWebView];
     bool result = init(id, x, y, width, height);
     return setText(caption) && result;
@@ -620,15 +621,27 @@ CiOSWebWidget::getText(char * pBuf, int maxlen)
 bool
 CiOSWebWidget::setText(const char * string)
 {
+    if(!string || !*string) {
+        if(m_pNowURL) delete [] m_pNowURL;
+        m_pNowURL = strdup("");
+        return true;
+    }
+
+    if(strlen(string) > 11 && !memcmp(string, "javascript:", 11)) {
+        const char * script = string + 11;
+        [m_pWebView evaluateJavaScript:[NSString stringWithUTF8String:script]];
+        return true;
+    }
+
     NSURL * url = [[NSURL alloc] initWithString:[NSString stringWithUTF8String:string]];
     NSURLRequest * req = [[NSURLRequest alloc] initWithURL:url];
     [m_pWebView loadRequest:req];
     [req release];
     [url release];
 
+    if(m_pNowURL) delete [] m_pNowURL;
     char * buf = new char [ strlen(string) + 1 ];
     strcpy(buf, string);
-    if(m_pNowURL) delete [] m_pNowURL;
     m_pNowURL = buf;
     return true;
 }
@@ -645,13 +658,13 @@ CiOSWebWidget::set_bgcolor()
     }
     
     UIColor * uibg = [UIColor colorWithRed:bgColor[2] green:bgColor[1] blue:bgColor[0] alpha:bgColor[3]];
-    m_pWebView.backgroundColor = uibg;
+    [m_pWebView setBgColor:uibg];
 }
 
 void
 CiOSWebWidget::visible(bool bVisible)
 {
-    m_pWebView.hidden = (bVisible) ? NO : YES;
+    [m_pWebView setVisible:bVisible];
 }
 
 void
@@ -663,10 +676,9 @@ void
 CiOSWebWidget::set_move(int x, int y, int width, int height)
 {
     float scale = getScale();
-    m_pWebView.frame = CGRectMake(x / scale,
-                                  y / scale,
-                                  width /scale,
-                                  height / scale);
+    if(width == 0) width = 1;
+    if(height == 0) height = 1;
+    [m_pWebView setFrame:x / scale :y / scale :width / scale :height / scale];
 }
 
 void
@@ -678,7 +690,13 @@ CiOSWebWidget::cmd(int cmd, ...)
         case WEB_SET_SCALESPAGETOFIT:
         {
             int pagetofit = va_arg(ap, int);
-            m_pWebView.scalesPageToFit = (pagetofit) ? YES : NO;
+            [m_pWebView setScalesPageToFit:(pagetofit) ? YES : NO];
+            break;
+        }
+        case WEB_SET_WHITEURL:
+        {
+            NSString * url = [NSString stringWithUTF8String:va_arg(ap, const char *)];
+            [m_pWebView setWhiteList:url];
             break;
         }
             
@@ -800,7 +818,7 @@ CiOSMovieWidget::setText(const char * string)
     if(m_pNowPATH) delete [] m_pNowPATH;
     m_pNowPATH = (const char *)buf;
 
-    CiOSPathConv& pathconv = CiOSPathConv::getInstance();
+    CKLBPathConv& pathconv = CKLBPathConv::getInstance();
     const char * path = pathconv.fullpath(m_pNowPATH);
 
     if( path )
@@ -962,7 +980,6 @@ CiOSActivityIndicator::create(CONTROL type, int id,
             m_pActView = [[[UIActivityIndicatorView alloc] init] autorelease];
             m_pActView.hidesWhenStopped = NO;
             m_pActView.activityIndicatorViewStyle = UIActivityIndicatorViewStyleGray;
-            m_size = 21.0f;
             break;
     }
     
@@ -974,20 +991,14 @@ CiOSActivityIndicator::create(CONTROL type, int id,
 void
 CiOSActivityIndicator::set_move(int x, int y, int width, int height)
 {
-    float version = [[[UIDevice currentDevice] systemVersion] floatValue];
     float scale = getScale();
     m_pActView.frame = CGRectMake(x / scale,
                                   y / scale,
                                   width /scale,
                                   height / scale);
-    if(version >= 5) {
-        // iOS 5.0以降
-        float base = (m_width > m_height) ? m_height : m_width;
-        float ind_scale = base / (scale * m_size);
-        if(ind_scale > 0) [m_pActView setTransform:CGAffineTransformMakeScale(ind_scale, ind_scale)];
-
-        //[m_pActView.layer setValue:[NSNumber numberWithFloat:ind_scale] forKeyPath:@"transform.scale"];
-    }
+    float base = (m_width > m_height) ? m_height : m_width;
+    float ind_scale = base / (scale * 36.0f);
+    if(ind_scale > 0) [m_pActView setTransform:CGAffineTransformMakeScale(ind_scale, ind_scale)];
 }
 
 
@@ -1054,14 +1065,10 @@ CiOSActivityIndicator::cmd(int cmd, ...)
                     break;
                 }
             }
-            float version = [[[UIDevice currentDevice] systemVersion] floatValue];
-            if(version > 5) {
-                float scale = getScale();
-                float base = (m_width > m_height) ? m_height : m_width;
-                float ind_scale = base / (scale * m_size);
-                if(ind_scale > 0)[m_pActView setTransform:CGAffineTransformMakeScale(ind_scale, ind_scale)];
-                //[m_pActView.layer setValue:[NSNumber numberWithFloat:ind_scale] forKeyPath:@"transform.scale"];
-            }
+            float scale = getScale();
+            float base = (m_width > m_height) ? m_height : m_width;
+            float ind_scale = base / (scale * 36.0f);
+            if(ind_scale > 0)[m_pActView setTransform:CGAffineTransformMakeScale(ind_scale, ind_scale)];
             break;
         }
     }

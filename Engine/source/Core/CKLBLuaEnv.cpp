@@ -10,9 +10,9 @@
 #include "CKLBDrawTask.h"
 #include "CKLBUtility.h"
 #include "KLBPlatformMetrics.h"
-
-extern void KLBUnregisterObjectName(void* object, const char* className);
-extern void KLBRegisterObjectName(void* object, const char* className, int flags);
+#include <list>
+extern void OnGlobalShutdown(void* object, const char* className);
+extern void KLBRegisterObjectName(void* object, const char* className, long flags);
 #include "KLBBase64.h"
 #ifdef _WIN32
 #include <Windows.h>
@@ -43,7 +43,7 @@ CKLBLuaEnv::CKLBLuaEnv()
 
 CKLBLuaEnv::~CKLBLuaEnv()
 {
-	KLBUnregisterObjectName(this, "CKLBLuaEnv");
+	OnGlobalShutdown(this, "CKLBLuaEnv");
     finishLuaEnv();
 }
 
@@ -233,10 +233,95 @@ CKLBLuaEnv::setupLuaEnv()
     return true;
 }
 
-// Script names pulled in through include(). The loader keeps the list; no
-// current code path reads it back.
+// Screens (script directories) loaded through sysLoad(), collected for the
+// screen tracking data sent on iOS.
 static std::list<std::string> s_includedScripts;
-void CKLBLuaEnv_emptyPlaceholder() {} // placeholder name: shipped has an unreferenced empty function here
+#if defined(__APPLE__)
+static void* s_trackingMutex = NULL;
+static std::string* s_lastTrackedPath = NULL;
+#endif
+
+void
+sendScreenTrackingData()
+{
+#if defined(__APPLE__)
+	if(s_includedScripts.empty()) {
+		return;
+	}
+	CPFInterface::getInstance().platform().mutexLock(s_trackingMutex);
+	std::string paths("");
+	if(s_lastTrackedPath) {
+		paths += *s_lastTrackedPath;
+		paths += ";";
+		delete s_lastTrackedPath;
+		s_lastTrackedPath = NULL;
+	}
+	std::list<std::string>::iterator it = s_includedScripts.begin();
+	for(;;) {
+		paths += *it;
+		if(++it == s_includedScripts.end()) break;
+		paths += ",";
+	}
+	s_lastTrackedPath = new std::string(s_includedScripts.back());
+	s_includedScripts.clear();
+	CPFInterface::getInstance().platform().mutexUnlock(s_trackingMutex);
+
+	char luaPath[100];
+	strncpy(luaPath, paths.c_str(), sizeof(luaPath));
+	luaPath[sizeof(luaPath) - 1] = '\0';
+
+	std::list<const char*> args;
+	args.push_back("ScreenTrackingData");
+	args.push_back("LuaPath");
+	args.push_back(luaPath);
+	CPFInterface::getInstance().platform().requestExtensionEvent("FirebaseOnExtensionEventRequest", &args);
+#endif
+}
+
+#if defined(__APPLE__)
+static bool s_trackingMutexReady = false;
+
+static void
+addScreenTrackingPath(const char * scriptUrl)
+{
+	std::string path(scriptUrl);
+	size_t nameEnd = path.rfind('/');
+	if(nameEnd == std::string::npos) {
+		return;
+	}
+	size_t nameStart = path.rfind('/', nameEnd - 1);
+	if(nameStart == std::string::npos) {
+		return;
+	}
+	std::string screen = path.substr(nameStart + 1, nameEnd - nameStart - 1);
+	if(strcmp(screen.c_str(), "m_top") == 0 && !s_trackingMutexReady) {
+		s_trackingMutex = CPFInterface::getInstance().platform().allocMutex();
+		s_trackingMutexReady = true;
+	}
+	if(!s_trackingMutexReady) {
+		return;
+	}
+	CPFInterface::getInstance().platform().mutexLock(s_trackingMutex);
+	if(!s_includedScripts.empty()) {
+		if(strcmp(s_includedScripts.back().c_str(), screen.c_str()) == 0) {
+			CPFInterface::getInstance().platform().mutexUnlock(s_trackingMutex);
+			return;
+		}
+	} else if(s_lastTrackedPath && strcmp(s_lastTrackedPath->c_str(), screen.c_str()) == 0) {
+		CPFInterface::getInstance().platform().mutexUnlock(s_trackingMutex);
+		return;
+	}
+	s_includedScripts.push_back(screen);
+	size_t count = s_includedScripts.size();
+	if(count <= 6) {
+		CPFInterface::getInstance().platform().mutexUnlock(s_trackingMutex);
+		return;
+	}
+	CPFInterface::getInstance().platform().mutexUnlock(s_trackingMutex);
+	sendScreenTrackingData();
+}
+#endif
+
 int
 CKLBLuaEnv::setGCRatio(lua_State * L)
 {
@@ -289,6 +374,9 @@ CKLBLuaEnv::load(lua_State *L)
 	bool bResult = false;
     if(scriptUrl) {
 		bResult = env.sysLoad(scriptUrl);
+#if defined(__APPLE__)
+		addScreenTrackingPath(scriptUrl);
+#endif
 	}
 	lua.retBoolean(bResult);
     return 1;
@@ -299,7 +387,8 @@ CKLBLuaEnv::addExtMsg(lua_State * L)
 {
 	CLuaState lua(L);
 	CKLBLuaEnv& env = CKLBLuaEnv::getInstance();
-	if(lua.numArgs() != 3) {
+	int argc = lua.numArgs();
+	if(argc != 3) {
 		env.errMsg("invalid arguments to addExtMsg");
 		return 0;
 	}
@@ -309,13 +398,13 @@ CKLBLuaEnv::addExtMsg(lua_State * L)
 	CPFInterface::getInstance().platform().addExtMsg(key, value, sendImmediately);
 	return 0;
 }
-
 int
 CKLBLuaEnv::sendException(lua_State * L)
 {
 	CLuaState lua(L);
 	CKLBLuaEnv& env = CKLBLuaEnv::getInstance();
-	if(lua.numArgs() != 1) {
+	int argc = lua.numArgs();
+	if(argc != 1) {
 		env.errMsg("invalid arguments to sendException");
 		return 0;
 	}
@@ -323,7 +412,6 @@ CKLBLuaEnv::sendException(lua_State * L)
 	CPFInterface::getInstance().platform().sendException(message);
 	return 0;
 }
-
 int
 CKLBLuaEnv::copyToClipBoard(lua_State * L)
 {
@@ -358,7 +446,7 @@ CKLBLuaEnv::requestExtensionEvent(lua_State * L)
 	klb_assertNull(argc > 0, "invalid arguments");
 
 	const char * eventName = lua.getString(1);
-	IPlatformRequest::ExtensionEventArgs arguments;
+	std::list<const char*> arguments;
 	for(int i = 2; i <= argc; ++i) {
 		klb_assertNull(lua.isString(i), "wrong argument !");
 		arguments.push_back(lua.getString(i));
@@ -656,94 +744,6 @@ CKLBLuaEnv::systemInfo(lua_State * L)
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 IReadStream *
 CKLBLuaEnv::openScript(const char * scriptUrl)
 {
@@ -886,9 +886,9 @@ CKLBLuaEnv::loadScript(const char *scriptUrl)
     if(ret == 0) { return false; }
 
 	int cmp = strncmp(scriptUrl, "file://install/", 15);
+	int offset = (cmp == 0) ? 15 : 0;
 	CPFInterface& pfif = CPFInterface::getInstance();
-	bool installed = (cmp == 0);
-	pfif.platform().leaveBreadcrumb(scriptUrl + (installed ? 15 : 0));
+	pfif.platform().leaveBreadcrumb(scriptUrl + offset);
 	CPFInterface::getInstance().platform().registerScriptSource((const char *)buf, ssize, scriptUrl);
     
     
@@ -1113,12 +1113,6 @@ CKLBLuaEnv::errMsg(const char *str)
 
 
 
-
-
-
-
-
-
 int
 CKLBLuaEnv::includefile(lua_State * L)
 {
@@ -1126,6 +1120,12 @@ CKLBLuaEnv::includefile(lua_State * L)
 	const char * modname = lua.getString(1);
 #ifndef DEBUG_LUAEDIT
 	IReadStream * pStream = openScript(modname);
+#if defined(__APPLE__)
+	if(!pStream) {
+		lua.retBoolean(false);
+		return 1;
+	}
+#endif
 	/*
 	IReadStream * pStream;
 	pStream = CPFInterface::getInstance().platform().openReadStream(modname);

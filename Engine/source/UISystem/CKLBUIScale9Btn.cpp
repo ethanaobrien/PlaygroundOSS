@@ -59,7 +59,7 @@ CKLBUIScale9Btn::setText(const char* text)
 }
 
 void
-CKLBUIScale9Btn::setTextAlign(u16 align)
+CKLBUIScale9Btn::setAlign(u16 align)
 {
 	m_textAlign = align;
 }
@@ -72,7 +72,7 @@ CKLBUIScale9Btn::init(u32 priority)
 }
 
 void
-CKLBUIScale9Btn::setTextShadow(u32 color, s32 offsetX, s32 offsetY, float blur, u32 shadowEnabled)
+CKLBUIScale9Btn::setFX(u32 color, s32 offsetX, s32 offsetY, float blur, u32 shadowEnabled)
 {
 	m_shadowColor = color;
 	m_shadowOffsetX = offsetX;
@@ -141,8 +141,9 @@ CKLBUIScale9Btn::rebuildTextInternal()
 		insetBottom);
 
 	u32 textAlpha = m_textAlpha;
-	m_labelNode->setTextColor((textAlpha << 24) | m_textColor);
-	m_labelNode->setShadow(
+	u32 textColor = m_textColor;
+	m_labelNode->setTextColor((textAlpha << 24) | textColor);
+	m_labelNode->setFX(
 		m_shadowColor,
 		m_shadowOffsetX,
 		m_shadowOffsetY,
@@ -153,7 +154,7 @@ CKLBUIScale9Btn::rebuildTextInternal()
 }
 
 CKLBNode*
-CKLBUIScale9Btn::createSubTree(CKLBAsset* pAsset, u32 priority)
+CKLBUIScale9Btn::wrapCreateTree(CKLBAsset* pAsset, u32 priority)
 {
 	// The button builds its own visual instead of letting the asset do it: a
 	// 9-slice image becomes a scale9 command stretched to the touch surface,
@@ -166,7 +167,6 @@ CKLBUIScale9Btn::createSubTree(CKLBAsset* pAsset, u32 priority)
 		bool isScale9 = (pImage->hasStandardAttribute(CKLBImageAsset::IS_SCALE9) != 0);
 		CKLBRenderingManager& pRdrMgr = CKLBRenderingManager::getInstance();
 
-		CKLBRenderCommand* pSprite;
 		if (isScale9) {
 			CKLBSpriteScale9* pScale9 = (CKLBSpriteScale9*)pRdrMgr.allocateCommandSprite(pImage, priority, true);
 			if (pScale9) {
@@ -174,7 +174,7 @@ CKLBUIScale9Btn::createSubTree(CKLBAsset* pAsset, u32 priority)
 				pScale9->setHeight((s32)m_touchSurface.beforeTransform[3]);
 				pScale9->endSizeUpdate();
 			}
-			pSprite = pScale9;
+			m_scale9Render = pScale9;
 		} else {
 			CKLBDynSprite* pDynSprite = pRdrMgr.allocateCommandDynSprite(4, 6, priority);
 			if (pDynSprite && (pImage->getIndexCount() == 6) && (pImage->getVertexCount() == 4)) {
@@ -196,9 +196,8 @@ CKLBUIScale9Btn::createSubTree(CKLBAsset* pAsset, u32 priority)
 								 | CKLBDynSprite::MARK_CHANGE_XY
 								 | CKLBDynSprite::MARK_CHANGE_UV);
 			}
-			pSprite = pDynSprite;
+			m_scale9Render = pDynSprite;
 		}
-		m_scale9Render = pSprite;
 
 		pRoot->setTranslate(0.0f, 0.0f);
 		pRoot->setRender(m_scale9Render);
@@ -219,7 +218,7 @@ CKLBUIScale9Btn::setFont(const char* fontName, u16 fontSize, u32 color)
 }
 
 void
-CKLBUIScale9Btn::setTextColor(u32 color)
+CKLBUIScale9Btn::setColor(u32 color)
 {
 	m_textColor = color;
 }

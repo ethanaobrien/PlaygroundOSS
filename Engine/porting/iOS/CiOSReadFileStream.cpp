@@ -26,9 +26,8 @@
 
 #include "CPFInterface.h"
 #include "iOSFileLocation.h"
-#include "CiOSPathConv.h"
+#include "CAndroidPathConv.h"
 #include "CiOSReadFileStream.h"
-#include "CiOSWriteFileStream.h"
 
 #ifdef DEBUG_MEMORY
 CiOSReadFileStream * CiOSReadFileStream::ms_pBegin = 0;
@@ -42,14 +41,13 @@ const CiOSReadFileStream::LOCLIST CiOSReadFileStream::m_toplevel[3] = {
     { 0, 0}
 };
 
-CiOSReadFileStream::CiOSReadFileStream()
+CiOSReadFileStream::CiOSReadFileStream(u32 allowedFormats)
 : m_bReadOnly(true)
 , m_fd(-1)
 , m_fp(0)
 , m_eStat(CLOSED)
 , m_fullpath(0)
-, m_writeStream(0)
-, m_decrypter()
+, m_decrypter(allowedFormats)
 #ifdef DEBUG_MEMORY
 , m_pPrev(0), m_pNext(0)
 #endif
@@ -65,7 +63,6 @@ CiOSReadFileStream::CiOSReadFileStream()
 CiOSReadFileStream::~CiOSReadFileStream()
 {
     if(m_fp) fclose(m_fp);
-    if(m_fd > 0) close(m_fd);
     m_fd = -1;
     m_eStat = CLOSED;
     
@@ -86,18 +83,18 @@ CiOSReadFileStream::~CiOSReadFileStream()
 
 
 CiOSReadFileStream *
-CiOSReadFileStream::openStream(const char * path, const char * home)
+CiOSReadFileStream::openStream(const char * path, const char * home, u32 allowedFormats)
 {
     CiOSReadFileStream * pStream = 0;
     try {
-        pStream = new CiOSReadFileStream();
+        pStream = new CiOSReadFileStream(allowedFormats);
         if(!pStream) {
             return 0;
         }
         
         pStream->m_fullpath = 0;
         
-        CiOSPathConv& pathconv = CiOSPathConv::getInstance();
+        CKLBPathConv& pathconv = CKLBPathConv::getInstance();
         pStream->m_fullpath = pathconv.fullpath(path);
 
         if(!pStream->m_fullpath) {
@@ -143,9 +140,9 @@ CiOSReadFileStream::openStream(const char * path, const char * home)
 }
 
 CiOSReadFileStream *
-CiOSReadFileStream::openAssets(const char * path, const char * home)
+CiOSReadFileStream::openAssets(const char * path, const char * home, u32 allowedFormats)
 {
-    return openStream(path, home);
+    return openStream(path, home, allowedFormats);
 #if 0
     CiOSReadFileStream * pStream = 0;
     try {
@@ -201,6 +198,12 @@ CiOSReadFileStream::openAssets(const char * path, const char * home)
 #endif
 }
 
+bool
+CiOSReadFileStream::setUserOnly()
+{
+	return m_decrypter.isUserEncrypt();
+}
+
 s32 
 CiOSReadFileStream::getSize()
 {
@@ -209,13 +212,13 @@ CiOSReadFileStream::getSize()
         return -1;
     }
 
-	return file_stats.st_size - (m_decrypter.m_useNew ? 4 : 0);
+	return file_stats.st_size - m_decrypter.getHeaderSize();
 }
 
 s32
 CiOSReadFileStream::getPosition()
 {
-    return (s32)(ftell(m_fp) - (m_decrypter.m_useNew ? 4 : 0));
+    return (s32)(ftell(m_fp) - m_decrypter.getHeaderSize());
 }
 
 u8       
@@ -265,7 +268,11 @@ CiOSReadFileStream::readFloat()
 bool     
 CiOSReadFileStream::readBlock(void * buffer, u32 byteSize)
 {
-    u32 cnt;
+    if(!buffer || !m_fp) {
+        return false;
+    }
+
+    size_t cnt;
     
     cnt = fread(buffer, 1, byteSize, m_fp);
     m_decrypter.decryptBlck(buffer, cnt);
@@ -281,15 +288,13 @@ CiOSReadFileStream::getStatus()
 IWriteStream *  
 CiOSReadFileStream::getWriteStream()
 {
-    if(m_bReadOnly) return 0;   // m_bReadOnly が true の場合は read only 領域へのストリームなので、WriteStreamを返さない。
-    if(!m_writeStream) m_writeStream = new CiOSWriteFileStream(*this);
-    return m_writeStream;
+    return 0;
 }
 
 size_t
 CiOSReadFileStream::readU16arr(u16 *pBufferU16, size_t items)
 {
-    size_t cnt = fread(pBufferU16, sizeof(u16), items, m_fp);
+    u32 cnt = fread(pBufferU16, sizeof(u16), items, m_fp);
     m_decrypter.decryptBlck(pBufferU16, sizeof(u16) * cnt);
 
     // iOS と Android/ARM では元々big endian なので、バイトオーダーの入れ替えは特に不要。
@@ -300,7 +305,7 @@ CiOSReadFileStream::readU16arr(u16 *pBufferU16, size_t items)
 size_t
 CiOSReadFileStream::readU32arr(u32 *pBufferU32, size_t items)
 {
-    size_t cnt = fread(pBufferU32, sizeof(u32), items, m_fp);    
+    u32 cnt = fread(pBufferU32, sizeof(u32), items, m_fp);    
     m_decrypter.decryptBlck(pBufferU32, sizeof(u32) * cnt);
 
 	// iOS と Android/ARM では元々big endian なので、バイトオーダーの入れ替えは特に不要。

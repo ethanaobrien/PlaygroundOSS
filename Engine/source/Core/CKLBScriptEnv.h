@@ -63,7 +63,7 @@ public:
 	void call_pause					(const char* funcName, CKLBObjectScriptable* obj);
 	void call_resume				(const char* funcName, CKLBObjectScriptable* obj);
 	void call_safeAreaChanged		(const char* funcName);
-	const char* call_getString		(const char* funcName, const char* key);
+	const char* call_langString		(const char* funcName, const char* key);
 
 	// CKLBStoreService
 	void call_storeEvent			(const char* funcName, CKLBObjectScriptable* obj, u32 type, const char* itemID, const char* param2);
@@ -79,7 +79,7 @@ public:
 	void call_eventClippedMapTouch	(const char* funcName, CKLBObjectScriptable* obj, s32 x, s32 y, s32 focusIndex);
 
 	// Data Task
-	void call_eventDataTask			(const char* funcName, CKLBObjectScriptable* obj, s32 eventType, s32 index);
+	void call_dataUpdate			(const char* funcName, CKLBObjectScriptable* obj, s32 eventType, s32 index);
 
 	// Touch Pad
 	void call_touchPadCSharp		(CKLBObjectScriptable* obj, u32 m_execount, u32 type, u32 id, s32 x, s32 y);
@@ -145,13 +145,13 @@ public:
 	void call_eventDownloadClient	(const char* funcName, CKLBObjectScriptable* obj, s32 type, s32 index, s32 status, double speed, double progress);
 
 	// Typed generic callbacks used by optional engine services.
-	void call_eventSpineAnim		(const char* funcName, s32 trackID, const char* eventName, float value);
+	void call_eventSpineAnim		(const char* funcName, s32 trackID, float value, const char* eventName);
 	void call_shareCallback		(const char* funcName, const char* result, bool success);
 	void call_onKLabIdResult		(const char* funcName, s32 result, const char* keyValuePairs);
 	void call_locationEvent		(const char* funcName, s32 parameter, double latitude, double longitude, const char* message);
 	void call_adReward			(const char* funcName, s32 parameter, const char* message);
 	void call_notificationEvent		(const char* funcName, s32 parameter, const char* message);
-	void call_gridTextureDie		(const char* funcName, CKLBObject* object);
+	void call_gridOnDie		(const char* funcName, CKLBObject* object);
 	void call_cbINN				(const char* funcName, u32 eventType, float x, float y);
 	void call_cbInt				(const char* funcName, s32 value);
 

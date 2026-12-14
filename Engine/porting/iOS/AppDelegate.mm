@@ -22,14 +22,22 @@
 #import "AppDelegate.h"
 
 #import "ViewController.h"
+#import "KLBPlaygroundExtension.h"
+#import "SDKWrapper.h"
 #include "CPFInterface.h"
-#include "CiOSSysResource.h"
-#include "CiOSAudioManager.h"
+#include "CiOSPlatform.h"
+#include "KLBOpenSLNewEngine.h"
+#include "NotificationManager.h"
+#include "exception_handler.h"
+
+void sendScreenTrackingData();
+void retryPushNotification(UNNotificationContent * content);
 
 @implementation AppDelegate
 
 @synthesize window = _window;
 @synthesize viewController = _viewController;
+@synthesize osVer = _osVer;
 
 - (void)dealloc
 {
@@ -40,103 +48,205 @@
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
+    [[KLBPlaygroundExtension sharedInstance] registerExtensions];
+    [[KLBPlaygroundExtension sharedInstance] beforeDidFinishLaunchingWithOptions:application launchOptions:launchOptions];
+
+    new google_breakpad::ExceptionHandler(NULL, NULL, NULL, true, "");
+
     self.window = [[[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]] autorelease];
     // Override point for customization after application launch.
-    if ([[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPhone) {
-        self.viewController = [[[ViewController alloc] initWithNibName:@"ViewController_iPhone" bundle:nil] autorelease];
+    _osVer = [[[UIDevice currentDevice] systemVersion] floatValue];
+    if (_osVer > 11.0f) {
+        self.viewController = [[[ViewController alloc] initWithNibName:@"ViewController_autoLayout" bundle:nil] autorelease];
     } else {
-        self.viewController = [[[ViewController alloc] initWithNibName:@"ViewController_iPad" bundle:nil] autorelease];
+        self.viewController = [[[ViewController alloc] initWithNibName:@"ViewController_autoLayout_without_SafeareaGuide" bundle:nil] autorelease];
     }
     self.window.rootViewController = self.viewController;
     [self.window makeKeyAndVisible];
 
+    [[UIApplication sharedApplication] registerForRemoteNotifications];
+    if (_osVer >= 10.0f) {
+        [UNUserNotificationCenter currentNotificationCenter].delegate = self;
+    }
+
+    [[KLBPlaygroundExtension sharedInstance] afterDidFinishLaunchingWithOptions:application launchOptions:launchOptions];
     return YES;
 }
 
 - (void)applicationWillResignActive:(UIApplication *)application
 {
-    /*
-     Sent when the application is about to move from active to inactive state. This can occur for certain types of temporary interruptions (such as an incoming phone call or SMS message) or when the user quits the application and it begins the transition to the background state.
-     Use this method to pause ongoing tasks, disable timers, and throttle down OpenGL ES frame rates. Games should use this method to pause the game.
-     */
+    [[KLBPlaygroundExtension sharedInstance] beforeApplicationWillResignActive:application];
+    [_viewController clearUITouches];
     [_viewController stopAnimation];
-    CiOSAudioManager::GetInstance().AudioDidResignActive();
+    [_viewController viewRecovery];
     if(CPFInterface::getInstance().isClient()) {
         IClientRequest& client = CPFInterface::getInstance().client();
-        client.controlEvent(IClientRequest::E_PAUSE, 0, 0, 0, 0, 0);
+        client.pauseGame(true);
         client.frameFlip(1);    // 1フレーム分まわす。経過時間は 1[ms] という扱い。
-        CiOSAudioManager::GetInstance().Exec(); // サウンドの毎フレーム処理
+        KLBOpenSLNewEngine::getInstance()->onActivityPause();
     }
+    sendScreenTrackingData();
+    [[KLBPlaygroundExtension sharedInstance] afterApplicationWillResignActive:application];
 }
 
 - (void)applicationDidEnterBackground:(UIApplication *)application
 {
-    /*
-     Use this method to release shared resources, save user data, invalidate timers, and store enough application state information to restore your application to its current state in case it is terminated later. 
-     If your application supports background execution, this method is called instead of applicationWillTerminate: when the user quits.
-     */
+    [[KLBPlaygroundExtension sharedInstance] beforeApplicationDidEnterBackground:application];
     /* バックグラウンドにいく */
-    CiOSAudioManager::GetInstance().AudioDidEnterBackground();
     [_viewController clearUITouches];
     [_viewController stopAnimation];
     [_viewController viewRecovery]; // 
+    [SDKWrapper onBackground];
+    [self.window endEditing:YES];
+    [[KLBPlaygroundExtension sharedInstance] afterApplicationDidEnterBackground:application];
 }
 
 - (void)applicationWillEnterForeground:(UIApplication *)application
 {
-    /*
-     Called as part of the transition from the background to the inactive state; here you can undo many of the changes made on entering the background.
-     */
+    [[KLBPlaygroundExtension sharedInstance] beforeApplicationWillEnterForeground:application];
     /* フォアグラウンドに戻ってくる */
-    CiOSAudioManager::GetInstance().AudioDidEnterForeground();
     [_viewController startAnimation];
     [_viewController viewRecovery];
+    [SDKWrapper onForeground];
+    [[KLBPlaygroundExtension sharedInstance] afterApplicationWillEnterForeground:application];
 }
 
 - (void)applicationDidBecomeActive:(UIApplication *)application
 {
-    /*
-     Restart any tasks that were paused (or not yet started) while the application was inactive. If the application was previously in the background, optionally refresh the user interface.
-     */
-    CiOSAudioManager::GetInstance().AudioDidBecomeActive();
+    [[KLBPlaygroundExtension sharedInstance] beforeApplicationDidBecomeActive:application];
+    [SDKWrapper onActive];
     [_viewController startAnimation];
+    [_viewController viewRecovery];
     if(CPFInterface::getInstance().isClient()) {
-        CPFInterface::getInstance().client().controlEvent(IClientRequest::E_RESUME, 0, 0, 0, 0, 0);
+        CPFInterface::getInstance().client().pauseGame(false);
+        KLBOpenSLNewEngine::getInstance()->onActivityResume();
+        INotificationManager* notification = INotificationManager::getInstance();
+        if(notification) notification->onActivityResume();
     }
+    [self cancelFiredNotifications];
+    [[KLBPlaygroundExtension sharedInstance] afterApplicationDidBecomeActive:application];
 }
 
 - (void)applicationWillTerminate:(UIApplication *)application
 {
-    /*
-     Called when the application is about to terminate.
-     Save data if appropriate.
-     See also applicationDidEnterBackground:.
-     */
-    // ゲーム終了処理を呼ぶ
-//    CPFInterface::getInstance().client().finishGame();
+    [[KLBPlaygroundExtension sharedInstance] beforeApplicationWillTerminate:application];
+    [SDKWrapper onTerminate];
     // make sure idleTimerDisabled is resetted
     [UIApplication sharedApplication].idleTimerDisabled = NO;
+    [[KLBPlaygroundExtension sharedInstance] afterApplicationWillTerminate:application];
+}
+
+- (BOOL)application:(UIApplication *)application openURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
+{
+    [[KLBPlaygroundExtension sharedInstance] afterApplication:application openURL:url sourceApplication:sourceApplication annotation:annotation];
+    [self handleOpenURL:url];
+    return YES;
+}
+
+- (void)cancelFiredNotifications
+{
+    if (_osVer < 10.0f) {
+        UIApplication * app = [UIApplication sharedApplication];
+        NSArray * notifications = [[NSArray alloc] initWithArray:[app scheduledLocalNotifications] copyItems:YES];
+        [UIApplication sharedApplication].applicationIconBadgeNumber = 0;
+        [[UIApplication sharedApplication] cancelAllLocalNotifications];
+        for (UILocalNotification * notification in notifications) {
+            [app scheduleLocalNotification:notification];
+        }
+    } else {
+        [[UNUserNotificationCenter currentNotificationCenter] removeAllDeliveredNotifications];
+    }
+}
+
+- (BOOL)application:(UIApplication *)application openURL:(NSURL *)url options:(NSDictionary *)options
+{
+    [[KLBPlaygroundExtension sharedInstance] afterOpenURL:application openURL:url options:options];
+    [self handleOpenURL:url];
+    return YES;
+}
+
+- (void)handleOpenURL:(NSURL *)url
+{
+    if(CPFInterface::getInstance().isPlatform()) {
+        if (_osVer >= 9.0f) {
+            ((CiOSPlatform&)CPFInterface::getInstance().platform()).dismissSafariViewController();
+        }
+        if ([[url host] isEqualToString:@"auth"]) {
+            NSString * query = [url query];
+            bool error = [query rangeOfString:@"error="].location != NSNotFound
+                      || [query rangeOfString:@"code="].location == NSNotFound;
+            ((CiOSPlatform&)CPFInterface::getInstance().platform()).onKLabIdResult(error, [query UTF8String]);
+        }
+    }
+}
+
+- (NSUInteger)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window
+{
+    return UIInterfaceOrientationMaskLandscape;
+}
+
+- (BOOL)application:(UIApplication *)application continueUserActivity:(NSUserActivity *)userActivity restorationHandler:(void (^)(NSArray *))restorationHandler
+{
+    [[KLBPlaygroundExtension sharedInstance] onContinueUserActivity:userActivity restorationHandler:restorationHandler];
+    return YES;
+}
+
+- (void)application:(UIApplication *)application didRegisterUserNotificationSettings:(UIUserNotificationSettings *)notificationSettings
+{
+    INotificationManager* notification = INotificationManager::getInstance();
+    klb_assertNull(notification, "Failed to get notification manager");
+    if([notificationSettings types]) {
+        notification->notify(0, 0, "Permission granted");
+    } else {
+        notification->notify(1, 1, "Failed to get permission");
+    }
 }
 
 - (void)application:(UIApplication *)app didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)devToken
 {
-    NSUInteger len = [devToken length];
-    const void * devTokenBytes = (len > 0) ? [devToken bytes] : 0;
-  
-    CiOSSysResource& sysRes = CiOSSysResource::getInstance();
-        
-    if(devTokenBytes) {
-        sysRes.setDevID(devTokenBytes);
-    } else {
-        sysRes.failedDevID();
-    }
 }
 
 - (void)application:(UIApplication *)app didFailToRegisterForRemoteNotificationsWithError:(NSError *)error
 {
-    NSLog(@"Error in registration. Error: %@", error);
-    CiOSSysResource& sysRes = CiOSSysResource::getInstance();
-    sysRes.failedDevID();
+    INotificationManager* notification = INotificationManager::getInstance();
+    if(notification) {
+        notification->notify(1, 1, [[error description] UTF8String]);
+    }
 }
-@end
 
+- (void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)userInfo fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
+{
+    UIApplicationState state = [application applicationState];
+    NSString * nid = [userInfo objectForKey:@"nid"];
+    if (nid) {
+        std::list<const char*> args;
+        if (state == UIApplicationStateInactive || state == UIApplicationStateBackground) {
+            args.push_back("NotificationOpened");
+        } else {
+            args.push_back("NotificationIgnored");
+        }
+        args.push_back("nid");
+        args.push_back([nid UTF8String]);
+        [[KLBPlaygroundExtension sharedInstance] onExtensionEventRequest:@"FirebaseOnExtensionEventRequest" data:&args];
+        completionHandler(UIBackgroundFetchResultNewData);
+    }
+}
+
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notification withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler
+{
+    UNNotificationContent * content = notification.request.content;
+    if ([notification.request.trigger isMemberOfClass:[UNPushNotificationTrigger class]]) {
+        NSString * nid = [content.userInfo objectForKey:@"nid"];
+        if (nid) {
+            std::list<const char*> args;
+            args.push_back("NotificationIgnored");
+            args.push_back("nid");
+            args.push_back([nid UTF8String]);
+            [[KLBPlaygroundExtension sharedInstance] onExtensionEventRequest:@"FirebaseOnExtensionEventRequest" data:&args];
+        }
+    }
+    retryPushNotification(content);
+    completionHandler(UNNotificationPresentationOptionNone);
+}
+
+@end

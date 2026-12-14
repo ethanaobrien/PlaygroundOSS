@@ -154,14 +154,14 @@ CKLBUITask::initScript(CLuaState& lua)
 }
 
 bool
-CKLBUITask::initScriptSecondary(CLuaState& lua)
+CKLBUITask::initScript2(CLuaState& lua)
 {
 	if(lua.numArgs() < 1) { return false; }
 	CKLBUITask * pParent = (lua.isNil(1)) ? NULL : (CKLBUITask *)lua.getScriptPtr(1);
 
 	if(!setupNode()) { return false; }
 
-	bool bResult = initUISecondary(lua);
+	bool bResult = initUI2(lua);
 	return registUI(pParent, bResult, m_pRegParent);
 }
 

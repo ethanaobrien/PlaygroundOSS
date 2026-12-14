@@ -58,6 +58,11 @@ static const u32 LABEL_STYLE_FONT_CAPACITY = 50;
 
 
 
+
+
+
+
+
 void CKLBLabelNode::findLabelDocumentList(
 	CKLBNodeVirtualDocument*** documentList,
 	const char* fontName,
@@ -81,46 +86,41 @@ void CKLBLabelNode::findLabelDocumentList(
 	const size_t textLength = text ? strlen(text) : 0;
 	const size_t fontNameLength = fontName ? strlen(fontName) : 0;
 	const u32 documentSize = documentWidth | (documentHeight << 16);
-	const u16 scaleXFixed = (u16)(s64)(scaleX * 1024.0f);
-	const u16 scaleYFixed = (u16)(s64)(scaleY * 1024.0f);
+	const u16 scaleXFixed = (u16)(u32)(scaleX * 1024.0f);
+	const u16 scaleYFixed = (u16)(u32)(scaleY * 1024.0f);
 
-	s32 styleIndex;
-	if (s_labelStyleCount < 1) {
-		styleIndex = s_labelStyleCount++;
-	} else {
-		s32 reusableIndex = -1;
-		for (s32 index = 0; index < s_labelStyleCount; ++index) {
-			LabelDocumentStyle& style = s_labelStyles[index];
+	s32 styleIndex = -1;
+	for (s32 index = 0; index < s_labelStyleCount; ++index) {
+		LabelDocumentStyle& style = s_labelStyles[index];
 
-			if (!style.documents) {
-				reusableIndex = index;
-			} else if (
-				documentSize == style.documentSize
-				&& textLength == style.textLength
-				&& fontNameLength == style.fontNameLength
-				&& textColor == style.textColor
-				&& shadowColor == style.shadowColor
-				&& fontSize == style.fontSize
-				&& shadowOffsetX == style.shadowOffsetX
-				&& shadowOffsetY == style.shadowOffsetY
-				&& shadowBlurFixed == style.shadowBlurFixed
-				&& scaleXFixed == style.scaleXFixed
-				&& scaleYFixed == style.scaleYFixed
-				&& strcmp(text, s_labelStyleStrings[index] + LABEL_STYLE_FONT_CAPACITY) == 0
-				&& (!fontName || strcmp(fontName, s_labelStyleStrings[index]) == 0)
-			) {
-				*documentList = &style.documents;
-				return;
-			}
-		}
-
-		styleIndex = reusableIndex;
-		if (styleIndex == -1) {
-			styleIndex = s_labelStyleCount++;
-			klb_assert(styleIndex < (s32)LABEL_STYLE_CAPACITY,
-					   "Label Entry Cache FULL");
+		if (!style.documents) {
+			styleIndex = index;
+		} else if (
+			documentSize == style.documentSize
+			&& textLength == style.textLength
+			&& fontNameLength == style.fontNameLength
+			&& textColor == style.textColor
+			&& shadowColor == style.shadowColor
+			&& fontSize == style.fontSize
+			&& shadowOffsetX == style.shadowOffsetX
+			&& shadowOffsetY == style.shadowOffsetY
+			&& shadowBlurFixed == style.shadowBlurFixed
+			&& scaleXFixed == style.scaleXFixed
+			&& scaleYFixed == style.scaleYFixed
+			&& strcmp(text, s_labelStyleStrings[index] + LABEL_STYLE_FONT_CAPACITY) == 0
+			&& (!fontName || strcmp(fontName, s_labelStyleStrings[index]) == 0)
+		) {
+			*documentList = &style.documents;
+			return;
 		}
 	}
+
+	if (styleIndex == -1) {
+		styleIndex = s_labelStyleCount++;
+		klb_assert(styleIndex < (s32)LABEL_STYLE_CAPACITY,
+				   "Label Entry Cache FULL");
+	}
+
 
 	LabelDocumentStyle& style = s_labelStyles[styleIndex];
 	style.textColor = textColor;
@@ -598,8 +598,8 @@ void CKLBLabelNode::updateLabel()
 	m_pLabel->setViewPortPos(0, 0);
 	m_pLabel->setPriority(m_renderPrio);
 	markUpTree();
-	m_pLabel->setMarqueePos((s16)(s32)txinfo.width);
-	m_pLabel->setMarqueeActive(fitLayout, m_fitLineHeight, m_fitWrap);
+	m_pLabel->setMarqueeScrollLength((s16)(s32)txinfo.width);
+	m_pLabel->setWorkAsMarquee(fitLayout, m_fitLineHeight, m_fitWrap);
 }
 
 void CKLBLabelNode::lock		(bool stop) {
@@ -704,8 +704,8 @@ void CKLBLabelNode::setWidth	(u32 width) {
 	}
 }
 
-void CKLBLabelNode::setShadow(u32 color, s32 offsetX, s32 offsetY, float blur, u8 /*enabled*/) {
-	s64 blurFixed = (s64)((double)fabsf(blur) * 64.0);
+void CKLBLabelNode::setFX(u32 color, s32 offsetX, s32 offsetY, float blur, u8 /*enabled*/) {
+	u32 blurFixed = (u32)(fabs(blur) * 64.0f);
 	if((offsetX != m_shadowOffsetX) ||
 	   (offsetY != m_shadowOffsetY) ||
 	   ((s32)blurFixed != m_shadowBlurFixed) ||
@@ -793,15 +793,15 @@ void CKLBLabelNode::setFit(bool enabled, u32 lineHeight, bool wrap) {
 	}
 }
 
-void CKLBLabelNode::setMarquee(s16 startDelay, s16 endDelay, u8 mode, float speed) {
+void CKLBLabelNode::setMarqueeAnimParameter(s16 startDelay, s16 endDelay, u8 mode, float speed) {
 	if(m_pLabel) {
-		m_pLabel->setMarquee(startDelay, endDelay, mode, speed);
+		m_pLabel->setMarqueeAnimParameter(startDelay, endDelay, mode, speed);
 	}
 }
 
 void CKLBLabelNode::setMarqueePosition(s16 position) {
 	if(m_pLabel) {
-		m_pLabel->setMarqueePos(position);
+		m_pLabel->setMarqueeScrollLength(position);
 	}
 }
 
@@ -811,8 +811,8 @@ void CKLBLabelNode::updateMarquee(s32 deltaT) {
 	}
 }
 
-bool CKLBLabelNode::isMarqueeStopped() {
-	return m_pLabel ? m_pLabel->isMarqueeStopped() : true;
+bool CKLBLabelNode::updateEnded() {
+	return m_pLabel ? m_pLabel->updateEnded() : true;
 }
 
 void CKLBLabelNode::setViewPortPosition(s32 x) {

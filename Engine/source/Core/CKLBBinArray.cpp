@@ -77,7 +77,7 @@ CKLBBinArray::loadAsset(const char * path)
 		delete pStream;
 		return false;
 	}
-	klb_assert(pStream->isUserEncrypted(), "Try to read an encrypted file which is NOT user encrypt");
+	klb_assert(pStream->setUserOnly(), "Try to read an encrypted file which is NOT user encrypt");
 
 	size_t size = pStream->getSize();
 	u8 * pBuf = KLBNEWA(u8, size);

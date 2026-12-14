@@ -23,24 +23,49 @@
 #define CiOSWebView_h
 
 #import <UIKit/UIKit.h>
+#import <WebKit/WebKit.h>
 
-@interface CiOSWebView : UIWebView {
+@protocol WebViewProtocol <NSObject>
+- (void)scalesPageToFit:(BOOL)scalesPageToFit;
+- (void)evaluateJavaScript:(NSString *)script;
+- (void)onDealloc;
+@end
+
+@interface WKWebView (WebViewProtocolCategory) <WebViewProtocol>
+@end
+
+@interface CiOSWebView : UIView <WKUIDelegate, WKNavigationDelegate> {
 
 @private
     NSString * m_token;
     NSString * m_region;
-    NSString * m_client;
+    NSString * m_bundleVersion;
+    NSString * m_clientVersion;
     NSString * m_cKey;
     NSString * m_appID;
     NSString * m_userID;
+    NSString * m_lang;
     
     NSString * m_os;
     NSString * m_version;
     NSString * m_timezone;
+
+    id m_webView;
+    NSMutableArray * m_whiteList;
 }
 
-- (void)setCustomHeaders:(const char *)token :(const char *)region :(const char *)client :(const char *)consumerKey :(const char *)applicationId :(const char *)userId :(const char *)env;
+- (id)init;
+- (BOOL)isInWhiteList:(NSString *)url;
+- (void)setWhiteList:(NSString *)url;
+- (BOOL)isWebViewEqual:(id)webView;
+- (void)setBgColor:(UIColor *)color;
+- (void)setVisible:(BOOL)visible;
+- (void)setFrame:(float)x :(float)y :(float)width :(float)height;
+- (void)setCustomHeaders:(const char *)token :(const char *)region :(const char *)bundleVersion :(const char *)clientVersion :(const char *)consumerKey :(const char *)applicationId :(const char *)userId :(const char *)lang :(const char *)env;
 - (BOOL)hasCustomHeaders:(NSURLRequest *)request;
+- (void)loadRequest:(NSURLRequest *)request;
+- (void)setScalesPageToFit:(BOOL)scalesPageToFit;
+- (void)evaluateJavaScript:(NSString *)script;
 
 @end
 

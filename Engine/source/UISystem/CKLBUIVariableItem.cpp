@@ -375,16 +375,13 @@ CKLBUIVariableItem::changeUV(float x, float y, float width, float height)
 		if(imageWidth && imageHeight) {
 			float imageWidthF = imageWidth;
 			float imageHeightF = imageHeight;
-			float rightEdgeU = arrOriginalUV[2];
-			float baseU = arrOriginalUV[0];
-			float baseV = arrOriginalUV[1];
-			float widthU  = (rightEdgeU - baseU) / imageWidthF;
-			float widthV  = (arrOriginalUV[3] - baseV) / imageWidthF;
-			float heightU = (arrOriginalUV[6] - baseU) / imageHeightF;
-			float heightV = (arrOriginalUV[7] - baseV) / imageHeightF;
+			float widthU  = (arrOriginalUV[2] - arrOriginalUV[0]) / imageWidthF;
+			float widthV  = (arrOriginalUV[3] - arrOriginalUV[1]) / imageWidthF;
+			float heightU = (arrOriginalUV[6] - arrOriginalUV[0]) / imageHeightF;
+			float heightV = (arrOriginalUV[7] - arrOriginalUV[1]) / imageHeightF;
 
-			float startU = baseU + x * widthU + y * heightU;
-			float startV = baseV + x * widthV + y * heightV;
+			float startU = arrOriginalUV[0] + x * widthU + y * heightU;
+			float startV = arrOriginalUV[1] + x * widthV + y * heightV;
 
 			m_pDynSprite->setVertexUV(0, startU, startV);
 

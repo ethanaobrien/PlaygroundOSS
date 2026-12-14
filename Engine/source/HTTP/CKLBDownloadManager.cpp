@@ -51,13 +51,13 @@ CKLBDownloadManager* CKLBDownloadManager::getInstance()
 void CKLBDownloadManager::CreateTasks_(CLuaState& lua, s32 timeout)
 {
 	klb_assertNull(lua.getType(4) == LUA_TTABLE, "CKLBDownloadManager::CreateTasks_ : BAD table format.");
-
 	lua.retValue(4);
 	lua.retNil();
 	std::stringstream pathStream("");
 	const char* downloadDir = "file://external/tmpDL/";
 	m_minQueueId = 0x7fffffff;
-
+	s32 status;
+	const char *queue, *url, *size;
 	while (lua.tableNext(-2)) {
 		lua.retValue(-2);
 		klb_assertNull(lua.getType(-2) == LUA_TTABLE, "[CKLBMultiUpdate::initScript] BAD table format.");
@@ -65,23 +65,23 @@ void CKLBDownloadManager::CreateTasks_(CLuaState& lua, s32 timeout)
 		lua.retNil();
 
 		lua.tableNext(-2);
-		s32 status = lua.getInt(-1);
+		status = lua.getInt(-1);
 		lua.pop(1);
 
 		lua.tableNext(-2);
-		const char* queue = lua.getString(-1);
+		queue = lua.getString(-1);
 		lua.pop(1);
 		s32 queueId = static_cast<s32>(CKLBUtility::stringNum64(queue));
 
-		m_minQueueId = (m_minQueueId > queueId) ? queueId : m_minQueueId;
+		m_minQueueId = (m_minQueueId < queueId) ? m_minQueueId : queueId;
 		pathStream << downloadDir << queueId << ".zip";
 
 		lua.tableNext(-2);
-		const char* url = lua.getString(-1);
+		url = lua.getString(-1);
 		lua.pop(1);
 
 		lua.tableNext(-2);
-		const char* size = lua.getString(-1);
+		size = lua.getString(-1);
 		lua.pop(1);
 
 		CKLBDLTask* task = KLBNEWC(CKLBDLTask, (queueId, pathStream.str().c_str(), url, size, timeout));
@@ -229,10 +229,10 @@ void CKLBDownloadManager::execute(u32 deltaT)
 			}
 			unzipProgress = progress;
 			unzipTask->update(deltaT);
-		} else if (!m_errorTask && unzipTask->m_queueId == m_minQueueId) {
-			m_client->callback(DL_UNZIP_STARTED, unzipTask->m_queueId, 0, 0, 0.0, 0.0);
-			unzipTask->beginUnzip(&m_unzipWorker);
+		} else {
+			startUnzip(unzipTask);
 		}
+
 	}
 
 	double unzipTotal = (double)m_unzippedCount + unzipProgress;
@@ -372,9 +372,10 @@ s32 CKLBDownloadManager::activeTaskCount() const
 
 void CKLBDLTask::update(s32 deltaT)
 {
-	if (m_update) {
-		(this->*m_update)(deltaT);
+	if (m_update == NULL) {
+		return;
 	}
+	(this->*m_update)(deltaT);
 }
 
 void CKLBDLTask::releaseDownload()
@@ -390,15 +391,15 @@ void CKLBDLTask::beginUnzip(CKLBSubThreadUnzip** activeWorker)
 		CPFInterface::getInstance().platform().getFullPath(m_localPath, NULL);
 	m_unzipWorker = KLBNEWC(CKLBSubThreadUnzip, (archivePath));
 	*activeWorker = m_unzipWorker;
-	if (m_unzipWorker->unCompress("file://external/")) {
-		m_update = &CKLBDLTask::updateUnzip;
+	if (!m_unzipWorker->unCompress("file://external/")) {
+		m_errorType = DL_UNZIP_ERROR;
+		KLBDELETE(m_unzipWorker);
+		m_unzipWorker = NULL;
+		CKLBDownloadManager::getInstance()->completeUnzip(this);
 		return;
 	}
 
-	m_errorType = DL_UNZIP_ERROR;
-	KLBDELETE(m_unzipWorker);
-	m_unzipWorker = NULL;
-	CKLBDownloadManager::getInstance()->completeUnzip(this);
+	m_update = &CKLBDLTask::updateUnzip;
 }
 
 void CKLBDLTask::updateDownload(s32 deltaT)
@@ -408,17 +409,7 @@ void CKLBDLTask::updateDownload(s32 deltaT)
 	m_curlStatus = m_http->getHttpState();
 	m_received = m_http->getDwnldSize();
 
-	if (complete) {
-		m_errorType = DL_HTTP_ERROR;
-		if (!m_curlStatus && m_httpStatus == 200
-			&& m_received == m_size) {
-			m_errorType = 0;
-		} else if (m_received != m_size && m_httpStatus == 200) {
-			m_errorType = DL_SIZE_MISMATCH;
-		} else if (m_curlStatus == 2 && m_httpStatus == 500) {
-			m_errorType = DL_NO_DATA;
-		}
-	} else {
+	if (!complete) {
 		m_elapsed += deltaT;
 		m_kbps = (s32)((m_received * 1000) / (m_elapsed << 10));
 		if (m_lastReceived == m_received) {
@@ -431,9 +422,19 @@ void CKLBDLTask::updateDownload(s32 deltaT)
 			return;
 		}
 		m_errorType = DL_TIMEOUT;
+		CKLBDownloadManager::getInstance()->completeDownload(m_index);
+	} else {
+		m_errorType = DL_HTTP_ERROR;
+		if (!m_curlStatus && m_httpStatus == 200
+			&& m_received == m_size) {
+			m_errorType = 0;
+		} else if (m_received != m_size && m_httpStatus == 200) {
+			m_errorType = DL_SIZE_MISMATCH;
+		} else if (m_curlStatus == 2 && m_httpStatus == 500) {
+			m_errorType = DL_NO_DATA;
+		}
+		CKLBDownloadManager::getInstance()->completeDownload(m_index);
 	}
-
-	CKLBDownloadManager::getInstance()->completeDownload(m_index);
 }
 
 void CKLBDLTask::updateUnzip(s32 /*deltaT*/)

@@ -55,8 +55,8 @@ public:
 	virtual CKLBTextureAsset* clone		();
 	virtual void incrementRefCount		();
 	virtual bool decrementRefCount		();
-	virtual void onFirstReference		();
-	virtual void onLastReference			();
+	virtual void onIncrementRefStart		();
+	virtual void onDecrementRefEnd			();
 	virtual void setDefaultImageName	(const char* name);
 
 	CKLBImageAsset*		getImage		(const char* fileName);
@@ -230,27 +230,18 @@ private:
  * intrusive index lists so cells can move between free, live and reclaimable
  * states without allocating list nodes while images are being streamed.
  */
-struct AssetGridSource;
+struct ASSET_StreamDesc;
 
 class CKLBGridTextureObject : public CKLBTextureAsset {
 	friend class CKLBTextureAsset;
 	friend class KLBTextureAssetPlugin;
 public:
-	union CellStatus {
-		u16 value;
-		struct {
-			u8 lifecycle;
-			u8 loading;
-		} bytes;
-	};
-
 	struct CellState {
 		u16 previous;
 		u16 next;
-		u32 uploadOffset;
 		void* source;
 		u32 sourceSize;
-		CellStatus status;
+		u16 status;
 		u16 format;
 	};
 
@@ -270,31 +261,31 @@ public:
 
 	void lock();
 	bool unlock();
-	u16 findImage(const char* name) const;
-	u16 loadImage(AssetGridSource* source, const char* name);
-	u16 reloadImage(AssetGridSource* source, const char* name);
+	u16 isInCacheOrActive(const char* name) const;
+	u16 loadRAW(ASSET_StreamDesc* source, const char* name);
+	u16 asyncLoadRAW(ASSET_StreamDesc* source, const char* name);
 
 private:
-	enum CellList {
+	enum ELIST {
 		LIST_LIVE,
 		LIST_FREE,
 		LIST_RECLAIM,
 		LIST_COUNT
 	};
 
-	u16 popFront(CellList list);
-	u16 popBack(CellList list);
-	void pushFront(CellList list, u16 cellIndex);
-	void unlinkCell(CellList list, u16 cellIndex);
+	u16 popFront(ELIST list);
+	u16 popBack(ELIST list);
+	void pushListStart(ELIST list, u16 cellIndex);
+	void remove(ELIST list, u16 cellIndex);
 	void markCellReferenced(u16 cellIndex);
-	bool updateCell(
+	bool updateTexture(
 		u32 column,
 		u32 row,
-		AssetGridSource* source
+		ASSET_StreamDesc* source
 	);
-	void activateCell(CKLBTextureAsset* texture);
-	void releaseCell(CKLBTextureAsset* texture);
-	bool init(
+	void reactivate(CKLBTextureAsset* texture);
+	void deactivate(CKLBTextureAsset* texture);
+	bool initGrid(
 		s32 cellWidth,
 		s32 cellHeight,
 		s32 cellCount,
@@ -339,25 +330,26 @@ struct TextureDecodeTarget {
 	u32               channelCount;
 };
 
-struct AssetGridSource {
+struct ASSET_StreamDesc {
 	u8* data;
 	u32 length;
 	u8 option;
+	u8 reserved[3];
 };
 
-bool gridRequestCache(
+bool ASSET_GridRequestCache(
 	void* grid,
-	AssetGridSource* source,
+	ASSET_StreamDesc* source,
 	const char* name
 );
-u32 gridLoadImage(
+u32 ASSET_LoadImage(
 	void* grid,
-	AssetGridSource* source,
+	ASSET_StreamDesc* source,
 	const char* name,
 	bool mipmap
 );
 
-bool decodeTextureImage(
+bool decodePNGStream(
 	u8* source,
 	u32 sourceSize,
 	u32 expectedWidth,

@@ -16,15 +16,15 @@
 #include "CKLBUtility.h"
 #include "CKLBFormGroup.h"
 
-extern void KLBUnregisterObjectName(void* object, const char* className);
-extern void KLBRegisterObjectName(void* object, const char* className, int flags);
+extern void OnGlobalShutdown(void* object, const char* className);
+extern void KLBRegisterObjectName(void* object, const char* className, long flags);
 
 CKLBFormGroup::CKLBFormGroup() : m_begin(NULL) {
 	KLBRegisterObjectName(this, "CKLBFormGroup", 0);
 }
 CKLBFormGroup::~CKLBFormGroup()
 {
-	KLBUnregisterObjectName(this, "CKLBFormGroup");
+	OnGlobalShutdown(this, "CKLBFormGroup");
 	release();
 }
 
@@ -95,7 +95,7 @@ CKLBFormGroup::delForm(SFormCtrlList * list)
 
 // グループの参照をひとつ手放す。最後の参照であればグループ自体を破棄する。
 void
-CKLBFormGroup::releaseGroup(GROUP * pGrp)
+CKLBFormGroup::deleteGroup(GROUP * pGrp)
 {
 	if(!pGrp) return;
 

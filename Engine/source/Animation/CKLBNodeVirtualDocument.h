@@ -57,10 +57,13 @@ struct SDrawCommand {
 	ECOMMAND		command;
 };
 
+extern u32 s_documentCount;
+extern u8* s_outlineBuffer;
+extern u32 s_outlineBufferSize;
+
 struct RenderContext {
 	u32* pBuffer;
-	u32  bufferWidth;
-	u32  bufferHeight;
+	u32* pBufferEnd;
 	u32  bufferSize;
 	s32  stride;
 	s32	clipX0;
@@ -73,6 +76,18 @@ struct RenderContext {
 	s32 targetHeight;
 	u8	format;
 	bool useNativeFont;
+
+	RenderContext() {
+		s_documentCount++;
+	}
+
+	~RenderContext() {
+		if (--s_documentCount == 0) {
+			delete[] s_outlineBuffer;
+			s_outlineBuffer = NULL;
+			s_outlineBufferSize = 0;
+		}
+	}
 
 	void translate	(s32 offsetX, s32 offsetY) {
 		this->offsetX = offsetX;
@@ -146,11 +161,11 @@ public:
 
 	void	setPriority(u32 renderPriority);
 	void	setFitMode(u8 fitMode);
-	void	setMarquee(s16 startDelay, s16 endDelay, u8 mode, float speed);
-	void	setMarqueeActive(bool active, s32 width, bool loop);
-	void	setMarqueePos(s16 position);
-	float	getMarqueeWidth();
-	bool	isMarqueeStopped();
+	void	setMarqueeAnimParameter(s16 startDelay, s16 endDelay, u8 mode, float speed);
+	void	setWorkAsMarquee(bool active, s32 width, bool loop);
+	void	setMarqueeScrollLength(s16 position);
+	float	getFirstLineWidth();
+	bool	updateEnded();
 	void	updateMarquee(u32 deltaT);
 	void	setUseNativeFont(bool useNative, s32 size);
 
@@ -178,7 +193,7 @@ protected:
 								 s32 width, s32 height, s32 byteStride);
 	static void dumpVirtualDocumentNode(CKLBNodeVirtualDocument* document, FILE* stream);
 	static void dumpVirtualDocumentTree(CKLBNode* node, FILE* stream, u32 depth);
-
+	friend void VDocApplyTextOutlineAlternate(u32 commandIndex, s32 strength, void* destination, s32 width, s32 height, s32 destinationStride);
 
 	CKLBNodeVirtualDocument*	m_listPrev;
 	CKLBNodeVirtualDocument*	m_listNext;
@@ -203,7 +218,7 @@ protected:
 		float				stepU;
 		float				stepV;
 		u32				*	softwareBufTile;	// 対応するソフトウェアバッファ
-		u16					surf_handle;		// 対応するsurfaceのハンドル
+		TexturePacker::SurfaceHandle	surf_handle;	// 対応するsurfaceのハンドル
 		u8					format;
 	};
 

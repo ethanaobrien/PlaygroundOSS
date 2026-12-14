@@ -21,12 +21,12 @@
 
 #import <UIKit/UIKit.h>
 #import <StoreKit/StoreKit.h>
+#import <MessageUI/MessageUI.h>
+#import <SafariServices/SafariServices.h>
 #import "EAGLView.h"
 #import "CiOSMovieView.h"
 
-@interface ViewController : UIViewController<UIAlertViewDelegate,SKProductsRequestDelegate,SKPaymentTransactionObserver> {
-    IBOutlet UIView * viewBG;
-    IBOutlet CiOSMovieView * viewBase;
+@interface ViewController : UIViewController<UIAlertViewDelegate,SKProductsRequestDelegate,SKPaymentTransactionObserver,MFMailComposeViewControllerDelegate,SFSafariViewControllerDelegate> {
     IBOutlet EAGLView * viewGL;
 }
 

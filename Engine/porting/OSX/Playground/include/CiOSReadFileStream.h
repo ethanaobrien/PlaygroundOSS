@@ -29,7 +29,7 @@ private:
 public:
 	// delete はできる。
 	virtual ~CiOSReadFileStream();
-	bool isUserEncrypted() { return m_decrypter.m_useNew; }
+	bool setUserOnly() { return m_decrypter.m_useNew; }
 	inline u32 decryptSetup(const u8 *ptr) {
 		u8 hdr[4];
 		hdr[0] = 0;

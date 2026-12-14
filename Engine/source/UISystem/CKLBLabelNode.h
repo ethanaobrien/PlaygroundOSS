@@ -65,12 +65,12 @@ public:
 	void		setFontPolicy	(bool useNativeFont, u32 fitMode);
 	void		setFit			(bool enabled, u32 lineHeight, bool wrap);
 	void		setMarquee		(u32 active, s32 insetLeft, s32 insetRight, s32 insetTop, s32 insetBottom);
-	void		setMarquee		(s16 startDelay, s16 endDelay, u8 mode, float speed);
+	void		setMarqueeAnimParameter		(s16 startDelay, s16 endDelay, u8 mode, float speed);
 	void		setMarqueePosition(s16 position);
 	void		updateMarquee	(s32 deltaT);
-	bool		isMarqueeStopped();
+	bool		updateEnded();
 	void		setViewPortPosition(s32 x);
-	void		setShadow		(u32 color, s32 offsetX, s32 offsetY, float blur, u8 enabled);
+	void		setFX		(u32 color, s32 offsetX, s32 offsetY, float blur, u8 enabled);
 	void		setPriority		(u32 renderPriority);
 	CKLBNodeVirtualDocument* getVirtualDocument() const { return m_pLabel; }
 

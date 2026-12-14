@@ -37,6 +37,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 ENGINE = REPO / "Engine"
+PROJECT = REPO / "Projects" / "LoveLive"
 LIBS = ENGINE / "libs"
 DEFAULT_NDK = Path.home() / ".gradle/caches/sif-engine/android-ndk-r11c"
 DEFAULT_OUT = Path.home() / "work/sif-build"
@@ -78,8 +79,8 @@ ENGINE_LIBS = [
     ("Tremolo", "Tremolo", "all"),
     ("curl", "curl-7.60.0", ["include"]),
     ("libfreetype2", "libfreetype2", ["include"]),
-    ("libjpeg-9a", "libjpeg-9a", "all"),
-    ("libpng-1.6.16", "libpng-1.6.16", [
+    ("libjpeg", "libjpeg-9a", "all"),
+    ("libpng", "libpng-1.6.16", [
         "png.c", "pngerror.c", "pngget.c", "pngmem.c", "pngpread.c",
         "pngread.c", "pngrio.c", "pngrtran.c", "pngrutil.c", "pngset.c",
         "pngtrans.c", "pngwio.c", "pngwrite.c", "pngwtran.c", "pngwutil.c",
@@ -88,12 +89,15 @@ ENGINE_LIBS = [
     ]),
     ("lua", "lua", "all"),
     ("minizip", "minizip", "all"),
-    ("msgpack-c", "msgpack-c-0.5.7", ["include", "src"]),
-    ("poly2tri", "poly2tri-2015-01-27", ["poly2tri"]),
-    ("pugixml", "pugixml-1.2", ["include", "src"]),
+    ("msgpack-0.5.7", "msgpack-c-0.5.7", ["include", "src"]),
+    ("poly2tri", "poly2tri-2012-04-07", ["poly2tri"]),
+    ("timelinefx/source", "pugixml-1.2", [
+        ("src/pugixml.cpp", "pugixml.cpp"), ("include/pugixml.hpp", "pugixml.hpp"),
+        ("include/pugiconfig.hpp", "pugiconfig.hpp"),
+    ]),
     ("sha1", "sha1", "all"),
-    ("spine-c", "spine-c-3.8.75", ["include", "src"]),
-    ("timelinefx", "timelinefx-2016-10-30", ["source"]),
+    ("spine-c", "spine-c", ["include", "src"]),
+    ("timelinefx", "timelinefx", ["source"]),
     ("utf8_converter", "utf8_converter", "all"),
 ]
 
@@ -111,9 +115,15 @@ ENGINE_CFLAGS = [
 ]
 # DT_NEEDED order of the shipped libGame.so: GLESv1_CM dl z OpenSLES GLESv2,
 # then c m stdc++ from the NDK. The static libraries' relative order is the
-# order of their code in the shipped .text: curl, FreeType, Chipmunk.
-ENGINE_LDLIBS = ["-lcurl", "-lGLESv1_CM", "-ldl", "-lz", "-lOpenSLES", "-lGLESv2",
-                 "-lfreetype2", "-lchipmunk"]
+# order of their code in the shipped .text: curl, FreeType, Chipmunk. All three
+# come before the shared libraries: gold numbers symbol names in the order it
+# first reads them and lays out .dynsym in hash-table order of those numbers,
+# so FreeType's and Chipmunk's names must precede the platform libraries' (the
+# shipped _edata, __bss_start and _end are the last .dynsym entries, and the
+# key of the LIBC version name is 445 names later than with the libraries in
+# between).
+ENGINE_LDLIBS = ["-lcurl", "-lfreetype2", "-lchipmunk",
+                 "-lGLESv1_CM", "-ldl", "-lz", "-lOpenSLES", "-lGLESv2"]
 ENGINE_LDFLAGS = ["-Wl,--build-id=none"]
 
 SOURCE_SUFFIXES = (".c", ".cpp", ".cc")
@@ -154,9 +164,8 @@ def stage_engine(jni, abi):
     """Lay out the libGame/libjniproxy project's jni/ directory."""
     copy_tree(ENGINE / "include", jni / "include")
     copy_tree(ENGINE / "source", jni / "source",
-              keep=lambda p: not p.is_relative_to(ENGINE / "source/UserTask")
-              and str(p.relative_to(ENGINE)) not in ENGINE_EXCLUDE)
-    copy_tree(ENGINE / "source/UserTask", jni / "UserTask")
+              keep=lambda p: str(p.relative_to(ENGINE)) not in ENGINE_EXCLUDE)
+    copy_tree(PROJECT / "src", jni / "UserTask")
     android = ENGINE / "porting/Android/jni"
     copy_tree(android / "Android", jni / "Android")
     for name in ("FontRendering.cpp", "FontRendering.h",

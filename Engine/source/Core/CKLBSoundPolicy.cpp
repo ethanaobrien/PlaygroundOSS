@@ -95,13 +95,13 @@ CKLBSoundPolicy::releasePolicyText()
 }
 
 void
-CKLBSoundPolicy::sortPolicyOffsets()
+CKLBSoundPolicy::sortRecords()
 {
-	sortPolicyOffsets(0, m_policyCount - 1);
+	sortRecords(0, m_policyCount - 1);
 }
 
 void
-CKLBSoundPolicy::sortPolicyOffsets(s32 first, s32 last)
+CKLBSoundPolicy::sortRecords(s32 first, s32 last)
 {
 	do {
 		char* pivot = m_policyText + m_policyOffsets[(first + last) / 2];
@@ -121,13 +121,13 @@ CKLBSoundPolicy::sortPolicyOffsets(s32 first, s32 last)
 			}
 		}
 
-		if(right > first) { sortPolicyOffsets(first, right); }
+		if(right > first) { sortRecords(first, right); }
 		first = left;
 	} while(first < last);
 }
 
 s32
-CKLBSoundPolicy::searchPolicy(const char* key, size_t length, s32 first, s32 last) const
+CKLBSoundPolicy::findPolicy(const char* key, size_t length, s32 first, s32 last) const
 {
 	s32 result = -1;
 	if(last < first) { return result; }
@@ -157,7 +157,7 @@ CKLBSoundPolicy::searchPolicy(const char* key, size_t length, s32 first, s32 las
 s32
 CKLBSoundPolicy::findPolicy(const char* soundPath) const
 {
-	char name[1008];
+	char name[1000];
 
 	const u16* prefixLength = strncmp(soundPath, m_externalPrefix, m_externalPrefixLength)
 		? &m_installPrefixLength
@@ -168,32 +168,32 @@ CKLBSoundPolicy::findPolicy(const char* soundPath) const
 	memcpy(name, unprefixed, nameLength);
 	name[nameLength] = 0;
 
-	s32 result = -1;
-	if(m_policyCount) {
-		s32 last = m_policyCount - 1;
-		char* base = m_policyText;
-		s32 first = 0;
-		for(;;) {
-			s32 middle;
-			s32 comparison;
-			for(;;) {
-				middle = (first + last) >> 1;
-				comparison = strncmp(base + m_policyOffsets[middle], name, nameLength);
-				if(comparison < 1) { break; }
-				last = middle - 1;
-				if(middle <= first) { return -1; }
-			}
-			if(comparison >= 0) {
-				result = middle;
-				break;
-			}
-			++middle;
-			if(last < middle) { break; }
-			first = middle;
-		}
-	}
-	return result;
+	return findPolicy(name, nameLength, 0, m_policyCount - 1);
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /*
  * Returns the integer value of a comma-separated field of a policy row.
@@ -307,7 +307,7 @@ CKLBSoundPolicy::loadPolicy(const char* policyPath)
 			}
 		}
 
-		sortPolicyOffsets();
+		sortRecords();
 		klb_assert(m_policyCount < MAX_POLICIES,
 			"REACHED MAX POLICY TABLE LENGTH");
 		KLBDELETE(stream);
@@ -332,8 +332,7 @@ CKLBSoundPolicy::execute(u32 deltaT)
 			{
 				s32 policyIndex = findPolicy(command->payload.soundPath);
 				if(policyIndex >= 0) {
-					size_t policyOffset = m_policyOffsets[policyIndex];
-					const char* policy = m_policyText + policyOffset;
+					const char* policy = &m_policyText[m_policyOffsets[policyIndex]];
 					Motion& motion = m_motions[m_motionCount++];
 					motion.volume = 100 << 16;
 					s16 delay = static_cast<s16>(parsePolicyField(policy, 5));

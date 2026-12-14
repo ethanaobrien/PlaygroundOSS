@@ -64,11 +64,11 @@ renderColor(u32 argb)
 
 }
 
-/*
- * Solve the join between the previous stroke edge (a->b) and the current one
- * (c->d).  When the miter would run further than the stroke can carry, the
- * join degenerates into a bevel and the caller gets both of its corners.
- */
+
+
+
+
+
 s32
 solveStrokeJoin(
 	float maximumDistanceSquared,
@@ -78,13 +78,13 @@ solveStrokeJoin(
 	float currentDirectionX, float currentDirectionY,
 	float& joinX, float& joinY, float& bevelX, float& bevelY)
 {
-	float cdx = dx - cx;
-	float cdy = dy - cy;
-	float acy = ay - cy;
-	float abx = bx - ax;
-	float firstNumerator = acy * cdx - cdy * (ax - cx);
-	float denominator = abx * cdy - cdx * (by - ay);
-	float secondNumerator = abx * acy - (by - ay) * (ax - cx);
+	float denominator = (dy - cy) * (bx - ax) - (dx - cx) * (by - ay);
+	float firstNumerator = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+	float secondNumerator = (bx - ax) * (ay - cy) - (by - ay) * (ax - cx);
+
+
+
+
 
 	if((fabsf(firstNumerator) < 0.0000001f
 	&& fabsf(secondNumerator) < 0.0000001f
@@ -96,7 +96,7 @@ solveStrokeJoin(
 	}
 
 	float distance = firstNumerator / denominator;
-	float x = ax + abx * distance;
+	float x = ax + (bx - ax) * distance;
 	float y = ay + (by - ay) * distance;
 	float deltaX = x - bx;
 	float deltaY = y - by;
@@ -230,7 +230,7 @@ CKLBUIPolyline2::commandUI(CLuaState& lua, int argc, int cmd)
 
 			(void)lua.getBool(6);
 			bool antialias = argc >= 7 ? lua.getBool(7) : true;
-			build(color | (alpha << 24), false, width, antialias);
+			build(color | (alpha << 24), width, false, antialias);
 		}
 
 
@@ -334,7 +334,7 @@ CKLBUIPolyline2::prepareStrokeTexture(
 
 		s32 strokeEdge = center - 1;
 		if(width >= 1.0f) {
-			s32 index = center * 4 - 1 + stride;
+			s32 index = stride + strokeEdge * 4 + 3;
 			for(s32 y = 1; (float)y <= width; ++y) {
 				pixels[index] = 0xff;
 				index += stride;
@@ -378,7 +378,7 @@ CKLBUIPolyline2::prepareStrokeTexture(
 }
 
 void
-CKLBUIPolyline2::build(u32 color, bool close, float width, bool antialias)
+CKLBUIPolyline2::build(u32 color, float width, bool close, bool antialias)
 {
 	(void)close;
 
@@ -433,11 +433,11 @@ CKLBUIPolyline2::build(u32 color, bool close, float width, bool antialias)
 		currentX = m_points[index];
 		currentY = m_points[index + 1];
 		if(i + 1 < pointCount) {
-			s32 next = index + 2;
-			float x1 = m_points[next];
-			float y1 = m_points[next + 1];
-			float dx = x1 - currentX;
-			float dy = y1 - currentY;
+			float x1 = m_points[index + 2];
+			float y1 = m_points[index + 3];
+			float dx = m_points[index + 2] - m_points[index];
+			float dy = m_points[index + 3] - m_points[index + 1];
+
 			float length = sqrtf(dx * dx + dy * dy);
 			if(length <= 0.0f) {
 				length = 0.0001f;
@@ -462,10 +462,12 @@ CKLBUIPolyline2::build(u32 color, bool close, float width, bool antialias)
 			directions.push_back(offset[0]);
 		}
 
-		if(i > 0 || !antialias) {
+		if(!antialias) {
 			continue;
 		}
-
+		if(i > 0) {
+			continue;
+		}
 		joins.push_back(STROKE_ENDPOINT);
 		vertices.push_back(currentX + offset[1] + offset[0]);
 		vertices.push_back(currentY - offset[0] + offset[1]);
@@ -495,13 +497,14 @@ CKLBUIPolyline2::build(u32 color, bool close, float width, bool antialias)
 
 		if(i > 0) {
 			s32 previousDirection = previousSegment * 2;
+			std::vector<float>::iterator previousLeft = leftSegments.begin();
 			if(solveStrokeJoin(maximumJoinDistanceSquared,
-				leftSegments[previous], leftSegments[previous + 1],
+				previousLeft[previous], previousLeft[previous + 1],
 				leftSegments[previous + 2], leftSegments[previous + 3],
 				leftSegments[current], leftSegments[current + 1],
 				leftSegments[current + 2], leftSegments[current + 3],
 				directions[previousDirection], directions[previousDirection + 1],
-				directions[i * 2], directions[i * 2 + 1],
+				directions[current >> 1], directions[(current >> 1) + 1],
 				leftX, leftY, bevelX, bevelY) == STROKE_BEVEL_JOIN) {
 				join = STROKE_LEFT_JOIN;
 			}
@@ -512,7 +515,7 @@ CKLBUIPolyline2::build(u32 color, bool close, float width, bool antialias)
 				rightSegments[current], rightSegments[current + 1],
 				rightSegments[current + 2], rightSegments[current + 3],
 				directions[previousDirection], directions[previousDirection + 1],
-				directions[i * 2], directions[i * 2 + 1],
+				directions[current >> 1], directions[(current >> 1) + 1],
 				rightX, rightY, bevelX, bevelY) == STROKE_BEVEL_JOIN) {
 				join = STROKE_RIGHT_JOIN;
 			}
@@ -547,19 +550,21 @@ CKLBUIPolyline2::build(u32 color, bool close, float width, bool antialias)
 		indexCount += 6;
 	}
 
+	s32 last = (segmentCount - 1) * 4;
 	joins.push_back(STROKE_ENDPOINT);
-	s32 last = (segmentCount - 1) * 4 + 2;
-	vertices.push_back(leftSegments[last]);
-	vertices.push_back(leftSegments[last + 1]);
-	vertices.push_back(rightSegments[last]);
-	vertices.push_back(rightSegments[last + 1]);
+	vertices.push_back(leftSegments[last + 2]);
+	vertices.push_back(leftSegments[last + 3]);
+	vertices.push_back(rightSegments[last + 2]);
+	vertices.push_back(rightSegments[last + 3]);
 	textureCoordinates.push_back(m_textureUScale);
 	textureCoordinates.push_back(m_textureVScale);
 	textureCoordinates.push_back(m_textureUScale);
 	textureCoordinates.push_back(m_textureVOffset);
 	vertexCount += 2;
 
-	if(antialias) {
+	if(!antialias) {
+		// No end cap without antialiasing.
+	} else {
 		joins.push_back(STROKE_ENDPOINT);
 		float endX = currentX - offset[1];
 		float endY = currentY + offset[0];
@@ -576,53 +581,55 @@ CKLBUIPolyline2::build(u32 color, bool close, float width, bool antialias)
 		connectionCount += 2;
 	}
 
-	if(!m_pMesh->setTriangleCount(
-		(u16)vertexCount, (u16)indexCount, false)) {
+	bool allocated = m_pMesh->setTriangleCount(
+		(u16)vertexCount, (u16)indexCount, false);
+	if(!allocated) {
 		return;
 	}
 	m_pMesh->setTexture(m_strokeTextureUsage);
 
 	u16* indices = m_pMesh->getSrcIndexBuffer();
+	float* destinationXY = m_pMesh->getSrcXYBuffer();
+	float* destinationUV = m_pMesh->getSrcUVBuffer();
 	s32 first = 0;
 	for(s32 i = 0; i < connectionCount; ++i) {
 		u8 join = joins[i];
-		switch(join) {
-		case STROKE_LEFT_JOIN:
+		if(join != STROKE_ENDPOINT) {
+			switch(join) {
+			case STROKE_LEFT_JOIN:
+				*indices++ = first;
+				*indices++ = first + 2;
+				*indices++ = first + 1;
+				*indices++ = first + 3;
+				*indices++ = first + 4;
+				*indices++ = first + 1;
+				*indices++ = first + 3;
+				*indices++ = first + 1;
+				*indices++ = first + 2;
+				break;
+			case STROKE_RIGHT_JOIN:
+				*indices++ = first;
+				*indices++ = first + 1;
+				*indices++ = first + 2;
+				*indices++ = first + 2;
+				*indices++ = first;
+				*indices++ = first + 3;
+				*indices++ = first + 2;
+				*indices++ = first + 3;
+				*indices++ = first + 4;
+				break;
+			}
+		} else {
+			*indices++ = first + 2;
+			*indices++ = first + 3;
+			*indices++ = first + 1;
+			*indices++ = first + 2;
+			*indices++ = first + 1;
 			*indices++ = first;
-			*indices++ = first + 2;
-			*indices++ = first + 1;
-			*indices++ = first + 3;
-			*indices++ = first + 4;
-			*indices++ = first + 1;
-			*indices++ = first + 3;
-			*indices++ = first + 1;
-			*indices++ = first + 2;
-			break;
-		case STROKE_RIGHT_JOIN:
-			*indices++ = first;
-			*indices++ = first + 1;
-			*indices++ = first + 2;
-			*indices++ = first + 2;
-			*indices++ = first;
-			*indices++ = first + 3;
-			*indices++ = first + 2;
-			*indices++ = first + 3;
-			*indices++ = first + 4;
-			break;
-		case STROKE_ENDPOINT:
-			*indices++ = first + 2;
-			*indices++ = first + 3;
-			*indices++ = first + 1;
-			*indices++ = first + 2;
-			*indices++ = first + 1;
-			*indices++ = first;
-			break;
 		}
 		first += 2 + (join != STROKE_ENDPOINT);
 	}
 
-	float* destinationXY = m_pMesh->getSrcXYBuffer();
-	float* destinationUV = m_pMesh->getSrcUVBuffer();
 	for(s32 vertex = 0; vertex < vertexCount; ++vertex) {
 		s32 coordinate = vertex * 2;
 		*destinationXY++ = vertices[coordinate];

@@ -163,12 +163,12 @@ int
 CKLBLuaLibDATA::deleteData(lua_State * L)
 {
 	CLuaState lua(L);
-
+	CKLBDataSet * pDataSet = NULL;
 	if(!lua.isNil(1)) {
-		CKLBDataSet * pDataSet = (CKLBDataSet *)lua.getPointer(1);
-		if(pDataSet) {
-			CKLBDataHandler::destroySet(pDataSet);
-		}
+		pDataSet = (CKLBDataSet *)lua.getPointer(1);
+	}
+	if(pDataSet) {
+		CKLBDataHandler::destroySet(pDataSet);
 	}
 	return 0;
 }
